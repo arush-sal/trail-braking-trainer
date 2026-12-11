@@ -19,10 +19,10 @@
     "minimatch": "11.0.1"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.0",
+    "@playwright/test": "1.65.2",
     "@types/ws": "8.18.2",
     "cf": "1.0.0-beta.32",
     "typescript": "6.0.3",
-    "ws": "8.23.0"
+    "ws": "8.23.1"
   }
 }
