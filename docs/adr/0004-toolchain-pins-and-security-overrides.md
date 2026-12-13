@@ -25,3 +25,21 @@ typescript-eslint 8.72.2 (latest) supports TypeScript `<6.1`, but TypeScript
 - Lint parses with TS 6 semantics; typecheck enforces TS 7.
 - npm deps pinned exactly (`.npmrc` `save-exact=true`); `engines.npm` =
   npm bundled with the pinned Node, enforced by `engine-strict=true`.
+
+## Update 2026-12-13
+Dependabot PRs #15, #16, #19, #20, #21 all failed security scans because new
+advisories landed after they were opened (not because of their own changes):
+GO-2026-7038 (stdlib `encoding/json`, fixed in Go 1.27.5), GHSA-ghv9-86vm-4v8m,
+GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f (`cross-spawn` < 7.1.1),
+GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 (`minimatch` < 11.0.8; our own
+override pinned 11.0.1), and `ws`/`miniflare` via `cf` < 1.1.0. All are
+fixable, so no scanner exceptions were added. Consolidated in one PR:
+- `go 1.27.5`; Node `26.15.0` / npm `11.21.3` (bundled) in `.node-version`
+  and `engines`.
+- `overrides.minimatch = 11.0.13`; `cross-spawn` 7.1.2; `cf` 1.1.0;
+  eslint 10.17.0; typescript-eslint 8.75.0 (still TS `<6.1`, so the TS 6
+  root pin stays).
+- The lockfile is regenerated with `--legacy-peer-deps` because a fresh
+  resolve rejects the workspace's TS 7 against typescript-eslint's peer range.
+  The resulting layout is the same as before (TS 6 hoisted at the root, TS 7
+  under `apps/web`), and a plain `npm ci` installs it cleanly.
