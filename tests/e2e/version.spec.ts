@@ -8,6 +8,8 @@ test('version.json is served and matches the footer', async ({ page, request }) 
   expect(v.commit).toMatch(/^[0-9a-f]{40}$/);
   expect(new Date(v.buildTime).toString()).not.toBe('Invalid Date');
 
-  await page.goto('/');
-  await expect(page.getByTestId('app-version')).toHaveText(`Version ${v.version} (${v.commit.slice(0, 7)})`);
+  for (const path of ['/', '/guide']) { // deep links are served by the SPA fallback; the footer is global
+    await page.goto(path);
+    await expect(page.getByTestId('app-version')).toHaveText(`Version ${v.version} (${v.commit.slice(0, 7)})`);
+  }
 });

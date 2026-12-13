@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Axis } from '../../input/types';
 import type { Command } from '../../controls/dispatcher';
 import type { Difficulty, Recommendation, SessionBridge, SessionResults, Snapshot } from '../../wasm/sessionBridge';
@@ -26,10 +27,14 @@ export type SessionPanelProps = {
   bridge: Pick<SessionBridge, 'presets' | 'validateDrill' | 'results'>;
   /** Core sampler for the setup preview (bridge.previewSamples); without it the preview says it is unavailable. */
   previewSamples?: PreviewSamples;
+  /** Where results render (the History view); inline when absent. A portal keeps results state here. */
+  resultsTarget?: HTMLElement | null;
+  /** Told whether results exist whenever that changes (e.g. for the History empty state). */
+  onResults?: (has: boolean) => void;
 };
 
 /** Setup + active view: freeform, or guided from the preset catalog / parameter editor. All commands go through the shared dispatcher. */
-export function SessionPanel({ runner, bridge, previewSamples }: SessionPanelProps) {
+export function SessionPanel({ runner, bridge, previewSamples, resultsTarget, onResults }: SessionPanelProps) {
   const presets = useMemo(() => bridge.presets(), [bridge]);
   const defaults = presets.session ?? {};
   const [mode, setMode] = useState<'freeform' | 'guided'>('freeform');
@@ -89,11 +94,13 @@ export function SessionPanel({ runner, bridge, previewSamples }: SessionPanelPro
       const k = resultsKey(s);
       if (k !== resKey.current) {
         resKey.current = k;
-        setResults(k ? bridge.results() : null);
+        const r = k ? bridge.results() : null;
+        setResults(r);
+        onResults?.(!!r);
       }
     }, REFRESH_MS);
     return () => clearInterval(id);
-  }, [runner, bridge]);
+  }, [runner, bridge, onResults]);
 
   return (
     <section aria-labelledby="session-h">
@@ -157,7 +164,9 @@ export function SessionPanel({ runner, bridge, previewSamples }: SessionPanelPro
           Round {snap.round} of {snap.rounds}, {snap.roundsDone} done. Primary: {snap.primary ?? 'n/a'}.
         </p>
       </div>
-      {results && <ResultsView results={results} onApplyRecommendation={applyRecommendation} />}
+      {results && (resultsTarget
+        ? createPortal(<ResultsView results={results} onApplyRecommendation={applyRecommendation} />, resultsTarget)
+        : <ResultsView results={results} onApplyRecommendation={applyRecommendation} />)}
     </section>
   );
 }

@@ -14,7 +14,7 @@ test.afterEach(async () => {
 });
 
 async function connect(page: import('@playwright/test').Page, url: string) {
-  await page.goto('/');
+  await page.goto('/device');
   await page.getByLabel(/GT7\s+collector/).check();
   await page.getByLabel('Collector URL').fill(url);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();

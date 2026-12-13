@@ -1,5 +1,5 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { mockFrame } from '../input/mock/mockSource';
 
 const ctl = vi.hoisted(() => ({ periodMs: 10 }));
@@ -18,7 +18,10 @@ vi.mock('../input/mock/mockSource', async (orig) => {
   };
 });
 
+beforeEach(() => history.replaceState(null, '', '/device'));
+
 afterEach(() => {
+  history.replaceState(null, '', '/');
   ctl.periodMs = 10;
   cleanup();
   vi.useRealTimers();
@@ -32,7 +35,7 @@ it('renders an unavailable channel as n/a, never 0%', async () => {
   act(() => {
     vi.advanceTimersByTime(500);
   });
-  expect(screen.getByText('Steering').nextElementSibling?.textContent).toBe('n/a');
+  expect(within(screen.getByRole('region', { name: 'Device' })).getByText('Steering').nextElementSibling?.textContent).toBe('n/a');
   expect(mockFrame(0, 1000).steering.available).toBe(true);
 });
 

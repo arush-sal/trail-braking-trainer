@@ -53,7 +53,7 @@ test('production bundle loads under the _headers CSP: WASM core and audio run; o
   const consoleErrors: string[] = [];
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
   await serveDist(page);
-  const res = await page.goto('/');
+  const res = await page.goto('/train'); // deep link: SPA fallback serves index.html
   expect(res!.headers()['content-security-policy']).toContain("'wasm-unsafe-eval'");
   await expect(page.getByTestId('wasm-version')).toHaveText(/^(?!--$)(?!error)\S.*/, { timeout: 10_000 });
   await page.getByRole('button', { name: 'Enable session audio' }).click();
@@ -78,8 +78,9 @@ test('a MOCK session runs to the results graphs under the CSP without violations
   test.skip(browserName === 'webkit', 'MOCK session too slow in this headless WebKit setup (not re-verified)');
   test.setTimeout(60_000);
   await serveDist(page);
-  await page.goto('/');
+  await page.goto('/device');
   await page.getByRole('button', { name: 'Start mock input' }).click();
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
   await page.getByRole('button', { name: 'Enable session audio' }).click();
   await page.getByLabel('Rounds', { exact: true }).fill('1');
   await page.getByLabel('Countdown (s)').fill('0');
@@ -87,6 +88,7 @@ test('a MOCK session runs to the results graphs under the CSP without violations
   await expect(page.getByRole('radio', { name: 'Guided' })).toBeVisible({ timeout: 10_000 });
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('g');
+  await page.getByRole('link', { name: 'open History' }).click({ timeout: 20_000 });
   const results = page.getByRole('region', { name: 'Session results' });
   await expect(results).toBeVisible({ timeout: 20_000 });
   await expect(results.locator('path.actual').first()).toBeVisible(); // React inline styles (CSSOM) are allowed by style-src 'self'
@@ -96,7 +98,7 @@ test('a MOCK session runs to the results graphs under the CSP without violations
 test('control: without wasm-unsafe-eval the same CSP blocks the Go core and the app says so', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', WEBKIT_CSP);
   await serveDist(page, (c) => c.replace(" 'wasm-unsafe-eval'", ''));
-  await page.goto('/');
+  await page.goto('/train');
   await expect(page.getByTestId('wasm-status')).toHaveText('error', { timeout: 10_000 });
   await expect(page.getByRole('alert').first()).toContainText('The training core could not load');
   expect((await violations(page)).some((v) => v.startsWith('script-src') || v.startsWith('wasm'))).toBe(true);

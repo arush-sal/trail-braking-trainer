@@ -26,25 +26,27 @@ function trackOrigins(page: Page) {
 
 /** Screen-based setup (allowed by the spec), then focus is dropped: from here on only keys. */
 async function setup(page: Page, drill: string, rounds: number, followOffset = 0) {
-  await page.goto('/');
+  await page.goto('/device');
   await page.getByRole('button', { name: 'Start mock input' }).click();
   await page.getByLabel(/MOCK: follow the drill target/).check();
   if (followOffset) await page.getByRole('spinbutton', { name: 'offset' }).fill(String(followOffset));
+  // Playwright's Firefox (speech-dispatcher) and WebKit builds on Linux report no local voice, so
+  // spoken summaries are withheld by design until the user consents to network voices. Consent
+  // there so the summary assertions run; Chromium keeps the default (local voices only).
+  if (page.context().browser()?.browserType().name() !== 'chromium') await page.getByRole('checkbox', { name: /Allow network voices/ }).check();
+  await go(page, 'Train');
   await page.getByRole('radio', { name: 'Guided' }).click({ timeout: 15_000 });
   await page.getByRole('combobox', { name: /^Drill/ }).selectOption({ label: drill });
   await page.getByLabel('Rounds', { exact: true }).fill(String(rounds));
   await page.getByLabel('Rest (s)').fill('1');
   await page.getByLabel('Countdown (s)').fill('1');
   await expect(page.getByRole('region', { name: 'Session', exact: true }).getByRole('alert')).toHaveCount(0); // drill accepted
-  // Playwright's Firefox (speech-dispatcher) and WebKit builds on Linux report no local voice, so
-  // spoken summaries are withheld by design until the user consents to network voices. Consent
-  // there so the summary assertions run; Chromium keeps the default (local voices only).
-  if (page.context().browser()?.browserType().name() !== 'chromium') await page.getByRole('checkbox', { name: /Allow network voices/ }).check();
   await page.getByRole('button', { name: 'Enable session audio' }).click();
   await expect(page.getByTestId('session-audio')).toHaveText('running');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 }
 
+const go = (page: Page, view: string) => page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: view }).click();
 const state = (page: Page) => () => page.evaluate(() => window.__tbtTest!.snapshot()?.state);
 const hook = (page: Page) => page.evaluate(() => ({ ...window.__tbtTest!, audio: window.__tbtTest!.audio() }));
 
@@ -58,6 +60,7 @@ test('eyes-free MOCK guided session: keyboard start, overlap alert, session comp
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1500); // into round 1
   const updatesBefore = (await hook(page)).audio.updates;
+  await go(page, 'Device'); // the session and audio keep running on another view
   await page.getByRole('button', { name: 'MOCK: inject overlap' }).click();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await expect.poll(state(page), { timeout: 30_000 }).toBe('COMPLETE');
@@ -128,6 +131,7 @@ test('source loss mid-round invalidates the attempt (never completedTimed), is a
   await page.keyboard.press('g');
   await expect.poll(s, { timeout: 10_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1000);
+  await go(page, 'Device');
   await page.getByRole('button', { name: 'Stop mock input' }).click(); // the source goes silent
   await expect.poll(s).toBe('SOURCE_LOST');
   let t = await hook(page);

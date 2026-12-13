@@ -101,6 +101,29 @@ describe('SessionPanel', () => {
     expect(f.resultsCalls()).toBe(2);
   });
 
+  it('renders results into a target element when given one, keeps recommendation state local, and reports presence', () => {
+    vi.useFakeTimers();
+    const r = fixture();
+    r.recommendations = [{ id: 'difficulty.harder', text: 'Consider intermediate.', change: { path: 'difficulty', from: 'beginner', to: 'intermediate' } }];
+    const f = fakes(undefined, r);
+    const target = document.createElement('div');
+    document.body.appendChild(target);
+    const seen: boolean[] = [];
+    const { container } = render(<SessionPanel runner={f.runner} bridge={f.bridge} resultsTarget={target} onResults={(has) => seen.push(has)} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
+    act(() => void vi.advanceTimersByTime(200));
+    f.setSnap({ state: 'COMPLETE', roundsDone: 2 });
+    act(() => void vi.advanceTimersByTime(300));
+    expect(target.querySelector('[aria-label="Session results"]')).toBeTruthy();
+    expect(container.querySelector('[aria-label="Session results"]')).toBeNull();
+    expect(seen.at(-1)).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to next session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm apply' }));
+    act(() => void vi.advanceTimersByTime(300));
+    expect(f.setups.at(-1)).toMatchObject({ config: { drill: { difficulty: 'intermediate' } } });
+    target.remove();
+  });
+
   it('a confirmed recommendation changes the setup for the next session only', () => {
     vi.useFakeTimers();
     const r = fixture();

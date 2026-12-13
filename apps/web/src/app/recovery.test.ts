@@ -34,7 +34,7 @@ describe('recovery texts (spec 8 error handling)', () => {
     expect(s).toMatch(/GT7/);
     expect(s).toMatch(/without steering/);
     expect(startHelp('controls: brake: not available from the current source')).not.toMatch(/GT7/);
-    expect(startHelp('no live input source')).toMatch(/Start the MOCK input.*Input devices.*collector/);
+    expect(startHelp('no live input source')).toMatch(/Start the MOCK input.*Input devices on the Device page.*collector/);
     expect(startHelp('something else')).toBe('something else');
   });
 

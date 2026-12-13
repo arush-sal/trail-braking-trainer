@@ -19,17 +19,19 @@ function trackOrigins(page: Page) {
   return () => [...origins].filter((h) => h !== 'localhost' && h !== '127.0.0.1');
 }
 
+const go = (page: Page, view: string) => page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: view }).click();
 const state = (page: Page) => () => page.evaluate(() => window.__tbtTest!.snapshot()?.state);
 
 /** follow: MOCK tracks the drill target exactly (noise 0) plus `offset` (fraction of travel). */
 async function begin(page: Page, follow: boolean, offset = 0) {
-  await page.goto('/');
+  await page.goto('/device');
   await page.getByRole('button', { name: 'Start mock input' }).click();
   if (follow) {
     await page.getByLabel(/MOCK: follow the drill target/).check();
     await page.getByRole('spinbutton', { name: 'noise' }).fill('0');
     await page.getByRole('spinbutton', { name: 'offset' }).fill(String(offset));
   }
+  await go(page, 'Train');
   await expect(page.getByRole('radio', { name: 'Guided' })).toBeVisible({ timeout: 15_000 });
 }
 
@@ -41,6 +43,7 @@ async function run(page: Page) {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 20_000 }).toBe('COMPLETE');
+  await page.getByRole('link', { name: 'open History' }).click();
   const results = page.getByRole('region', { name: 'Session results' });
   await expect(results).toBeVisible();
   return results;
@@ -107,10 +110,12 @@ test('a source gap mid-round marks that attempt invalid; the retried attempt is 
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1000);
+  await go(page, 'Device'); // the session keeps running while another view is shown
   await page.getByRole('button', { name: 'Stop mock input' }).click();
   await expect.poll(state(page)).toBe('SOURCE_LOST');
   await page.getByRole('button', { name: 'Start mock input' }).click();
   await expect.poll(state(page), { timeout: 20_000 }).toBe('COMPLETE');
+  await go(page, 'History');
   const rounds = page.getByRole('region', { name: 'Session results' }).getByRole('combobox', { name: 'Round' }).locator('option');
   // Under CPU load a further >100 ms frame gap can invalidate a retry too; every attempt but the last must be invalid.
   const labels = await rounds.allTextContents();
