@@ -12,8 +12,8 @@ typescript-eslint 8.72.2 (latest) supports TypeScript `<6.1`, but TypeScript
 7.0.2 is latest.
 
 ## Decision
-- `core/go.mod`: `go 1.27.4`. Node `26.13.1` (LTS) in `.node-version`.
-- Root `package.json` `overrides.minimatch = 11.0.1`.
+- `core/go.mod`: `go 1.27.4`. Node `26.13.1` (LTS) in `.node-version`. (Superseded by the 2026-12-13 update below.)
+- Root `package.json` `overrides.minimatch = 11.0.1`. (Superseded below.)
 - `apps/web` depends on TypeScript 7.0.2 (`tsc` typecheck). The root pins
   TypeScript 6.0.3 for typescript-eslint's peer range (`<6.1`), so lint
   parses with TS 6 (2026-11-14: replaced the former `typescript7` npm alias,
@@ -42,4 +42,6 @@ fixable, so no scanner exceptions were added. Consolidated in one PR:
 - The lockfile is regenerated with `--legacy-peer-deps` because a fresh
   resolve rejects the workspace's TS 7 against typescript-eslint's peer range.
   The resulting layout is the same as before (TS 6 hoisted at the root, TS 7
-  under `apps/web`), and a plain `npm ci` installs it cleanly.
+  under `apps/web`), and a plain `npm ci` installs it cleanly. Future lockfile
+  regenerations need the same flag until typescript-eslint accepts TS 7; do not
+  set `legacy-peer-deps` in `.npmrc`, which would hide real peer conflicts.
