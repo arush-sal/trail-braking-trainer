@@ -49,8 +49,8 @@ async function heapUsed(cdp: CDPSession, gc: boolean) {
   return { heap: m.JSHeapUsedSize!, task: m.TaskDuration!, script: m.ScriptDuration!, ts: m.Timestamp! };
 }
 
-async function coldStart(page: Page) {
-  await page.goto('/');
+async function coldStart(page: Page, path = '/') {
+  await page.goto(path);
   await page.waitForFunction(() => document.querySelector('[data-testid=wasm-status]')?.textContent === 'ready', null, { timeout: 30_000 });
   return page.evaluate(() => {
     const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
@@ -97,7 +97,7 @@ test('cold start: navigation to WASM ready (3 fresh contexts)', async ({ browser
 });
 
 test('cross-language overhead: validateFrame JS->Go->JS (existing benchmark button)', async ({ page }) => {
-  await coldStart(page);
+  await coldStart(page, '/train'); // Core (WASM) status lives on Train
   await page.getByRole('button', { name: 'Run overhead benchmark' }).click();
   const text = (await page.getByTestId('wasm-bench').textContent())!;
   const m = /mean ([\d.]+) us, p95 ([\d.]+) us \(n=(\d+)\)/.exec(text);
@@ -116,9 +116,10 @@ test(`representative ${ROUNDS}-round MOCK guided session: heap, CPU, long tasks,
   await cdp.send('Performance.enable');
   await cdp.send('HeapProfiler.enable');
 
-  await coldStart(page);
+  await coldStart(page, '/device');
   await page.getByRole('button', { name: 'Start mock input' }).click();
   await page.getByLabel(/MOCK: follow the drill target/).check();
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
   await page.getByRole('radio', { name: 'Guided' }).click({ timeout: 15_000 });
   await page.getByRole('combobox', { name: /^Drill/ }).selectOption({ label: 'Full trail brake (timed, B+S+T)' });
   await page.getByLabel('Rounds', { exact: true }).fill(String(ROUNDS));
