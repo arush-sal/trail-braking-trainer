@@ -46,6 +46,16 @@ describe('keyboard', () => {
     expect(b.handleKey(key('KeyZ'))).toBe(false);
     expect(dispatch).not.toHaveBeenCalled();
   });
+  it('leaves Enter/Space to a focused link, button or summary (native activation); letter keys still fire', () => {
+    const { b } = setup();
+    for (const tagName of ['A', 'BUTTON', 'SUMMARY']) {
+      expect(b.handleKey(key('Enter', { target: { tagName } })), tagName).toBe(false);
+      expect(b.handleKey(key('Space', { target: { tagName } })), tagName).toBe(false);
+    }
+    expect(b.handleKey(key('KeyG', { target: { tagName: 'BUTTON' } }))).toBe(true);
+    expect(b.handleKey(key('Enter', { target: { tagName: 'DIV' } }))).toBe(true);
+  });
+
   it('refuses duplicate key bindings and reserved keys', () => {
     const { b } = setup();
     expect(b.bindKey('Enter', 'skip')).toEqual({ ok: false, reason: 'conflict', with: 'complete' });

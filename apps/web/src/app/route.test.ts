@@ -23,6 +23,17 @@ describe('toPath', () => {
   });
 });
 
+describe('navigate', () => {
+  it('does not push a duplicate history entry for the current view', () => {
+    navigate('/train');
+    const n = history.length;
+    navigate('/train');
+    expect(history.length).toBe(n);
+    navigate('/guide');
+    expect(history.length).toBe(n + 1);
+  });
+});
+
 describe('usePath', () => {
   it('follows navigate() (pushState) and back/forward (popstate)', () => {
     const { result } = renderHook(() => usePath());

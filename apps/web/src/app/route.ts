@@ -24,6 +24,7 @@ export function toPath(pathname: string, base = BASE): Path {
 export const href = (p: Path) => BASE.replace(/\/$/, '') + p;
 
 export function navigate(p: Path) {
+  if (location.pathname === href(p)) return; // no duplicate history entry for the current view
   history.pushState(null, '', href(p));
   window.dispatchEvent(new PopStateEvent('popstate'));
 }

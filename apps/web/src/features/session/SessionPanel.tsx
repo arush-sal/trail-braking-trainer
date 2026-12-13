@@ -99,7 +99,11 @@ export function SessionPanel({ runner, bridge, previewSamples, resultsTarget, on
         onResults?.(!!r);
       }
     }, REFRESH_MS);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      resKey.current = null;
+      onResults?.(false); // results unmount with the panel (e.g. core reload)
+    };
   }, [runner, bridge, onResults]);
 
   return (

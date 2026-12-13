@@ -36,6 +36,10 @@ export type BindingsOptions = {
   initialKeys?: Record<string, Action>;
 };
 
+// Enter/Space activate a focused link, button or disclosure natively; never steal them there.
+const ACTIVATES = new Set(['A', 'BUTTON', 'SUMMARY']);
+const activatable = (code: string, t: unknown) =>
+  (code === 'Enter' || code === 'Space') && ACTIVATES.has(String((t as { tagName?: unknown } | null)?.tagName ?? '').toUpperCase());
 const editable = (t: unknown) => {
   const e = t as { tagName?: string; isContentEditable?: boolean } | null;
   return !!e && (e.isContentEditable === true || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.tagName ?? ''));
@@ -101,6 +105,7 @@ export function createBindings(o: BindingsOptions) {
         set({ learning: null, message: explain(r, e.code) });
         return true;
       }
+      if (activatable(e.code, e.target)) return false;
       const a = keys.get(e.code);
       if (!a || e.repeat) return false;
       e.preventDefault();

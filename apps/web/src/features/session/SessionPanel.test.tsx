@@ -109,7 +109,7 @@ describe('SessionPanel', () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
     const seen: boolean[] = [];
-    const { container } = render(<SessionPanel runner={f.runner} bridge={f.bridge} resultsTarget={target} onResults={(has) => seen.push(has)} />);
+    const { container, unmount } = render(<SessionPanel runner={f.runner} bridge={f.bridge} resultsTarget={target} onResults={(has) => seen.push(has)} />);
     fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
     act(() => void vi.advanceTimersByTime(200));
     f.setSnap({ state: 'COMPLETE', roundsDone: 2 });
@@ -121,6 +121,8 @@ describe('SessionPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm apply' }));
     act(() => void vi.advanceTimersByTime(300));
     expect(f.setups.at(-1)).toMatchObject({ config: { drill: { difficulty: 'intermediate' } } });
+    unmount(); // e.g. the core is reloaded: the portal empties, so "has results" must reset
+    expect(seen.at(-1)).toBe(false);
     target.remove();
   });
 
