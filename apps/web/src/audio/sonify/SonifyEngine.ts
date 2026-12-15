@@ -127,18 +127,28 @@ export class SonifyEngine {
 
   /**
    * Team-radio blip before a spoken summary (the announcer calls this). Scheduled after any alert
-   * still sounding, never counted as an alert. Returns ms until it has finished, 0 if not played.
+   * still sounding, never counted as an alert. Returns ms until it has finished (0 = not played:
+   * locked, muted or zero volume, so speech never waits for a silent blip) and a stop() that
+   * silences it at once (the summary it introduces was interrupted).
    */
-  earcon(): number {
-    if (!this.ctx || !this.bus || this.disposed || this.state !== 'running') return 0;
-    const now = this.ctx.currentTime;
-    const t0 = this.busFreeAt > now ? this.busFreeAt + EARCON_GAP : now;
-    this.play(EARCON_SPEC, t0);
-    return Math.ceil((this.busFreeAt - now) * 1000);
+  earcon(): { ms: number; stop: () => void } {
+    const none = { ms: 0, stop: () => {} };
+    if (!this.ctx || !this.bus || this.disposed || this.state !== 'running' || this.muted || this.vol <= 0) return none;
+    const c = this.ctx, now = c.currentTime, freeBefore = this.busFreeAt;
+    const t0 = freeBefore > now ? freeBefore + EARCON_GAP : now;
+    const oscs = this.play(EARCON_SPEC, t0);
+    return {
+      ms: Math.ceil((this.busFreeAt - now) * 1000),
+      stop: () => {
+        for (const o of oscs) { try { o.stop(c.currentTime); } catch { /* already stopped */ } }
+        this.busFreeAt = Math.max(freeBefore, c.currentTime);
+      },
+    };
   }
 
-  private play(spec: AlertSpec, t0: number) {
+  private play(spec: AlertSpec, t0: number): OscillatorNode[] {
     const c = this.ctx!;
+    const oscs: OscillatorNode[] = [];
     for (const n of spec.notes) {
       const osc = c.createOscillator(), env = c.createGain();
       const s = t0 + n.atMs / 1000, e = s + n.durMs / 1000;
@@ -152,7 +162,9 @@ export class SonifyEngine {
       osc.onended = () => { osc.disconnect(); env.disconnect(); };
       osc.start(s); osc.stop(e + 0.02);
       this.busFreeAt = Math.max(this.busFreeAt, e);
+      oscs.push(osc);
     }
+    return oscs;
   }
 
   silence() {

@@ -88,7 +88,7 @@ describe('SonifyEngine', () => {
     const last = (s: typeof EARCON_SPEC) => Math.max(...s.notes.map((n) => n.atMs + n.durMs));
     expect(last(EARCON_SPEC)).toBeLessThan(150);
     let before = f.nodes.length;
-    const ms = e.earcon();
+    const ms = e.earcon().ms;
     let oscs = f.nodes.slice(before).filter((n) => n.kind === 'osc');
     expect(oscs).toHaveLength(EARCON_SPEC.notes.length);
     for (const o of oscs) { expect(o.reaches(bus)).toBe(true); expect(o.reaches(duck)).toBe(false); }
@@ -99,16 +99,38 @@ describe('SonifyEngine', () => {
     // After a round-end alert, the blip waits for the alert to finish instead of overlapping it.
     e.alert({ kind: 'round-end', atMs: performance.now() });
     before = f.nodes.length;
-    const ms2 = e.earcon();
+    const ms2 = e.earcon().ms;
     oscs = f.nodes.slice(before).filter((n) => n.kind === 'osc');
     expect(oscs[0]!.started[0]).toBeGreaterThanOrEqual(f.raw.currentTime + last(ALERT_SPECS['round-end']) / 1000);
     expect(ms2).toBeGreaterThan(last(ALERT_SPECS['round-end']) + last(EARCON_SPEC));
   });
   it('radio blip is a no-op (0 ms) before unlock or after dispose', async () => {
-    expect(new SonifyEngine(() => fakeCtx().ctx).earcon()).toBe(0);
+    expect(new SonifyEngine(() => fakeCtx().ctx).earcon().ms).toBe(0);
     const { e } = await setup();
     await e.dispose();
-    expect(e.earcon()).toBe(0);
+    expect(e.earcon().ms).toBe(0);
+  });
+  it('radio blip is silent and not waited for while muted or at zero volume', async () => {
+    const { f, e } = await setup();
+    e.setMuted(true);
+    const before = f.nodes.length;
+    expect(e.earcon().ms).toBe(0);
+    expect(f.nodes.length).toBe(before);
+    e.setMuted(false);
+    e.setVolume(0);
+    expect(e.earcon().ms).toBe(0);
+  });
+  it('radio blip handle stops its oscillators now, and frees the bus for later blips', async () => {
+    const { f, e } = await setup();
+    const before = f.nodes.length;
+    const h = e.earcon();
+    const oscs = f.nodes.slice(before).filter((n) => n.kind === 'osc');
+    h.stop();
+    for (const o of oscs) expect(o.stopped.at(-1)).toBe(f.raw.currentTime);
+    expect(() => h.stop()).not.toThrow();
+    const n2 = f.nodes.length;
+    e.earcon();
+    expect(f.nodes.slice(n2).filter((n) => n.kind === 'osc')[0]!.started[0]).toBe(f.raw.currentTime);
   });
   it('dispose stops, closes once, later calls are safe', async () => {
     const { f, e } = await setup();

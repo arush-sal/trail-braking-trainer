@@ -254,10 +254,11 @@ describe('announcer voice style, prosody and radio blip', () => {
   function mk(earconMs = 120) {
     const spoken: UtteranceLike[] = [];
     const synth = { speaking: false, speak: vi.fn((u: UtteranceLike) => void spoken.push(u)), cancel: vi.fn(), getVoices: () => [{ name: 'A', lang: 'en-US', localService: true }] };
-    const earcon = vi.fn(() => earconMs);
+    const stop = vi.fn();
+    const earcon = vi.fn(() => ({ ms: earconMs, stop }));
     const a = createAnnouncer({ synth, lang: 'en-US', earcon, createUtterance: (text) => ({ text, rate: 1, pitch: 0, volume: 0, voice: null, onstart: null, onend: null, onerror: null }) });
     const finish = () => spoken.at(-1)!.onend?.();
-    return { a, spoken, earcon, finish };
+    return { a, spoken, earcon, finish, stop };
   }
   const pro = (u: UtteranceLike) => ({ rate: u.rate, pitch: u.pitch, volume: u.volume });
 
@@ -346,5 +347,71 @@ describe('announcer voice style, prosody and radio blip', () => {
     b.a.say('Session.', { category: 'sessionSummary', earcon: true });
     expect(b.earcon).toHaveBeenCalledTimes(1);
     expect(texts(b.spoken)).toEqual(['Session.']);
+  });
+
+  it('an interrupting countdown, a critical alert or cancel() stops a pending blip', () => {
+    vi.useFakeTimers();
+    for (const interrupt of [
+      (a: ReturnType<typeof mk>['a']) => a.say('3', { category: 'countdown', interrupt: true }),
+      (a: ReturnType<typeof mk>['a']) => a.say('Input source lost.', { priority: 'critical' }),
+      (a: ReturnType<typeof mk>['a']) => a.cancel(),
+    ]) {
+      const { a, stop, spoken } = mk(300);
+      a.say('Round 1.', { category: 'roundSummary', earcon: true });
+      expect(stop).not.toHaveBeenCalled();
+      interrupt(a);
+      expect(stop).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1000);
+      expect(texts(spoken)).not.toContain('Round 1.');
+    }
+  });
+
+  it('a blip that finished is not stopped later; a non-interrupting critical waits for the summary', () => {
+    vi.useFakeTimers();
+    const { a, stop, spoken, finish } = mk(120);
+    a.say('Round 1.', { category: 'roundSummary', earcon: true });
+    vi.advanceTimersByTime(120);
+    a.say('3', { category: 'countdown', interrupt: true });
+    expect(stop).not.toHaveBeenCalled();
+    finish();
+    const b = mk(120);
+    b.a.say('Round 1.', { category: 'roundSummary', earcon: true });
+    b.a.say('c', { priority: 'critical', interrupt: false });
+    expect(b.stop).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(120);
+    expect(texts(b.spoken)).toEqual(['Round 1.']);
+    expect(texts(spoken)).toEqual(['Round 1.', '3']);
+  });
+
+  it('speech waits for a long blip lead (up to 800 ms)', () => {
+    vi.useFakeTimers();
+    const { a, spoken } = mk(750);
+    a.say('Round 1.', { category: 'roundSummary', earcon: true });
+    vi.advanceTimersByTime(749);
+    expect(spoken).toHaveLength(0);
+    vi.advanceTimersByTime(1);
+    expect(texts(spoken)).toEqual(['Round 1.']);
+    const b = mk(5000);
+    b.a.say('Round 1.', { category: 'roundSummary', earcon: true });
+    vi.advanceTimersByTime(800);
+    expect(texts(b.spoken)).toEqual(['Round 1.']);
+  });
+
+  it('Plain defaults the blip off; an explicit choice sticks across style changes', () => {
+    const { a } = mk();
+    a.setStyle('plain');
+    expect(a.radioBlip).toBe(false);
+    a.setStyle('engineer');
+    expect(a.radioBlip).toBe(true);
+    a.setRadioBlip(false);
+    a.setStyle('plain');
+    a.setStyle('engineer');
+    expect(a.radioBlip).toBe(false);
+    const b = mk();
+    b.a.setStyle('plain');
+    b.a.setRadioBlip(true);
+    b.a.setStyle('engineer');
+    b.a.setStyle('plain');
+    expect(b.a.radioBlip).toBe(true);
   });
 });

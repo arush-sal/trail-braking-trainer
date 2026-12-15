@@ -31,7 +31,10 @@ export function prosody(cat: Category, tone: Tone | undefined, userRate: number,
 }
 /** The radio blip only ever precedes these (never the countdown or alerts). */
 const BLIP: Category[] = ['roundSummary', 'sessionSummary'];
-const MAX_BLIP_MS = 600;
+/** Upper bound on how long speech waits for the blip (it may queue behind a round-end alert). */
+const MAX_BLIP_MS = 800;
+/** A scheduled blip: ms until it has finished (0 = not played), and a way to silence it now. */
+export type EarconHandle = { ms: number; stop: () => void };
 
 export type UtteranceLike = {
   text: string; rate: number; voice: unknown; pitch?: number; volume?: number; lang?: string;
@@ -57,8 +60,8 @@ export type AnnouncerOptions = {
   createUtterance?: (text: string) => UtteranceLike;
   /** Page language used to rank voices; default navigator.language. */
   lang?: string;
-  /** Plays the radio blip; returns ms until it has finished (0 = not played, e.g. audio locked). */
-  earcon?: () => number;
+  /** Plays the radio blip (0 ms = not played, e.g. audio locked or muted). */
+  earcon?: () => EarconHandle;
 };
 
 export function createAnnouncer(o: AnnouncerOptions = {}) {
@@ -77,6 +80,9 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   let rate = 1;
   let style: VoiceStyle = 'engineer';
   let radioBlip = true;
+  let blipChosen = false; // an explicit toggle beats the per-style default
+  let blip: EarconHandle | null = null; // pending blip, stopped if its summary is interrupted
+  const stopBlip = () => { try { blip?.stop(); } catch { /* ignore */ } blip = null; };
   let voiceName: string | null = null;
   const lang = o.lang ?? ((typeof navigator !== 'undefined' && navigator.language) || 'en-US');
   const voiceCbs = new Set<() => void>();
@@ -133,7 +139,11 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       // Radio blip: played only when this summary is really about to be spoken; speech waits for it.
       let lead = 0;
       if (item.earcon && radioBlip && BLIP.includes(item.cat)) {
-        try { lead = clamp(o.earcon?.() ?? 0, 0, MAX_BLIP_MS); } catch { /* no blip */ }
+        try {
+          const h = o.earcon?.();
+          lead = clamp(h?.ms ?? 0, 0, MAX_BLIP_MS);
+          if (h && lead > 0) blip = h;
+        } catch { /* no blip */ }
       }
       clearWd();
       wd = setTimeout(() => {
@@ -157,7 +167,11 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       };
       if (lead > 0) {
         // Interrupted or cancelled during the blip: current moved on, so this never speaks.
-        setTimeout(() => { if (current === item && !speakNow()) next(); }, lead);
+        setTimeout(() => {
+          if (current !== item) return;
+          blip = null;
+          if (!speakNow()) next();
+        }, lead);
       } else speakNow();
     }
     if (!current && !queue.length) setSpeaking(false);
@@ -178,13 +192,14 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       // Critical items and interrupting items go ahead of queued normal items (after earlier criticals).
       const firstNormal = queue.findIndex((q) => !q.critical);
       queue.splice(critical || interrupt ? (firstNormal < 0 ? queue.length : firstNormal) : queue.length, 0, item);
-      if (interrupt && current) { current = null; clearWd(); synth.cancel(); }
+      if (interrupt && current) { current = null; clearWd(); stopBlip(); synth.cancel(); }
       next();
       return true;
     },
     cancel() {
       queue.length = 0;
       current = null;
+      stopBlip();
       clearWd();
       try { synth?.cancel(); } catch { /* ignore */ }
       setSpeaking(false);
@@ -195,10 +210,11 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     setRate(r: number) { rate = clamp(r, 0.5, 2); },
     /** Engineer (race-radio wording, prosody) or Plain (terse wording, neutral prosody). In memory only. */
     get style() { return style; },
-    setStyle(s: VoiceStyle) { style = s; },
-    /** Team-radio blip before round and session summaries; default on. In memory only. */
+    /** Plain defaults the blip off (brevity), Engineer on, unless the user has chosen. */
+    setStyle(s: VoiceStyle) { style = s; if (!blipChosen) radioBlip = s === 'engineer'; },
+    /** Team-radio blip before round and session summaries; default on (off by default in Plain). In memory only. */
     get radioBlip() { return radioBlip; },
-    setRadioBlip(on: boolean) { radioBlip = on; },
+    setRadioBlip(on: boolean) { radioBlip = on; blipChosen = true; },
     setVoice(name: string | null) { voiceName = name; },
     voices(): VoiceInfo[] { return [...all()]; },
     /** Voices ordered best-first for the page language. */

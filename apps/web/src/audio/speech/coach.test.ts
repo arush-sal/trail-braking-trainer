@@ -38,6 +38,14 @@ describe('roundCue', () => {
     expect(roundCue(res([round(1, { brake: { mae: 9, bias: -6 } })]), 1)).toEqual({ kind: 'light', axis: 'brake', praise: false, value: -6 });
   });
 
+  it('steering bias never gives a heavy/light cue (provisional signed scale, ADR 0003), either sign', () => {
+    for (const bias of [7, -7]) {
+      expect(roundCue(res([round(1, { steering: { mae: 9, bias } })]), 1)).toBeNull();
+      // the pedal bias still counts when steering is the worst channel
+      expect(roundCue(res([round(1, { steering: { mae: 12, bias }, brake: { mae: 8, bias: 6 } })]), 1)).toEqual({ kind: 'heavy', axis: 'brake', praise: false, value: 6 });
+    }
+  });
+
   it('bias that is small or does not dominate the error says nothing about bias', () => {
     expect(roundCue(res([round(1, { brake: { mae: 9, bias: 2 } })]), 1)).toBeNull();
     expect(roundCue(res([round(1, { brake: { mae: 12, bias: 4 } })]), 1)).toBeNull(); // 4 < 0.5 x 12
@@ -100,6 +108,13 @@ describe('sessionTakeaway', () => {
     expect(sessionTakeaway(res([round(1, { brake: { mae: 3 } }), round(2, { brake: { mae: 1 } })]))).toEqual({ best: 2, count: 2, cue: { kind: 'clean', praise: true } });
     expect(sessionTakeaway(res([round(1, { brake: { mae: 9, bias: 6 } })]))).toEqual({});
     expect(sessionTakeaway(res([round(1, {}), round(2, {})], 'freeform'))).toEqual({});
+  });
+
+  it('the all-clean takeaway needs every round graded: a skipped or invalid round blocks it', () => {
+    expect(sessionTakeaway(res([round(1, { brake: { mae: 3 } }), round(2, { brake: { mae: 1 } }), round(3, {}, { outcome: 'skipped' })]))).toEqual({ best: 2 });
+    expect(sessionTakeaway(res([round(1, { brake: { mae: 3 } }), round(2, { brake: { mae: 1 } }), round(3, {}, { outcome: 'invalidSourceLost' })]))).toEqual({ best: 2 });
+    // an invalid attempt that was retried and graded does not block it
+    expect(sessionTakeaway(res([round(1, { brake: { mae: 3 } }), round(2, {}, { outcome: 'invalidSourceLost' }), round(2, { brake: { mae: 1 } }, { attempt: 2 })]))).toEqual({ best: 2, count: 2, cue: { kind: 'clean', praise: true } });
   });
 
   it('a correction seen only once is not a takeaway', () => {

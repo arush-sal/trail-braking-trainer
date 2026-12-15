@@ -74,6 +74,21 @@ describe('phrase bank', () => {
     expect(plainCue({ kind: 'outside', axis: 'brake', pct: 40 })).toBe('Brake 40 percent within tolerance.');
   });
 
+  it('timing wording is neutral to the action (the first move may be a release)', () => {
+    const pick = createPicker(2);
+    for (let i = 0; i < 9; i++) {
+      for (const kind of ['late', 'early'] as const) {
+        const l = engineerRound(pick, { n: 1, attempt: 1, cue: { kind, axis: 'brake', praise: false, value: kind === 'late' ? 0.4 : -0.4 }, stats: [st('brake', 7)] })!;
+        expect(l).toMatch(new RegExp(`brake input started 0\\.4 seconds ${kind}|${kind} start on the brake input, 0\\.4 seconds|brake input ${kind} off the start, 0\\.4 seconds`, 'i'));
+        expect(l).not.toMatch(/get on|came in|jumped/i);
+      }
+    }
+  });
+
+  it('heavy/light are pedal-only wording', () => {
+    for (const k of ['heavy', 'light'] as const) for (const f of BANK[k]) expect(f({ axis: 'brake', num: '7' })).not.toMatch(/steering/i);
+  });
+
   it('numbers are rounded for the ear', () => {
     expect([pts(6.8), pts(-6.2), pts(1.44), pts(0.06)]).toEqual(['7', '6', '1.4', '0.1']);
     expect([secs(0.42), secs(-0.3), secs(1.04)]).toEqual(['0.4 seconds', '0.3 seconds', '1 second']);
@@ -93,7 +108,7 @@ describe('engineerRound', () => {
       expect(l.length).toBeLessThan(110);
     }
     for (const l of lines({ n: 3, attempt: 1, cue: { kind: 'late', axis: 'brake', praise: false, value: 0.42 }, stats: [st('brake', 7.5), st('throttle', 9)] })) {
-      expect(l).toMatch(/late.*brake.*0\.4 seconds|brake came in 0\.4 seconds late/i);
+      expect(l).toMatch(/brake input (started 0\.4 seconds late|late off the start, 0\.4 seconds)|late start on the brake input, 0\.4 seconds/i);
       expect(l).toMatch(/Throttle about 9 off\.$/);
     }
   });
@@ -130,10 +145,14 @@ describe('engineerSession', () => {
       expect(l).toMatch(/\bround 1\b/i);
       expect(l).toMatch(/brake ran over the target twice/i);
       expect(l).toMatch(/aim a little lighter on the brake/i);
-      expect(l).toMatch(/3 points/);
+      expect(l).toMatch(/spread (between rounds )?about 3 points/i);
       expect(l).toMatch(/1 suggestion on screen\.$/);
-      expect(l).not.toMatch(/good session|spread of mean error|easing off/i);
+      expect(l).not.toMatch(/good session|spread of mean error|easing off|consistent|within/i);
     }
+  });
+  it('timing takeaway advice is neutral to the action', () => {
+    for (const [kind, re] of [['late', /brake input started late twice.*start the brake input a touch sooner|start the brake input a touch sooner.*brake input started late twice/i], ['early', /brake input started early twice.*wait a beat longer before moving the brake|wait a beat longer before moving the brake.*brake input started early twice/i]] as const)
+      for (const l of lines({ best: 1, cue: { kind, axis: 'brake', praise: false, value: 0.4 }, count: 2, suggestions: 0 })) expect(l).toMatch(re);
   });
   it('"good session" only when every round was clean; counts only when rounds were missed', () => {
     for (const l of lines({ best: 2, cue: { kind: 'clean', praise: true }, count: 3, suggestions: 0 })) expect(l).toMatch(/^(Good|Strong|Tidy) session.*\bround 2\b.*clean/i);

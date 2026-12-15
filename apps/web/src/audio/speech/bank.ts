@@ -16,7 +16,6 @@ type V = readonly ((a: Args) => string)[];
 const head = (a: Args) => `round ${a.n}${(a.attempt ?? 1) > 1 ? `, attempt ${a.attempt}` : ''}`;
 const Head = (a: Args) => 'R' + head(a).slice(1);
 const ax = (a: Args) => a.axis ?? 'input';
-const pedal = (a: Args) => a.axis !== 'steering';
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const sp = (s?: string) => (s ? ` ${s}` : '');
 
@@ -47,18 +46,12 @@ export const BANK = {
   clean: [(a) => `clean, about ${a.num} off on average`, (a) => `nice and clean, within about ${a.num}`, (a) => `clean one, about ${a.num} off the trace`],
   streak: [(a) => `${a.n} clean in a row`, (a) => `${a.n} clean on the bounce`, (a) => `${a.n} clean rounds running`],
   better: [(a) => `better than last round, ${a.from} down to ${a.to}`, (a) => `step up, error down from ${a.from} to ${a.to}`, (a) => `better than last lap, from ${a.from} down to ${a.to}`],
-  heavy: [
-    (a) => (pedal(a) ? `heavy on the ${ax(a)}, about ${a.num} over the trace` : `steering about ${a.num} over the target`),
-    (a) => (pedal(a) ? `a touch heavy on the ${ax(a)}, ${a.num} over` : `steering running ${a.num} over`),
-    (a) => `too much ${ax(a)}, about ${a.num} over target`,
-  ],
-  light: [
-    (a) => (pedal(a) ? `a touch light on the ${ax(a)}, about ${a.num} under the trace` : `steering about ${a.num} under the target`),
-    (a) => `${ax(a)} coming in about ${a.num} under target`,
-    (a) => `bit more ${ax(a)} needed, about ${a.num} under`,
-  ],
-  late: [(a) => `a beat late on the ${ax(a)}, ${a.num}`, (a) => `late in on the ${ax(a)} by ${a.num}`, (a) => `${ax(a)} came in ${a.num} late`],
-  early: [(a) => `a touch early on the ${ax(a)}, ${a.num}`, (a) => `early in on the ${ax(a)} by ${a.num}`, (a) => `${ax(a)} came in ${a.num} early`],
+  // Pedals only (coach.ts never gives steering a heavy/light cue).
+  heavy: [(a) => `heavy on the ${ax(a)}, about ${a.num} over the trace`, (a) => `a touch heavy on the ${ax(a)}, ${a.num} over`, (a) => `too much ${ax(a)}, about ${a.num} over target`],
+  light: [(a) => `a touch light on the ${ax(a)}, about ${a.num} under the trace`, (a) => `${ax(a)} coming in about ${a.num} under target`, (a) => `bit more ${ax(a)} needed, about ${a.num} under`],
+  // Neutral to the action: the first desired movement may be an application or a release.
+  late: [(a) => `${ax(a)} input started ${a.num} late`, (a) => `late start on the ${ax(a)} input, ${a.num}`, (a) => `${ax(a)} input late off the start, ${a.num}`],
+  early: [(a) => `${ax(a)} input started ${a.num} early`, (a) => `early start on the ${ax(a)} input, ${a.num}`, (a) => `${ax(a)} input early off the start, ${a.num}`],
   outside: [(a) => `${ax(a)} in the window only ${a.pct} percent of the time`, (a) => `only ${a.pct} percent inside the window on the ${ax(a)}`, (a) => `${ax(a)} in tolerance ${a.pct} percent of the time`],
   /** No cue fired: the worst channel's error is the headline. */
   headline: [(a) => `${ax(a)} about ${a.num} off the trace`, (a) => `${ax(a)} error about ${a.num}`, (a) => `${ax(a)} averaging ${a.num} off`],
@@ -75,7 +68,8 @@ export const BANK = {
     (a) => `Round ${a.n} was the pick, but ${a.obs}. ${cap(a.advice!)}.`,
     (a) => `Pick of the bunch was round ${a.n}. ${cap(a.obs!)}, so ${a.advice}.`,
   ],
-  consistency: [(a) => `Consistent within about ${a.num}.`, (a) => `Round to round, within about ${a.num}.`, (a) => `Spread about ${a.num} between rounds.`],
+  // A spread, not a bound: never "within".
+  consistency: [(a) => `Spread about ${a.num} between rounds.`, (a) => `Round to round, spread about ${a.num}.`, (a) => `Spread between rounds about ${a.num}.`],
 } satisfies Record<string, V>;
 export type BankKey = keyof typeof BANK;
 
@@ -155,12 +149,12 @@ export function engineerRound(pick: Picker, r: { n: number; attempt: number; cue
 const times = (n: number) => (n === 2 ? 'twice' : `${n} times`);
 /** What was seen and what to try, worded only from the measured cue (bias or start delay). */
 function takeawayParts(c: Cue, count: number): { obs: string; advice: string } {
-  const a = c.axis ?? 'input', st = a === 'steering';
+  const a = c.axis ?? 'input';
   switch (c.kind) {
-    case 'heavy': return { obs: `${st ? 'steering' : `the ${a}`} ran over the target ${times(count)}`, advice: st ? 'aim for a little less steering' : `aim a little lighter on the ${a}` };
-    case 'light': return { obs: `${st ? 'steering' : `the ${a}`} ran under the target ${times(count)}`, advice: st ? 'aim for a little more steering' : `aim a little firmer on the ${a}` };
-    case 'late': return { obs: `the ${a} came in late ${times(count)}`, advice: `get on the ${a} a touch sooner` };
-    default: return { obs: `the ${a} came in early ${times(count)}`, advice: `wait a beat longer before the ${a}` };
+    case 'heavy': return { obs: `the ${a} ran over the target ${times(count)}`, advice: `aim a little lighter on the ${a}` };
+    case 'light': return { obs: `the ${a} ran under the target ${times(count)}`, advice: `aim a little firmer on the ${a}` };
+    case 'late': return { obs: `the ${a} input started late ${times(count)}`, advice: `start the ${a} input a touch sooner` };
+    default: return { obs: `the ${a} input started early ${times(count)}`, advice: `wait a beat longer before moving the ${a}` };
   }
 }
 

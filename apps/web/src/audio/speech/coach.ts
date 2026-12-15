@@ -66,8 +66,11 @@ function latestRounds(res: SessionResults): RoundResult[] {
 
 /** Bias or timing correction for a graded round, ignoring praise. */
 function correction(s: Stat[]): Cue | null {
-  const w = worst(s);
-  if (w.bias !== undefined && Math.abs(w.bias) >= COACH.biasPp && Math.abs(w.bias) >= COACH.biasShare * w.mae)
+  // Pedals only: steering is a provisional signed scale (ADR 0003) whose direction is not
+  // validated, so a steering bias is never turned into "over/under" or "left/right" advice.
+  const pedals = s.filter((x) => x.axis !== 'steering');
+  const w = pedals.length ? worst(pedals) : null;
+  if (w && w.bias !== undefined && Math.abs(w.bias) >= COACH.biasPp && Math.abs(w.bias) >= COACH.biasShare * w.mae)
     return { kind: w.bias > 0 ? 'heavy' : 'light', axis: w.axis, praise: false, value: w.bias };
   const t = s.filter((x) => x.start !== undefined).sort((a, b) => Math.abs(b.start!) - Math.abs(a.start!))[0];
   if (t && Math.abs(t.start!) >= COACH.startS) return { kind: t.start! > 0 ? 'late' : 'early', axis: t.axis, praise: false, value: t.start };
@@ -116,7 +119,8 @@ export function sessionTakeaway(res: SessionResults): { best?: number; cue?: Cue
   const graded = latestRounds(res).filter(completed).map((r) => ({ r, s: stats(r) })).filter((x) => x.s.length);
   if (graded.length < 2) return {};
   const best = graded.reduce((b, x) => (worst(x.s).mae < worst(b.s).mae ? x : b)).r.round;
-  if (graded.every((x) => isClean(x.s))) return { best, count: graded.length, cue: { kind: 'clean', praise: true } };
+  // "Clean every round" only when no round went ungraded (skipped, invalid, aborted, unmeasured).
+  if (graded.length === latestRounds(res).length && graded.every((x) => isClean(x.s))) return { best, count: graded.length, cue: { kind: 'clean', praise: true } };
   const counts = new Map<string, { cue: Cue; n: number }>();
   for (const { s } of graded) {
     const c = isClean(s) ? null : correction(s);

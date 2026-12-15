@@ -148,12 +148,12 @@ export const ControlsPanel = memo(function ControlsPanel({ bindings, voice, anno
             <legend>Voice style</legend>
             {STYLES.map(([v, label]) => (
               <label key={v}>
-                <input type="radio" name="voice-style" value={v} checked={style === v} onChange={() => { announcer.setStyle(v); setStyle(announcer.style); }} /> {label}
+                <input type="radio" name="voice-style" value={v} checked={style === v} onChange={() => { announcer.setStyle(v); setStyle(announcer.style); setBlip(announcer.radioBlip); }} /> {label}
               </label>
             ))}
           </fieldset>
           <label>
-            <input type="checkbox" checked={blip} onChange={(e) => { announcer.setRadioBlip(e.target.checked); setBlip(announcer.radioBlip); }} /> Radio blip before summaries
+            <input type="checkbox" checked={blip} onChange={(e) => { announcer.setRadioBlip(e.target.checked); setBlip(announcer.radioBlip); }} /> Radio blip before summaries (off by default in Plain)
           </label>
           <div>
             <label>

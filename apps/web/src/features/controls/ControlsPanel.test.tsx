@@ -83,10 +83,13 @@ describe('ControlsPanel', () => {
     expect(plain.checked).toBe(true);
     expect(localStorage.length).toBe(0); // in memory, like the other speech settings
     const blip = screen.getByRole('checkbox', { name: /radio blip/i }) as HTMLInputElement;
+    expect(blip.checked).toBe(false); // Plain defaults the blip off
+    fireEvent.click(eng);
     expect(blip.checked).toBe(true);
     fireEvent.click(blip);
     expect(a.radioBlip).toBe(false);
     expect(blip.checked).toBe(false);
+    expect(screen.getByText(/off by default in plain/i)).toBeTruthy();
   });
   it('notice follows the active recognizer locality, not mere pack availability', () => {
     const { unmount } = render(<ControlsPanel bindings={mkBindings()} voice={mkVoice({ onDevice: 'available' }) as never} announcer={mkAnnouncer()} />);

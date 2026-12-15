@@ -45,6 +45,8 @@ async function setup(page: Page, drill: string, rounds: number, followOffset = 0
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 }
 
+/** A graded Engineer round line carries a measured cue: a number with its unit, or praise backed by the error thresholds. */
+const GRADED_CUE = /\d+(\.\d)? (over|under|off|seconds?|percent)\b|\bdown (from|to) \d|\bmega\b|\bclean\b/i;
 const go = (page: Page, view: string) => page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: view }).click();
 const state = (page: Page) => () => page.evaluate(() => window.__tbtTest!.snapshot()?.state);
 const hook = (page: Page) => page.evaluate(() => ({ ...window.__tbtTest!, audio: window.__tbtTest!.audio() }));
@@ -84,10 +86,18 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   // each graded round leads with one measured cue (a number backs corrections, praise needs none);
   // the metric dump stays on screen.
   expect(t.phrases[0]).toContain('Full trail brake. 2 rounds. 1 second rest.');
-  expect(t.phrases).toEqual(expect.arrayContaining(['1', expect.stringMatching(/^Go\b/), expect.stringMatching(/\bround 1\b/i), expect.stringMatching(/\bround 2\b/i)]));
-  expect(t.phrases.filter((p) => /mean error|spread of/i.test(p))).toEqual([]);
-  expect(t.phrases.at(-1)).toMatch(/session/i);
-  expect(t.phrases.at(-1)).not.toMatch(/completed/); // both rounds completed: no counts in Engineer
+  expect(t.phrases).toEqual(expect.arrayContaining(['1', expect.stringMatching(/^Go\b/)]));
+  // Each round summary is a graded line (not the outcome-only fallback): it carries a measured cue.
+  for (const n of [1, 2]) {
+    const line = t.phrases.find((p) => new RegExp(`\\bround ${n}\\b`, 'i').test(p) && !/session/i.test(p));
+    expect(line, `round ${n} summary`).toMatch(GRADED_CUE);
+  }
+  expect(t.phrases.filter((p) => /mean error|spread of|within|consistent/i.test(p))).toEqual([]);
+  const end = t.phrases.at(-1)!;
+  expect(end).toMatch(/session/i);
+  expect(end).toMatch(/\bround [12]\b/i); // best round named (two graded rounds)
+  expect(end).toMatch(/spread (between rounds )?about \d+(\.\d)? points?/i); // round-to-round spread, in points
+  expect(end).not.toMatch(/completed/); // both rounds completed: no counts in Engineer
   expect(t.phrases.filter((p) => p.length > 250)).toEqual([]); // spoken feedback stays short enough to hear
   expect(t.phrases.join(' ')).not.toMatch(/overlap/i);
 
@@ -121,7 +131,7 @@ test('keyboard-only commands: pause, resume, complete (self-paced), skip, stop',
   expect(t.events.filter((e) => e.kind === 'roundEnded').map((e) => e.outcome)).toEqual(['completedManual', 'skipped', 'aborted']);
   expect(t.phrases).toEqual(expect.arrayContaining([
     expect.stringMatching(/^Paused\./), expect.stringMatching(/^Resumed\./),
-    expect.stringMatching(/\bround 1\b(?!.*skip)/i), expect.stringMatching(/\bround 2\b.*skip|skip.*\bround 2\b/i), expect.stringMatching(/^Session stopped\./),
+    expect.stringMatching(new RegExp(`^(?=.*\\bround 1\\b)(?!.*skip)(?=.*(${GRADED_CUE.source}))`, 'i')), expect.stringMatching(/\bround 2\b.*skip|skip.*\bround 2\b/i), expect.stringMatching(/^Session stopped\./),
   ]));
   expect(t.phrases.filter((p) => p.startsWith('Cannot'))).toEqual([]);
   expect(foreign()).toEqual([]);
