@@ -1,20 +1,28 @@
 import { expect, test } from '@playwright/test';
+import { fakeGamepad, mapFakeBrake } from './input';
 
-test('app loads, mock input runs, WASM core reports a version, no third-party requests', async ({ page }) => {
+// Runs on the e2e-mode bundle and, via `make test-dist`, on the production bundle (no hooks):
+// input comes from a fake Gamepad through the real Gamepad adapter.
+test('app loads, gamepad input reads live, WASM core reports a version, no third-party requests', async ({ page }) => {
   const origins = new Set<string>();
   page.on('request', (r) => {
     const u = new URL(r.url());
     if (u.protocol.startsWith('http')) origins.add(u.hostname);
   });
+  await fakeGamepad(page);
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Trail Braking Trainer', level: 1 })).toBeVisible();
-  await expect(page.getByText('MOCK').first()).toBeVisible();
+  await expect(page.getByText('Pre-release: hardware unverified; results stay in this tab only.')).toBeVisible();
+  await expect(page.getByText(/\bMOCK\b/)).toHaveCount(0);
 
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Device' }).click();
   await expect(page).toHaveURL(/\/device$/);
-  await page.getByRole('button', { name: 'Start mock input' }).click();
-  await expect(page.getByTestId('rate')).toHaveText(/^\d+ Hz$/);
+  await expect(page.getByRole('radio', { name: 'Gamepad / wheel' })).toBeChecked(); // the default source
+  await mapFakeBrake(page);
+  const device = page.getByRole('region', { name: 'Device' });
+  await expect(device.locator('dl.readout dd').first()).toHaveText('50%');
+  await expect(page.getByTestId('rate')).toHaveText(/^[1-9]\d* Hz$/);
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
   await expect(page.getByRole('heading', { name: 'Train', level: 1 })).toBeFocused();
 

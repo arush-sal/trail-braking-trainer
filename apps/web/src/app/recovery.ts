@@ -35,7 +35,7 @@ export function startHelp(err: string): string {
   const axis = missingAxis(err);
   if (axis)
     return `${cap(axis)} is not available from the current source${axis === 'steering' ? ' (the GT7 collector never provides steering)' : ''}. Pick a selection or drill without ${axis}, or map that control under Input devices on the Device page.`;
-  if (err === NO_SOURCE) return 'No live input. Start the MOCK input, map a control under Input devices on the Device page, or connect the GT7 collector, then start again.';
+  if (err === NO_SOURCE) return 'No live input. Map a control under Input devices on the Device page, or connect the GT7 collector, then start again.';
   return err;
 }
 

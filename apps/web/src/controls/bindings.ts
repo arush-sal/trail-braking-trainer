@@ -16,12 +16,13 @@ export const ACTION_LABEL: Record<Action, string> = {
 export const DEFAULT_KEYS: Record<string, Action> = { Space: 'togglePause', KeyG: 'start', Enter: 'complete', KeyS: 'skip', Escape: 'stop' };
 
 const PRESS = 0.5;
-// Keys that would fight the browser/OS or are modifiers only.
-const RESERVED = /^(F\d{1,2}|Tab|ContextMenu|CapsLock|NumLock|ScrollLock|Pause|PrintScreen|Meta.*|OS.*|Shift.*|Control.*|Alt.*|AudioVolume.*|Media.*|Browser.*)$/;
+// Keys that would fight the browser/OS or are modifiers only. Escape keeps its default (stop) binding but is
+// never learnable: it cancels a learn and closes overlays.
+const RESERVED = /^(Escape|F\d{1,2}|Tab|ContextMenu|CapsLock|NumLock|ScrollLock|Pause|PrintScreen|Meta.*|OS.*|Shift.*|Control.*|Alt.*|AudioVolume.*|Media.*|Browser.*)$/;
 
 export type KeyLike = {
   code: string; repeat: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean;
-  target?: unknown; preventDefault: () => void;
+  target?: unknown; preventDefault: () => void; defaultPrevented?: boolean;
 };
 export type ButtonPad = { key: string; buttons: readonly number[] };
 export type BindResult = { ok: true } | { ok: false; reason: 'conflict'; with: Action } | { ok: false; reason: 'reserved' | 'training-input' };
@@ -45,11 +46,18 @@ const editable = (t: unknown) => {
   return !!e && (e.isContentEditable === true || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.tagName ?? ''));
 };
 
+// Focus inside an open overlay: its own keys (Esc closes it) win; shortcuts must not fire too.
+// A closed popover/dialog cannot hold focus, so matching [popover] or a closed <dialog> is harmless.
+const OVERLAY = 'dialog[open], [popover], [role="menu"], [role="listbox"]';
+const overlayOf = (t: unknown) => ((t as { closest?: (s: string) => unknown } | null)?.closest?.(OVERLAY) ?? null);
+
 export function createBindings(o: BindingsOptions) {
   const keys = new Map<string, Action>(Object.entries(o.initialKeys ?? DEFAULT_KEYS));
   const buttons = new Map<string, Action>(); // `${deviceId}\u0000${index}`
   const held = new Map<string, boolean>();
   let st: BindingsState = { learning: null, message: null };
+  // The overlay (or null for the page) a keyboard learn started from; only keys from there are captured.
+  let learnScope: unknown = null;
   const subs = new Set<() => void>();
   const set = (s: Partial<BindingsState>) => { st = { ...st, ...s }; for (const cb of [...subs]) cb(); };
   const bkey = (d: string, i: number) => `${d}\u0000${i}`;
@@ -92,20 +100,29 @@ export function createBindings(o: BindingsOptions) {
     },
     state: () => st,
     subscribe(cb: () => void) { subs.add(cb); return () => subs.delete(cb); },
-    learn(action: Action, kind: LearnKind) { set({ learning: { action, kind }, message: null }); },
+    learn(action: Action, kind: LearnKind) {
+      learnScope = overlayOf(globalThis.document?.activeElement);
+      set({ learning: { action, kind }, message: null });
+    },
     cancelLearn() { set({ learning: null }); },
 
     /** Returns true when the key was consumed (mapped, or captured by learn mode). */
     handleKey(e: KeyLike): boolean {
-      if (e.ctrlKey || e.altKey || e.metaKey || editable(e.target)) return false;
-      if (st.learning?.kind === 'keyboard') {
+      if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || editable(e.target)) return false;
+      if (activatable(e.code, e.target)) return false; // a focused button/link/summary keeps Enter/Space
+      const overlay = overlayOf(e.target);
+      if (st.learning?.kind === 'keyboard' && overlay === learnScope) {
         if (e.repeat) return true;
         e.preventDefault();
+        if (e.code === 'Escape') {
+          set({ learning: null, message: 'Learning cancelled.' });
+          return true;
+        }
         const r = api.bindKey(e.code, st.learning.action);
         set({ learning: null, message: explain(r, e.code) });
         return true;
       }
-      if (activatable(e.code, e.target)) return false;
+      if (overlay) return false;
       const a = keys.get(e.code);
       if (!a || e.repeat) return false;
       e.preventDefault();

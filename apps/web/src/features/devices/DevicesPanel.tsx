@@ -89,7 +89,7 @@ export function DevicesPanel({ onFrame, getGamepads, onPads }: DevicesPanelProps
       {!getGamepads && !caps.gamepadApi && (
         <p role="alert">
           This browser does not provide the Gamepad API here, so wheels and pedals cannot be read. Use a current Chrome, Edge,
-          Firefox or Safari on a page served over HTTPS or localhost, or train with the MOCK or GT7 collector source.
+          Firefox or Safari on a page served over HTTPS or localhost, or train with the GT7 collector source.
         </p>
       )}
       {view.stats.error && (

@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FIREFOX_PW_CRASH } from './browsers';
+import { driver } from './input';
 
 // Phase 4 "done when": hold, full-range sweep, progressive and multi-stage guided sessions run end
-// to end with the MOCK following the target, and the results graph actual vs desired for every
+// to end with the test input driver (tests/e2e/input.ts) following the target, and the results graph actual vs desired for every
 // selected channel with numeric accuracy; self-paced timing and freeform accuracy are N/A.
 // Runs against the e2e-mode bundle (`make test-e2e`).
 type Hook = { snapshot: () => { state: string } | null };
@@ -22,15 +23,10 @@ function trackOrigins(page: Page) {
 const go = (page: Page, view: string) => page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: view }).click();
 const state = (page: Page) => () => page.evaluate(() => window.__tbtTest!.snapshot()?.state);
 
-/** follow: MOCK tracks the drill target exactly (noise 0) plus `offset` (fraction of travel). */
+/** follow: the driver tracks the drill target exactly (noise 0) plus `offset` (fraction of travel). */
 async function begin(page: Page, follow: boolean, offset = 0) {
   await page.goto('/device');
-  await page.getByRole('button', { name: 'Start mock input' }).click();
-  if (follow) {
-    await page.getByLabel(/MOCK: follow the drill target/).check();
-    await page.getByRole('spinbutton', { name: 'noise' }).fill('0');
-    await page.getByRole('spinbutton', { name: 'offset' }).fill(String(offset));
-  }
+  await driver(page, 'start', follow ? { follow: true, noise: 0, offset } : {});
   await go(page, 'Train');
   await expect(page.getByRole('radio', { name: 'Guided' })).toBeVisible({ timeout: 15_000 });
 }
@@ -80,13 +76,13 @@ for (const d of TIMED) {
       await expect(page.getByTestId(`path-${a}-desired`).first()).toHaveAttribute('d', /^M[\d.]/);
       await expect(page.getByTestId(`path-${a}-actual`).first()).toHaveAttribute('d', /^M[\d.]/);
     }
-    // The MOCK tracks the target exactly, so every selected channel must be accurate (not just numeric).
+    // The driver tracks the target exactly, so every selected channel must be accurate (not just numeric).
     for (const a of d.controls) expect(await metric(page, 'Accuracy', mae(a)), `${a} MAE`).toBeLessThan(5);
     expect(foreign()).toEqual([]);
   });
 }
 
-test('a constant +10 pp MOCK offset is measured as ~10 pp mean error with a positive bias', async ({ page }) => {
+test('a constant +10 pp driver offset is measured as ~10 pp mean error with a positive bias', async ({ page }) => {
   test.setTimeout(60_000);
   await begin(page, true, 0.1);
   await page.getByRole('radio', { name: 'Guided' }).click();
@@ -111,9 +107,9 @@ test('a source gap mid-round marks that attempt invalid; the retried attempt is 
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1000);
   await go(page, 'Device'); // the session keeps running while another view is shown
-  await page.getByRole('button', { name: 'Stop mock input' }).click();
+  await driver(page, 'stop');
   await expect.poll(state(page)).toBe('SOURCE_LOST');
-  await page.getByRole('button', { name: 'Start mock input' }).click();
+  await driver(page, 'start');
   await expect.poll(state(page), { timeout: 20_000 }).toBe('COMPLETE');
   await go(page, 'History');
   const rounds = page.getByRole('region', { name: 'Session results' }).getByRole('combobox', { name: 'Round' }).locator('option');

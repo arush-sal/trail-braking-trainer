@@ -135,7 +135,7 @@ subprotocol-mismatch error uses fixed text, so a server that selects the offered
 
 Everything in this section is **UNVERIFIED** for this app (public information only; see
 `docs/research/public-evidence.md` section 6 and the collector's validation log). Only the
-`http://localhost` page -> `ws://127.0.0.1` path has automated evidence, against the MOCK.
+`http://localhost` page -> `ws://127.0.0.1` path has automated evidence, against the test collector server.
 
 - Chrome / Edge (147+): a WebSocket from an `https://` public site to `127.0.0.1` or a LAN IP
   shows a Local Network Access permission prompt (`loopback-network` / `local-network`); it is
@@ -152,9 +152,9 @@ Everything in this section is **UNVERIFIED** for this app (public information on
   `navigator.permissions.query({name: 'loopback-network' | 'local-network'})` best-effort and
   shows the state; it never queries the legacy `local-network-access` name.
 
-## MOCK collector (tests only)
+## Test collector server (tests only)
 
-`tests/mock-collector/server.mjs` is a **MOCK** speaking `gt7.inputs.v1` closely enough to
+`tests/mock-collector/server.mjs` is a **test-only mock** speaking `gt7.inputs.v1` closely enough to
 exercise the client (subprotocol + optional token checks, Origin allowlist, hello / sample /
 status, stale and resume, `droppedSincePrevious` from a bounded drop-oldest queue, 1008 on any
 client message, 1009 over 1 KiB, 503 at capacity, 1001 on close, `/healthz`). It is not the
@@ -167,5 +167,5 @@ GT7_WS_TOKEN=$(openssl rand -hex 32) node tests/mock-collector/server.mjs --host
 ```
 
 Tests: `protocol.test.ts` (every fixture), `gt7Client.test.ts` (all four transcripts, close
-codes, session tracking), `gt7Client.integration.test.ts` (client against the MOCK in Node),
-`tests/e2e/gt7.spec.ts` (real browser WebSocket against the MOCK).
+codes, session tracking), `gt7Client.integration.test.ts` (client against the test collector server in Node),
+`tests/e2e/gt7.spec.ts` (real browser WebSocket against the test collector server).

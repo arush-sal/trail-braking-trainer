@@ -1,0 +1,99 @@
+/* Cockpit v3 tokens: three themes: pace (default), slate, charcoal (v3). */
+
+@font-face { font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 400; font-display: swap;
+  src: url("../fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible"; font-style: italic; font-weight: 400; font-display: swap;
+  src: url("../fonts/atkinson-hyperlegible-latin-400-italic.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("../fonts/atkinson-hyperlegible-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-style: normal; font-weight: 500; font-display: swap;
+  src: url("../fonts/barlow-condensed-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-style: normal; font-weight: 600; font-display: swap;
+  src: url("../fonts/barlow-condensed-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-style: normal; font-weight: 700; font-display: swap;
+  src: url("../fonts/barlow-condensed-latin-700-normal.woff2") format("woff2"); }
+
+/* Themes: default = pace (Pace Notes deep green). Switch with <html data-theme="slate|charcoal">. */
+:root, [data-theme="pace"] {
+  /* Pace Notes (deep green, default) */
+  --bg: #10221D; --surface: #162C26; --raised: #1E372F; --sunken: #0B1915;
+  --divider: #2B463C; /* decorative only */
+  --line: #6E8F82; /* essential boundaries, >= 3.6:1 */
+  --edge: #88A79A;
+  --text: #F2F5E8; --muted: #B9C7B8; --on-fill: #10221D;
+  --signal: #F3D76B; --brake: #FF9F92; --steer: #9FC4F5; --throttle: #7FDCD2;
+  --led-r: #F47C6E; --led-a: #F0B85A; --led-g: #9BE08F; --led-off: #2B463C;
+  --signal-tint: rgba(243, 215, 107, 0.14); --brake-tint: rgba(255, 159, 146, 0.16); --steer-tint: rgba(159, 196, 245, 0.16);
+  --throttle-tint: rgba(127, 220, 210, 0.16); --led-r-tint: rgba(244, 124, 110, 0.16); --led-a-tint: rgba(240, 184, 90, 0.16); --led-g-tint: rgba(155, 224, 143, 0.16);
+}
+[data-theme="slate"] {
+  /* Slate (cool blue-grey) */
+  --bg: #11171F; --surface: #18202A; --raised: #202A36; --sunken: #0C1117;
+  --divider: #2D3947; /* decorative only */
+  --line: #6F8297; /* essential boundaries, >= 3.6:1 */
+  --edge: #899BB0;
+  --text: #EEF2F6; --muted: #B3BECB; --on-fill: #11171F;
+  --signal: #F4C66E; --brake: #F69D91; --steer: #A3C5F7; --throttle: #76D8CD;
+  --led-r: #F47C6E; --led-a: #F0B85A; --led-g: #93DB8E; --led-off: #2D3947;
+  --signal-tint: rgba(244, 198, 110, 0.14); --brake-tint: rgba(246, 157, 145, 0.16); --steer-tint: rgba(163, 197, 247, 0.16);
+  --throttle-tint: rgba(118, 216, 205, 0.16); --led-r-tint: rgba(244, 124, 110, 0.16); --led-a-tint: rgba(240, 184, 90, 0.16); --led-g-tint: rgba(147, 219, 142, 0.16);
+}
+[data-theme="charcoal"] {
+  /* Charcoal (near-neutral, warm accent) */
+  --bg: #151515; --surface: #1D1D1C; --raised: #262624; --sunken: #101010;
+  --divider: #363532; /* decorative only */
+  --line: #7F7B74; /* essential boundaries, >= 3.6:1 */
+  --edge: #99948C;
+  --text: #F1EEE7; --muted: #BEB9B0; --on-fill: #151515;
+  --signal: #F2B872; --brake: #F39B8F; --steer: #A7C2F2; --throttle: #78D5CA;
+  --led-r: #F47C6E; --led-a: #F0B85A; --led-g: #96DB8E; --led-off: #363532;
+  --signal-tint: rgba(242, 184, 114, 0.14); --brake-tint: rgba(243, 155, 143, 0.16); --steer-tint: rgba(167, 194, 242, 0.16);
+  --throttle-tint: rgba(120, 213, 202, 0.16); --led-r-tint: rgba(244, 124, 110, 0.16); --led-a-tint: rgba(240, 184, 90, 0.16); --led-g-tint: rgba(150, 219, 142, 0.16);
+}
+:root {
+  color-scheme: dark;
+  --shade: #040706; /* shadow base (theme-neutral) */
+  --hover: color-mix(in srgb, var(--raised) 90%, var(--text));
+  --focus-ring: var(--signal);
+
+  /* Elevation */
+  --e1-border: 1px solid var(--divider);
+  --e1-inset: inset 0 1px 0 color-mix(in srgb, var(--text) 4%, transparent);
+  --e2-shadow: 0 2px 0 color-mix(in srgb, var(--shade) 70%, transparent);
+  --overlay-shadow: 0 16px 48px color-mix(in srgb, var(--shade) 55%, transparent);
+
+  /* Radius */
+  --r-chip: 6px;
+  --r-control: 10px;
+  --r-panel: 16px;
+  --r-pill: 999px;
+
+  /* Spacing: 4 8 12 16 (20) 24 32 (40) 48 64 */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s7: 32px; --s8: 40px; --s9: 48px; --s10: 64px;
+  --pad-panel: 28px;
+
+  /* Type */
+  --font-ui: "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-num: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
+  --fs-instruction: clamp(36px, 3vw + 12px, 64px);
+  --fs-value: 44px;
+  --fs-panel: 22px;
+  --fs-next: 18px;
+  --fs-body: 16px;
+  --fs-label: 14px;
+  --fs-tick: 12px;
+
+  /* Layout */
+  --content-max: 1200px;
+  --page-pad: 48px;
+  --header-h: 64px;
+  --key-h: 64px;
+
+  /* Motion */
+  --t-fast: 120ms;
+  --t-badge: 150ms;
+  --t-edge: 200ms;
+  --ease-out: cubic-bezier(.22, 1, .36, 1);
+}
+@media (max-width: 900px) { :root { --page-pad: 24px; --pad-panel: 24px; } }
+@media (max-width: 600px) { :root { --page-pad: 16px; --pad-panel: 16px; --fs-instruction: 30px; } }

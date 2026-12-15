@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { fakeGamepad, mapFakeBrake } from './input';
 
 
 // Spec 8 error recovery paths that need a real browser. Runs against the e2e-mode bundle.
@@ -9,6 +10,7 @@ declare global {
 
 test('core.wasm fails to load: actionable alert, then Retry recovers without a reload', async ({ page }) => {
   await page.route('**/assets/core-*.wasm', (r) => r.abort('internetdisconnected'));
+  await fakeGamepad(page);
   await page.goto('/train');
   const alert = page.getByRole('region', { name: 'Core status' }).getByRole('alert');
   await expect(alert).toContainText('The training core could not load', { timeout: 10_000 });
@@ -17,7 +19,8 @@ test('core.wasm fails to load: actionable alert, then Retry recovers without a r
   await expect(page.getByText(/Sessions need the training core/)).toBeVisible();
   // Input diagnostics still work without the core.
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Device' }).click();
-  await page.getByRole('button', { name: 'Start mock input' }).click();
+  await mapFakeBrake(page);
+  await expect(page.getByRole('region', { name: 'Device' }).locator('dl.readout dd').first()).toHaveText('50%');
   await expect(page.getByTestId('rate')).toHaveText(/^[1-9]\d* Hz$/);
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
 
@@ -37,7 +40,7 @@ test('app script fails to load (offline static resources): the boot message stay
 
 test('no gamepad connected: the source explains how to connect, and start is refused aloud with the reason', { tag: '@hooks' }, async ({ page, browserName }) => {
   await page.goto('/device');
-  await page.getByRole('radio', { name: /Gamepad/ }).check();
+  await expect(page.getByRole('radio', { name: /Gamepad/ })).toBeChecked(); // the default source
   await expect(page.getByText(/No gamepads detected/)).toBeVisible();
   await expect(page.getByText(/press a pedal or button/)).toBeVisible();
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();

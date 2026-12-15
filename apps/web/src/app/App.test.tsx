@@ -13,57 +13,44 @@ afterEach(() => {
 });
 
 describe('App', () => {
-  it('shows the mock-only label and header', () => {
+  it('shell: skip link, brand, one source pill, short pre-release line with a Full note disclosure', () => {
     render(<App />);
     expect(screen.getByRole('heading', { name: 'Trail Braking Trainer' })).toBeTruthy();
-    expect(screen.getByRole('note').textContent).toMatch(/labelled MOCK/);
+    expect(screen.getByRole('link', { name: 'Skip to content' }).getAttribute('href')).toBe('#content');
+    const head = within(screen.getByRole('banner'));
+    expect(head.getByRole('link', { name: /Trail Braking Trainer/ }).getAttribute('href')).toBe('/');
+    expect(head.getAllByTestId('source-pill')).toHaveLength(1);
+    expect(head.getByTestId('source-pill').textContent).toBe('Gamepad / wheelunverified');
+    expect(head.getByText(/Pre-release:/).closest('summary')!.textContent).toMatch(/^Pre-release: hardware unverified; results stay in this tab only\.\s*Full note$/);
+    const full = head.getByText(/validation-log\.md/);
+    expect(full.closest('details')).toBeTruthy();
+    expect(full.textContent).toMatch(/speech and sounds/);
+    expect(full.textContent).toMatch(/collector v0\.3\.0.*not yet verified with a live PS5/);
+    expect(full.textContent).toMatch(/GT7 steering is unavailable/);
+    expect(full.textContent).toMatch(/tab's memory only/);
   });
 
-  it('toggles start/stop and shows live values', () => {
-    at('/device');
-    vi.useFakeTimers();
-    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
-    render(<App />);
-    const btn = screen.getByRole('button', { name: 'Start mock input' });
-    fireEvent.click(btn);
-    act(() => {
-      vi.advanceTimersByTime(3000);
-    });
-    expect(screen.getByRole('button', { name: 'Stop mock input' })).toBeTruthy();
-    expect(screen.getByTestId('rate').textContent).toMatch(/[1-9]\d* Hz/);
-    fireEvent.click(screen.getByRole('button', { name: 'Stop mock input' }));
-    expect(screen.getByRole('button', { name: 'Start mock input' })).toBeTruthy();
-  });
-
-  it('switching to gamepad hides mock control and shows device diagnostics', () => {
+  it('has no MOCK input: Gamepad / wheel is the default source, GT7 the alternative', () => {
     at('/device');
     render(<App />);
-    expect(screen.queryByRole('heading', { name: /Input devices/ })).toBeNull();
-    fireEvent.click(screen.getByRole('radio', { name: /Gamepad/ }));
-    expect(screen.queryByRole('button', { name: 'Start mock input' })).toBeNull();
+    expect(document.body.textContent).not.toMatch(/\bMOCK\b|mock input/i);
+    const radios = within(screen.getByRole('group', { name: 'Input source' })).getAllByRole('radio');
+    expect(radios.map((r) => r.closest('label')!.textContent)).toEqual(['Gamepad / wheel', 'GT7 collector (gt7.inputs.v1, unverified live)']);
+    expect((radios[0] as HTMLInputElement).checked).toBe(true);
     expect(screen.getByRole('heading', { name: /Input devices/ })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Audio check' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /mock/i })).toBeNull();
   });
 
-  it('expires stale input: stopping the source turns the readout to n/a', () => {
+  it('switching to GT7 shows its panel and updates the source pill', () => {
     at('/device');
-    vi.useFakeTimers();
-    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
     render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start mock input' }));
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-    expect(view('Device').getByText('Brake').nextElementSibling?.textContent).toMatch(/%$/);
-    fireEvent.click(screen.getByRole('button', { name: 'Stop mock input' }));
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-    expect(view('Device').getByText('Brake').nextElementSibling?.textContent).toBe('n/a');
-    expect(screen.getByTestId('rate').textContent).toBe('0 Hz');
+    fireEvent.click(screen.getByRole('radio', { name: /GT7 collector/ }));
+    expect(screen.queryByRole('heading', { name: /Input devices/ })).toBeNull();
+    expect(screen.getByRole('region', { name: 'GT7 collector' })).toBeTruthy();
+    expect(screen.getByTestId('source-pill').textContent).toBe('GT7 collectorunverified');
   });
 
-  it('renders session setup (waiting for the core), controls, audio setup, and the MOCK follow options', () => {
+  it('renders session setup (waiting for the core), controls and audio setup', () => {
     at('/train');
     render(<App />);
     expect(screen.getByRole('heading', { name: 'Session' })).toBeTruthy();
@@ -72,9 +59,34 @@ describe('App', () => {
     fireEvent.click(nav().getByRole('link', { name: 'Device' }));
     expect(screen.getByRole('heading', { name: 'Controls' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Sonification check' })).toBeTruthy();
-    expect(screen.getByLabelText(/MOCK: follow the drill target/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'MOCK: inject overlap' })).toBeTruthy();
     expect((window as unknown as { __tbtTest?: unknown }).__tbtTest).toBeUndefined(); // e2e build mode only
+  });
+
+  it('the Menu sheet lists the views; choosing one navigates, closes the sheet and focuses the heading', () => {
+    render(<App />);
+    const opener = screen.getByRole('button', { name: 'Menu' });
+    opener.focus();
+    fireEvent.click(opener);
+    const sheet = within(screen.getByRole('dialog', { name: 'Menu' }));
+    expect(sheet.getAllByRole('link').map((l) => l.textContent)).toEqual(['Main', 'Device', 'Train', 'History', 'Guide']);
+    fireEvent.click(sheet.getByRole('link', { name: 'Guide' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(location.pathname).toBe('/guide');
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1, name: 'Guide' }));
+  });
+
+  it('Menu sheet closed without navigating returns focus to the Menu button', () => {
+    render(<App />);
+    const opener = screen.getByRole('button', { name: 'Menu' });
+    opener.focus();
+    fireEvent.click(opener);
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Menu' })).getByRole('button', { name: 'Close' }));
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('has one toast list', () => {
+    render(<App />);
+    expect(screen.getAllByRole('list', { name: 'Messages' })).toHaveLength(1);
   });
 
   it('shows the version and the short commit SHA in the footer', () => {
@@ -129,8 +141,7 @@ describe('App navigation', () => {
     for (const p of ['/', '/device', '/train', '/history', '/guide']) {
       at(p);
       render(<App />);
-      const notes = screen.getAllByRole('note').map((n) => n.textContent ?? '');
-      expect(notes.some((n) => /Pre-release build.*labelled MOCK/.test(n)), p).toBe(true);
+      expect(within(screen.getByRole('banner')).getByText(/Pre-release:/).closest('summary')!.textContent, p).toMatch(/Pre-release: hardware unverified/);
       cleanup();
     }
   });
@@ -157,27 +168,20 @@ describe('App navigation', () => {
     expect(view('Guide').getByText(/not coaching advice/)).toBeTruthy();
   });
 
-  it('inactive views stay mounted: MOCK started on Device keeps updating the Train readout', () => {
-    at('/device');
-    vi.useFakeTimers();
-    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
-    render(<App />);
-    fireEvent.click(screen.getByRole('button', { name: 'Start mock input' }));
-    fireEvent.click(nav().getByRole('link', { name: 'Train' }));
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-    const live = view('Train');
-    expect(live.getByText('Brake').nextElementSibling?.textContent).toMatch(/%$/);
-    expect(live.queryByText('Frame rate')).toBeNull();
-    fireEvent.click(nav().getByRole('link', { name: 'Device' }));
-    expect(screen.getByRole('button', { name: 'Stop mock input' })).toBeTruthy();
-  });
-
   it('History shows an empty state until a session produces results', () => {
     at('/history');
     render(<App />);
     expect(view('History').getByText(/No results yet/)).toBeTruthy();
     expect(view('History').getByText(/this tab's memory/)).toBeTruthy();
+  });
+});
+
+describe('SourcePill', () => {
+  it('labels real sources unverified and the e2e test driver as a test source', async () => {
+    const { SourcePill } = await import('./App');
+    const { container, rerender } = render(<SourcePill source="gamepad" />);
+    expect(container.textContent).toBe('Gamepad / wheelunverified');
+    rerender(<SourcePill source="test" />);
+    expect(container.textContent).toBe('Test drivertest');
   });
 });

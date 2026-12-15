@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { followValues, startMockSource } from '../input/mock/mockSource';
 import type { InputFrame } from '../input/types';
 import { DevicesPanel } from '../features/devices/DevicesPanel';
 import { AudioCheck } from '../features/audio/AudioCheck';
@@ -15,6 +14,9 @@ import { audioHelp, slowInputHelp } from './recovery';
 import { Gt7Panel } from '../input/gt7/Gt7Panel';
 import { ROUTES, usePath, type Path } from './route';
 import { GuideContent, Link, MainContent } from './views';
+import { Button, Chev, Sheet } from '../ui/components';
+import { Toaster } from '../ui/toast';
+import type { SessionState } from '../wasm/sessionBridge';
 
 const VERSION = import.meta.env.VITE_APP_VERSION ?? 'dev';
 const COMMIT = (import.meta.env.VITE_APP_COMMIT ?? 'unknown').slice(0, 7);
@@ -25,8 +27,10 @@ const RATE_MS = 1000; // frame rate window: long enough that timer jitter does n
 // threshold; tune from hardware poll-rate evidence.
 const STALE_MS = 250;
 
-type SourceKind = 'mock' | 'gamepad' | 'gt7';
-const OVERLAP_MS = 400; // MOCK injected overlap episode length
+// 'test' is only reachable from the e2e-mode test driver (src/testing/driver.ts); it has no UI option.
+type SourceKind = 'gamepad' | 'gt7' | 'test';
+const SOURCE_LABEL: Record<SourceKind, string> = { gamepad: 'Gamepad / wheel', gt7: 'GT7 collector', test: 'Test driver' };
+const RUNNING: SessionState[] = ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'PAUSED', 'REST', 'SOURCE_LOST'];
 
 type View = { brake: number | null; steering: number | null; throttle: number | null; hz: number };
 // Unavailable channels stay null and render as n/a, never 0 (spec 4.1).
@@ -39,7 +43,7 @@ const APP_NAME = 'Trail Braking Trainer';
 function View({ at, path, title, children }: { at: Path; path: Path; title: string; children: ReactNode }) {
   const id = useId();
   return (
-    <section className="view" aria-labelledby={id} hidden={at !== path}>
+    <section className="view" data-view={at === '/' ? 'main' : at.slice(1)} aria-labelledby={id} hidden={at !== path}>
       <h1 id={id} tabIndex={-1}>{title}</h1>
       {children}
     </section>
@@ -65,13 +69,24 @@ function Readout({ view, rate }: { view: View | null; rate?: boolean }) {
   );
 }
 
+/** The single source pill. Real sources stay "unverified"; the e2e test driver is marked "test". */
+export function SourcePill({ source }: { source: SourceKind }) {
+  return (
+    <span className="badge" data-testid="source-pill">
+      <span className="lamp" aria-hidden="true" />
+      {SOURCE_LABEL[source]}
+      <span className="badge__suffix">{source === 'test' ? 'test' : 'unverified'}</span>
+    </span>
+  );
+}
+
 export function App() {
-  const [source, setSource] = useState<SourceKind>('mock');
-  const [mockRunning, setMockRunning] = useState(false);
+  const [source, setSource] = useState<SourceKind>('gamepad');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [runState, setRunState] = useState<SessionState>('IDLE');
   const [view, setView] = useState<View | null>(null);
   const [svc] = useState(() => createServices());
   const [session, setSession] = useState<{ runner: SessionRunner; bridge: SessionBridge } | null>(null);
-  const [follow, setFollow] = useState({ on: false, offset: 0, noise: 0.02 });
   const path = usePath();
   const shown = useRef(path);
   const [historyEl, setHistoryEl] = useState<HTMLDivElement | null>(null);
@@ -83,15 +98,10 @@ export function App() {
     shown.current = path;
     document.querySelector<HTMLElement>('main > .view:not([hidden]) > h1')?.focus();
   }, [path]);
-  const followRef = useRef(follow);
-  const overlapUntil = useRef(0);
   const audioState = useSyncExternalStore(
     (cb) => svc.sonify.onState(cb),
     () => svc.sonify.state,
   );
-  useEffect(() => {
-    followRef.current = follow;
-  });
   // Single ingestion boundary: every source writes here; consumers read it.
   const latest = useRef<InputFrame | null>(null);
   const count = useRef(0);
@@ -140,6 +150,7 @@ export function App() {
     return f && performance.now() - f.receivedMonoMs <= STALE_MS ? f : null;
   }, []);
   const selectSource = (k: SourceKind) => {
+    svc.hook?.driver?.stop(); // e2e only: a real source replaces the test driver
     setSource(k);
     setView(null);
   };
@@ -162,89 +173,105 @@ export function App() {
           ? { brake: pct(f.brake.normalized), steering: pct(f.steering.normalized), throttle: pct(f.throttle.normalized), hz }
           : { brake: null, steering: null, throttle: null, hz },
       );
+      setRunState(svc.runnerRef.current?.getSnapshot().state ?? 'IDLE');
     }, DISPLAY_MS);
     return () => clearInterval(tick);
-  }, [source, getLatestFrame]);
+  }, [source, getLatestFrame, svc]);
 
+  // e2e build only: the synthetic input driver on window.__tbtTest. MODE is replaced at build time,
+  // so production drops this branch and the dynamic import with it (make test-e2e greps dist).
   useEffect(() => {
-    if (source !== 'mock' || !mockRunning) return;
-    return startMockSource(onFrame, {
-      values: () => {
-        const o = followRef.current;
-        if (!o.on) return null;
-        const s = svc.runnerRef.current?.getSnapshot();
-        const target = s?.state === 'ACTIVE' ? (s.target?.values ?? (s.selfPaced ? s.terminalTargets : undefined)) : undefined;
-        return followValues(target, { offset: o.offset, noise: o.noise, overlap: performance.now() < overlapUntil.current });
-      },
-    });
-  }, [source, mockRunning, onFrame, svc]);
+    if (import.meta.env.MODE === 'e2e' && svc.hook) {
+      const hook = svc.hook;
+      let off: (() => void) | undefined;
+      let live = true;
+      void import('../testing/driver').then(({ installDriver }) => {
+        if (!live) return;
+        off = installDriver(hook, {
+          onFrame,
+          select: () => { setSource('test'); setView(null); },
+          target: () => {
+            const s = svc.runnerRef.current?.getSnapshot();
+            return s?.state === 'ACTIVE' ? (s.target?.values ?? (s.selfPaced ? s.terminalTargets : undefined)) : undefined;
+          },
+        });
+      });
+      return () => { live = false; off?.(); };
+    }
+  }, [svc, onFrame]);
+
+  const dispatch = (c: 'pause' | 'resume' | 'stop') => svc.runnerRef.current?.dispatcher.dispatch(c, 'ui');
+  const closeMenu = () => setMenuOpen(false);
+  const pill = <SourcePill source={source} />;
 
   return (
     <>
-      <header className="site">
-        <span className="wordmark">
-          <Link to="/">{APP_NAME}</Link>
-        </span>
-        <nav aria-label="Primary">
-          <ul>
+      <a className="skip" href="#content">Skip to content</a>
+      <header className="hdr">
+        <div className="hdr__in">
+          <Link to="/" className="brand" label={`${APP_NAME}, Main`}>
+            <svg className="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
+              <path className="brand__road" d="M5 27 C 5 15, 10 8, 27 6" />
+              <path className="brand__trail" d="M5 27 C 5 15, 10 8, 27 6" />
+              <circle className="brand__dot" cx="27" cy="6" r="2.6" />
+            </svg>
+            <span className="brand__name">{APP_NAME}</span>
+          </Link>
+          <nav className="nav" aria-label="Primary">
+            <ul className="nav__list">
+              {ROUTES.map((r) => (
+                <li key={r.path}>
+                  <Link to={r.path} current={r.path === path}>{r.label}</Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+          <div className="hdr__status">{pill}</div>
+          <Button variant="outline" size="sm" className="hdr__menu" onClick={() => setMenuOpen(true)}>
+            <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>Menu
+          </Button>
+        </div>
+        <details className="notice">
+          <summary className="notice__strip">
+            <span className="notice__text"><strong>Pre-release:</strong> hardware unverified; results stay in this tab only.</span>
+            <span className="notice__more">Full note<Chev /></span>
+          </summary>
+          <p className="notice__full">
+            Wheels, pedals, speech and sounds are unverified until recorded in docs/validation-log.md. GT7 uses the
+            gt7-telemetry-collector v0.3.0 stream (gt7.inputs.v1), not yet verified with a live PS5, and GT7 steering is
+            unavailable. Session results stay in this tab's memory only and are gone on reload.
+          </p>
+        </details>
+      </header>
+      <Sheet title="Menu" side="left" open={menuOpen} onClose={closeMenu}>
+        <nav aria-label="Views (menu)">
+          <ul className="navsheet">
             {ROUTES.map((r) => (
               <li key={r.path}>
-                <Link to={r.path} current={r.path === path}>{r.label}</Link>
+                <Link to={r.path} current={r.path === path} onNavigate={closeMenu}>{r.label}</Link>
               </li>
             ))}
           </ul>
         </nav>
-      </header>
-      <main>
-        <p className="banner" role="note">
-          Pre-release build. Mock input is labelled MOCK. Wheels, pedals, sounds and browser speech are unverified until
-          recorded in the validation log. GT7 uses the gt7-telemetry-collector v0.3.0 stream (gt7.inputs.v1), not yet verified with a live PS5, and GT7 steering is
-          unavailable. Session results stay in this tab's memory only and are gone on reload.
-        </p>
+        <div className="navsheet__status">{pill}</div>
+      </Sheet>
+      <main id="content">
         <View at="/" path={path} title={APP_NAME}>
           <MainContent />
         </View>
 
         <View at="/device" path={path} title="Device">
-          <fieldset>
+          <fieldset className="sources">
             <legend>Input source</legend>
             <label>
-              <input type="radio" name="source" checked={source === 'mock'} onChange={() => selectSource('mock')} /> MOCK
-            </label>
-            <label>
-              <input type="radio" name="source" checked={source === 'gamepad'} onChange={() => selectSource('gamepad')} />{' '}
+              <input type="radio" name="source" checked={source === 'gamepad'} onChange={() => selectSource('gamepad')} />
               Gamepad / wheel
             </label>
             <label>
-              <input type="radio" name="source" checked={source === 'gt7'} onChange={() => selectSource('gt7')} /> GT7
-              collector (gt7.inputs.v1, unverified live)
+              <input type="radio" name="source" checked={source === 'gt7'} onChange={() => selectSource('gt7')} />
+              GT7 collector (gt7.inputs.v1, unverified live)
             </label>
           </fieldset>
-
-          {source === 'mock' && (
-            <>
-              <button type="button" className="toggle" onClick={() => setMockRunning((r) => !r)}>
-                {mockRunning ? 'Stop mock input' : 'Start mock input'}
-              </button>
-              <p>
-                <label>
-                  <input type="checkbox" checked={follow.on} onChange={(e) => setFollow({ ...follow, on: e.target.checked })} /> MOCK: follow the drill target
-                  (hands-off guided session)
-                </label>{' '}
-                <label>
-                  offset{' '}
-                  <input type="number" min={-0.5} max={0.5} step={0.01} value={follow.offset} onChange={(e) => setFollow({ ...follow, offset: Number(e.target.value) || 0 })} />
-                </label>{' '}
-                <label>
-                  noise{' '}
-                  <input type="number" min={0} max={0.2} step={0.01} value={follow.noise} onChange={(e) => setFollow({ ...follow, noise: Math.max(0, Number(e.target.value) || 0) })} />
-                </label>{' '}
-                <button type="button" onClick={() => (overlapUntil.current = performance.now() + OVERLAP_MS)}>
-                  MOCK: inject overlap
-                </button>
-              </p>
-            </>
-          )}
 
           <Readout view={view} rate />
           {view && slowInputHelp(view.hz) && <p role="alert">{slowInputHelp(view.hz)}</p>}
@@ -300,7 +327,18 @@ export function App() {
           <GuideContent />
         </View>
       </main>
-      <footer data-testid="app-version">Version {VERSION} ({COMMIT})</footer>
+      <footer className="foot">
+        <p className="tnum" data-testid="app-version">Version {VERSION} ({COMMIT})</p>
+      </footer>
+      {RUNNING.includes(runState) && (
+        <div className="cmdbar" role="group" aria-label="Session commands">
+          {runState === 'PAUSED'
+            ? <Button keycap="signal" onClick={() => dispatch('resume')}>Resume</Button>
+            : <Button keycap="signal" onClick={() => dispatch('pause')}>Pause</Button>}
+          <Button keycap="danger" onClick={() => dispatch('stop')}>Stop</Button>
+        </div>
+      )}
+      <Toaster />
     </>
   );
 }

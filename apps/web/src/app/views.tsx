@@ -2,14 +2,17 @@ import type { MouseEvent, ReactNode } from 'react';
 import { href, navigate, type Path } from './route';
 
 /** A real link (works in a new tab / without JS) that navigates client-side on a plain click. */
-export function Link({ to, children, current }: { to: Path; children: ReactNode; current?: boolean }) {
+export function Link({ to, children, current, className, label, onNavigate }: {
+  to: Path; children: ReactNode; current?: boolean; className?: string; label?: string; onNavigate?: () => void;
+}) {
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    onNavigate?.();
     navigate(to);
   };
   return (
-    <a href={href(to)} onClick={onClick} aria-current={current ? 'page' : undefined}>
+    <a href={href(to)} onClick={onClick} aria-current={current ? 'page' : undefined} className={className} aria-label={label}>
       {children}
     </a>
   );
@@ -43,8 +46,8 @@ export function MainContent() {
         <h2 id="quick-h">Quick start</h2>
         <ol aria-labelledby="quick-h">
           <li>
-            <Link to="/device">Device</Link>: choose an input (MOCK, gamepad / wheel, or the GT7 collector), then map and
-            calibrate it.
+            <Link to="/device">Device</Link>: choose an input (gamepad / wheel, or the GT7 collector), then map and calibrate
+            it.
           </li>
           <li>
             <Link to="/train">Train</Link>: pick a preset or freeform drill, enable session audio, and press Start (or use
@@ -62,7 +65,7 @@ export function MainContent() {
 export function GuideContent() {
   return (
     <>
-      <p className="banner" role="note">
+      <p className="callout" role="note">
         General guidance only, not coaching advice. Cars, tyres and tracks differ; the preset numbers in this trainer are
         proposed examples, not targets.
       </p>

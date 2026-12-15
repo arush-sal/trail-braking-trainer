@@ -22,3 +22,10 @@ it('core load failure shows an actionable alert; Retry loads it again without a 
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.queryByRole('button', { name: 'Retry loading core' })).toBeNull();
 });
+
+it('the overhead benchmark uses a fixed, valid gamepad-shaped frame (no synthetic source in production code)', async () => {
+  const { benchFrame } = await import('./WasmStatus');
+  const f = benchFrame(3, 42);
+  expect(f).toMatchObject({ schemaVersion: 1, source: 'gamepad', sequence: 3, receivedMonoMs: 42 });
+  expect(f.brake.available && f.steering.available && f.throttle.available).toBe(true);
+});

@@ -1,5 +1,5 @@
-// MOCK input source: synthetic data only. Not a real device.
-import type { Axis, InputFrame, Measurement } from '../types';
+// Synthetic input for tests only (unit tests and the e2e-mode test driver). Never imported by production code.
+import type { Axis, InputFrame, Measurement } from '../input/types';
 
 const CYCLE_MS = 10000;
 

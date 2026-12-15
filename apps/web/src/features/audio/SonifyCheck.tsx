@@ -56,7 +56,7 @@ export function SonifyCheck({ engine: injected }: { engine?: SonifyEngine }) {
   return (
     <section aria-label="Sonification check">
       <h2>Sonification check</h2>
-      <p>Audition each mode with mock values. Proposed sounds, to be tuned in listening tests.</p>
+      <p>Audition each mode with sample values. Proposed sounds, to be tuned in listening tests.</p>
       <button type="button" onClick={() => void engine.unlock()}>Enable audio</button>{' '}
       <span>Audio state: <strong>{state}</strong></span>
       {(state === 'suspended' || state === 'closed') && <p role="alert">Audio is {state}{engine.interrupted ? ' (interrupted by the browser or OS)' : ''}. Tap Enable audio again.</p>}

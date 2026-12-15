@@ -103,13 +103,16 @@ Run on 2026-11-14 (Linux, Playwright 1.65, headless):
 | MOCK session to results graphs under CSP, 0 violations | pass | skipped (see below) |
 
 WebKit could not launch on this host (missing system libraries). It runs in the CI matrix.
+Since ADR 0013 (no MOCK source in the product) the session test drives a fake gamepad through the real
+Gamepad adapter, and a new test loads the self-hosted fonts and opens/closes a `<dialog>` sheet with
+0 violations. The table above records the earlier run; current results are in the CI e2e jobs.
 The unit test `apps/web/src/app/headers.test.ts` checks the directives statically.
 
 ## Error recovery paths (spec 8)
 
 | Failure | What the user gets | Audible | Recovery | Tests |
 |---|---|---|---|---|
-| No Gamepad API | Alert in Input devices: use a current browser over HTTPS/localhost, or MOCK/GT7 | Start is refused aloud ("Cannot start. Brake not available from this source.") | Change browser or source | `DevicesPanel.test.tsx` |
+| No Gamepad API | Alert in Input devices: use a current browser over HTTPS/localhost, or the GT7 collector | Start is refused aloud ("Cannot start. Brake not available from this source.") | Change browser or source | `DevicesPanel.test.tsx` |
 | No device connected | "No gamepads detected" with steps: press a pedal (gesture gating), reconnect, check the OS | Same spoken refusal | Connect, then Detect/map | `DevicesPanel.test.tsx`, e2e `recovery.spec.ts` |
 | Microphone denied | Mic status: allow in site settings or use keys/buttons | "Microphone denied. Use buttons." | Site settings. Keys/buttons always work | `ControlsPanel.test.tsx`, `services.test.ts` |
 | Voice API unsupported | "Not supported in this browser. Use keys and buttons." | - (never enabled) | Keys/buttons | `ControlsPanel.test.tsx` |

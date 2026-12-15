@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { followValues, mockFrame, startMockSource } from './mockSource';
-import type { InputFrame } from '../types';
+import type { InputFrame } from '../input/types';
 
 const axes = ['brake', 'steering', 'throttle'] as const;
 

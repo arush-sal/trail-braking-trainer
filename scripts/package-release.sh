@@ -12,6 +12,7 @@ version="${1:?usage: package-release.sh VERSION [OUT_DIR]}"
 out="${2:-$root/dist-release}"
 dist="${DIST:-$root/apps/web/dist}"
 [ -f "$dist/index.html" ] || { echo "no bundle at $dist (run make build)" >&2; exit 1; }
+"$root/scripts/check-dist.sh" "$dist" # never package test hooks or the test input driver
 
 name="trail-braking-trainer_${version}"
 bundle="${name}_web"

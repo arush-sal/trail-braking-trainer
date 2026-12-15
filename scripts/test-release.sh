@@ -82,6 +82,18 @@ cp -r "$tmp/a" "$tmp/h" && tar -czf "$tmp/h/$tb" -C "$tmp/z" trail-braking-train
 (cd "$tmp/h" && sha256sum "$tb" "${name}_web.spdx.json" "${name}_source.spdx.json" >checksums.txt)
 expect_fail "malformed bundle root" "entries outside ${name}_web/" verify "$V" "$tmp/h"
 
+# Test-only code gate (ADR 0013): check-dist.sh and packaging refuse a bundle carrying test hooks or the driver.
+"$root/scripts/check-dist.sh" "$tmp/dist" >/dev/null && ok "check-dist: clean bundle passes" || bad "check-dist rejected a clean bundle"
+while IFS= read -r marker; do
+  [[ -z $marker || $marker == \#* ]] && continue
+  rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && printf 'x="%s"\n' "$marker" >>"$tmp/t/assets/app.js"
+  expect_fail "check-dist rejects $marker" "test-only code" "$root/scripts/check-dist.sh" "$tmp/t"
+done <"$root/scripts/test-only-markers.txt"
+rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && echo 'w.__tbtTest=h' >>"$tmp/t/assets/app.js"
+mkdir -p "$tmp/p" && cp "$tmp/a/${name}_web.spdx.json" "$tmp/a/${name}_source.spdx.json" "$tmp/p/"
+expect_fail "package refuses a bundle with test hooks" "test-only code" env DIST="$tmp/t" "$root/scripts/package-release.sh" "$V" "$tmp/p"
+if out=$(make -s -C "$root" -n build 2>&1) && grep -q "check-dist.sh" <<<"$out"; then ok "make build runs the gate"; else bad "make build does not run check-dist.sh"; fi
+
 # Signature mode needs the bundles before calling cosign.
 expect_fail "missing sigstore bundle" "missing $tb.sigstore.json" "$root/scripts/verify-release.sh" "$V" "$tmp/a"
 

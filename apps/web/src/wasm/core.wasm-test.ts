@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { runInThisContext } from 'node:vm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { mockFrame } from '../input/mock/mockSource';
+import { mockFrame } from '../testing/mockSource';
 import { mapSample, type Sample } from '../input/gt7/protocol';
 import { createSessionBridge, type SessionEvent, type TbtApi } from './sessionBridge';
 

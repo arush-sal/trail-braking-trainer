@@ -1,5 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { WEBKIT_CSP } from './browsers';
+import { fakeGamepad, mapFakeBrake } from './input';
 import { extname, join, normalize } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -9,6 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 const DIST = join(process.cwd(), 'apps/web/dist'); // playwright runs from the repo root
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 };
 
 function loadRules(): [string, Record<string, string>][] {
@@ -73,13 +75,15 @@ test('production bundle loads under the _headers CSP: WASM core and audio run; o
   expect(consoleErrors.filter((t) => !/example\.com|127\.0\.0\.1:9/.test(t))).toEqual([]);
 });
 
-test('a MOCK session runs to the results graphs under the CSP without violations', async ({ page, browserName }) => {
+test('a gamepad session runs to the results graphs under the CSP without violations', async ({ page, browserName }) => {
   // WebKit (WPE): not re-verified since the Firefox main-thread stall fix (announcer voice cache); see docs/validation-log.md.
-  test.skip(browserName === 'webkit', 'MOCK session too slow in this headless WebKit setup (not re-verified)');
+  test.skip(browserName === 'webkit', 'session too slow in this headless WebKit setup (not re-verified)');
   test.setTimeout(60_000);
+  // No test hooks in this bundle: a fake Gamepad drives the real Gamepad adapter (tests/e2e/input.ts).
+  await fakeGamepad(page, { sweep: true });
   await serveDist(page);
   await page.goto('/device');
-  await page.getByRole('button', { name: 'Start mock input' }).click();
+  await mapFakeBrake(page);
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
   await page.getByRole('button', { name: 'Enable session audio' }).click();
   await page.getByLabel('Rounds', { exact: true }).fill('1');
@@ -92,6 +96,41 @@ test('a MOCK session runs to the results graphs under the CSP without violations
   const results = page.getByRole('region', { name: 'Session results' });
   await expect(results).toBeVisible({ timeout: 20_000 });
   await expect(results.locator('path.actual').first()).toBeVisible(); // React inline styles (CSSOM) are allowed by style-src 'self'
+  expect(await violations(page)).toEqual([]);
+});
+
+test('self-hosted fonts load and a <dialog> sheet opens and closes under the CSP without violations', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', WEBKIT_CSP);
+  const fonts: { url: string; status: number; type: string }[] = [];
+  page.on('response', (r) => { if (r.url().endsWith('.woff2')) fonts.push({ url: new URL(r.url()).pathname, status: r.status(), type: r.headers()['content-type'] ?? '' }); });
+  await page.setViewportSize({ width: 390, height: 844 }); // the Menu sheet is the phone navigation
+  await serveDist(page);
+  await page.goto('/');
+  const loaded = await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all(['400 16px "Atkinson Hyperlegible"', 'italic 400 16px "Atkinson Hyperlegible"', '700 16px "Atkinson Hyperlegible"',
+      '500 16px "Barlow Condensed"', '600 16px "Barlow Condensed"', '700 16px "Barlow Condensed"'].map((f) => document.fonts.load(f, '0123')));
+    const w = (x: string) => ({ normal: '400', bold: '700' })[x] ?? x;
+    return [...document.fonts].filter((f) => f.status === 'loaded').map((f) => `${f.family.replaceAll('"', '')} ${f.style} ${w(f.weight)}`).sort();
+  });
+  expect(loaded).toEqual([
+    'Atkinson Hyperlegible italic 400', 'Atkinson Hyperlegible normal 400', 'Atkinson Hyperlegible normal 700',
+    'Barlow Condensed normal 500', 'Barlow Condensed normal 600', 'Barlow Condensed normal 700',
+  ].sort());
+  expect(fonts.length).toBe(6);
+  expect(fonts.every((f) => f.status === 200 && f.type === 'font/woff2' && f.url.startsWith('/assets/'))).toBe(true);
+
+  const menu = page.getByRole('button', { name: 'Menu' });
+  await menu.click();
+  const sheet = page.getByRole('dialog', { name: 'Menu' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole('link', { name: 'Device' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Guide' }).click();
+  await expect(page.getByRole('heading', { name: 'Guide', level: 1 })).toBeFocused();
   expect(await violations(page)).toEqual([]);
 });
 

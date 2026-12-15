@@ -1,0 +1,1096 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Trail Braking Trainer - Cockpit v3 (design prototype)</title>
+<link rel="preload" href="fonts/atkinson-hyperlegible-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/barlow-condensed-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/device.css">
+<link rel="stylesheet" href="css/history.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 L21.5 20 H2.5 Z"/><path d="M12 10v4.5M12 17.5v.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+</svg>
+<a class="skip" href="#content">Skip to content</a>
+
+<header class="hdr">
+  <div class="hdr__in">
+    <a class="brand" href="#main" aria-label="Trail Braking Trainer, Main">
+      <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true"><path class="brand__road" d="M5 27 C 5 15, 10 8, 27 6"/><path class="brand__trail" d="M5 27 C 5 15, 10 8, 27 6"/><circle class="brand__dot" cx="27" cy="6" r="2.6"/></svg>
+      <span class="brand__name">Trail Braking Trainer</span>
+    </a>
+    <nav class="nav" aria-label="Views">
+      <ul class="nav__list">
+        <li><a href="#main" data-nav>Main</a></li>
+        <li><a href="#device" data-nav>Device</a></li>
+        <li><a href="#train" data-nav>Train</a></li>
+        <li><a href="#history" data-nav>History</a></li>
+        <li><a href="#guide" data-nav>Guide</a></li>
+      </ul>
+    </nav>
+    <div class="hdr__status" role="group" aria-label="Status">
+      <button type="button" class="btn btn--sm btn--primary" data-audio-cta hidden>Enable sound</button>
+      <span class="badge" data-source-chip><span class="lamp lamp--steer" aria-hidden="true"></span>Gamepad / wheel<span class="badge__suffix">unverified</span></span>
+      <span class="badge badge--sim">Simulated</span>
+    </div>
+    <button type="button" class="btn btn--sm btn--outline hdr__menu" data-sheet-open="sheet-nav" aria-label="Open menu">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Menu</button>
+  </div>
+  <details class="notice">
+    <summary class="notice__strip"><span class="notice__text"><strong>Pre-release:</strong> results stay in this tab only.</span><span class="badge badge--sim notice__sim">Simulated</span><span class="notice__more">Full note<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></span></summary>
+    <p class="notice__full">Mock input is labelled MOCK. Wheels, pedals, sounds and browser speech are unverified until recorded in the validation log. GT7 uses the gt7-telemetry-collector v0.3.0 stream (gt7.inputs.v1), not yet verified with a live PS5, and GT7 steering is unavailable. Session results stay in this tab's memory and are gone on reload.</p>
+  </details>
+</header>
+
+<main id="content">
+
+<!-- ================================================================ MAIN -->
+<section class="view" data-view="main" aria-labelledby="h-main">
+  <div class="row">
+    <div class="main-hero">
+      <div class="main-hero__copy">
+        <h1 id="h-main" class="main-hero__title" tabindex="-1">Brake release, <span class="hl">trained by ear.</span></h1>
+        <p class="lede">Follow a target by ear, then see how closely you matched it.</p>
+        <div class="main-hero__cta"><a class="btn btn--lg btn--primary" href="#train">Open Train</a></div>
+      </div>
+
+      <figure class="mini" data-dash="mini" data-state="active" aria-labelledby="mini-cap">
+        <div class="mini__bar">
+          <span class="stage stage--sm" data-d="stage" data-stage="active"><span class="stage__text" data-d="stage-text">Practising</span></span>
+          <span class="mini__round">Round <span class="num" data-d="round">3</span> of <span class="num" data-d="rounds">8</span></span>
+          <span class="leds leds--mini" data-d="leds" aria-hidden="true"></span>
+          <button type="button" class="btn btn--sm btn--ghost mini__pause" data-mini-pause aria-pressed="false">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6v12M15 6v12"/></svg><span data-mini-pause-label>Pause animation</span></button>
+        </div>
+        <p class="mini__say" aria-hidden="true" data-d="instruction">Release while <em>steering in</em></p>
+        <div class="mini__body">
+          <svg class="chart chart--mini" data-d="chart" aria-hidden="true"></svg>
+          <div class="mini__gauges" aria-hidden="true">
+            <div class="mini-g"><span class="ch ch--b">B</span><span class="pedal pedal--sm" data-gauge="brake"><span class="pedal__fill"></span><span class="pedal__notch"></span></span><span class="mini-g__v num" data-d="v-brake">21%</span></div>
+            <div class="mini-g"><span class="ch ch--s">S</span>
+              <svg class="dial dial--sm" viewBox="0 -6 64 62"><path class="dial__track" d="M9.48 45 A26 26 0 1 1 54.52 45"/><path class="dial__val" data-d="steer-arc" d="M32 6"/><g data-d="steer-target"><path class="dial__notch" d="M32 4 L27.5 -4 H36.5Z"/></g><g data-d="needle"><line class="dial__needle" x1="32" y1="32" x2="32" y2="11"/></g><circle class="dial__hub" cx="32" cy="32" r="3.5"/></svg>
+              <span class="mini-g__v num" data-d="v-steer">+22%</span></div>
+          </div>
+        </div>
+        <figcaption id="mini-cap" class="mini__cap">A sample round replays here.</figcaption>
+      </figure>
+    </div>
+  </div>
+
+  <div class="row">
+    <section class="block" aria-labelledby="h-quick">
+      <h2 id="h-quick" class="block__title">Quick start</h2>
+      <ol class="quick">
+        <li><span class="quick__n num" aria-hidden="true">1</span><p><a href="#device">Device</a>: pick an input and calibrate it.</p></li>
+        <li><span class="quick__n num" aria-hidden="true">2</span><p><a href="#train">Train</a>: choose a drill and press Start.</p></li>
+        <li><span class="quick__n num" aria-hidden="true">3</span><p><a href="#history">History</a>: review each round.</p></li>
+      </ol>
+    </section>
+  </div>
+
+  <div class="row">
+    <section class="block" aria-labelledby="h-what">
+      <h2 id="h-what" class="block__title">What you train</h2>
+      <ul class="cards3">
+        <li class="card">
+          <svg class="card__art" viewBox="0 0 120 48" aria-hidden="true"><path class="art-band" d="M4 10 H40 C62 10 70 40 116 40 V46 H4Z"/><path class="art-target" d="M4 14 H40 C62 14 72 42 116 42"/><path class="art-actual" d="M4 12 H38 C60 12 70 39 116 41"/></svg>
+          <h3 class="card__title">Release shape</h3>
+          <p>Ease off the brake along a curve, not in a step.</p></li>
+        <li class="card">
+          <svg class="card__art" viewBox="0 0 120 48" aria-hidden="true"><path class="art-target" d="M4 12 H34 L58 40 H116"/><path class="art-steer" d="M4 40 H34 L64 16 H116"/><line class="art-phase" x1="34" y1="4" x2="34" y2="46"/><line class="art-phase" x1="64" y1="4" x2="64" y2="46"/></svg>
+          <h3 class="card__title">Guided drills</h3>
+          <p>Holds, sweeps and staged releases, from proposed presets.</p></li>
+        <li class="card">
+          <svg class="card__art" viewBox="0 0 120 48" aria-hidden="true"><g class="art-wave"><path d="M8 24v0M14 18v12M20 12v24M26 8v32M32 12v24M38 16v16M44 20v8M50 22v4M56 23v2"/></g><g class="art-wave art-wave--future"><path d="M64 23v2M70 22v4M76 20v8M82 18v12M88 16v16M94 18v12M100 20v8M106 22v4M112 23v2"/></g></svg>
+          <h3 class="card__title">Feedback by ear</h3>
+          <p>Live tones while you drive, numbers after each round.</p></li>
+      </ul>
+    </section>
+  </div>
+</section>
+
+<!-- ================================================================ DEVICE -->
+<section class="view" data-view="device" aria-labelledby="h-device">
+  <div class="row">
+    <div class="page-head"><h1 id="h-device" tabindex="-1">Set up your rig</h1></div>
+  </div>
+  <!-- DEVICE:BEGIN (phase B1: js/device.js, css/device.css) -->
+  <div class="row row--dv">
+    <div class="dv">
+      <nav class="dsteps" aria-label="Setup steps">
+        <ol class="dsteps__list">
+          <li><a class="dstep" href="#dv-s1" data-step="1"><span class="dstep__n num" aria-hidden="true">1</span><span>Pick input</span><svg class="dstep__ok" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg><span class="sr-only" data-step-sr></span></a></li>
+          <li><a class="dstep" href="#dv-s2" data-step="2"><span class="dstep__n num" aria-hidden="true">2</span><span>Calibrate</span><svg class="dstep__ok" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg><span class="sr-only" data-step-sr></span></a></li>
+          <li><a class="dstep" href="#dv-s3" data-step="3"><span class="dstep__n num" aria-hidden="true">3</span><span>Check sound</span><svg class="dstep__ok" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg><span class="sr-only" data-step-sr></span></a></li>
+        </ol>
+      </nav>
+      <section class="dsec" id="dv-s1" aria-labelledby="h-d-src">
+        <header class="dsec__head"><h2 class="dsec__title" id="h-d-src"><span class="dsec__num num" aria-hidden="true">1</span>Pick input</h2></header>
+        <div class="srcsum">
+          <p class="srcsum__text"><strong data-dv="srcsum-name">Gamepad / wheel</strong> <span data-dv="srcsum-status">2 devices</span></p>
+          <button type="button" class="btn btn--outline" data-dv="src-change" aria-expanded="false" aria-controls="dv-srccards">Change input</button>
+        </div>
+        <div class="srccards" id="dv-srccards" role="radiogroup" aria-labelledby="h-d-src" data-toggle-group data-name="dv-source" hidden>
+          <button type="button" class="toggle-group__item srccard" role="radio" aria-checked="true" data-value="gamepad"><span class="srccard__name">Gamepad / wheel</span><span class="srccard__sub">Wheel and pedals, through the browser.</span><span class="srccard__status" data-src-status="gamepad">2 devices</span></button>
+          <button type="button" class="toggle-group__item srccard" role="radio" aria-checked="false" tabindex="-1" data-value="gt7"><span class="srccard__name">GT7 collector</span><span class="srccard__sub">PS5 telemetry over the local collector.</span><span class="srccard__status" data-src-status="gt7">No steering</span></button>
+          <button type="button" class="toggle-group__item srccard" role="radio" aria-checked="false" tabindex="-1" data-value="mock"><span class="srccard__name">Mock input <span class="badge badge--mock">MOCK</span></span><span class="srccard__sub">Synthetic input for demos.</span><span class="srccard__status" data-src-status="mock">Stopped</span></button>
+        </div>
+        <details class="disclose" data-dv="src-details">
+          <summary class="disclose__sum">Details <span class="disclose__what" data-dv="src-what">Gamepad / wheel</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+          <div class="disclose__body">
+            <div class="srcp" data-srcpanel="gamepad">
+              <ul class="devs">
+                <li class="dev"><span class="dev__idx num">0</span><span class="dev__name">Fanatec CSL Elite Pedals</span><span class="dev__meta">3 axes, 250 Hz</span><span class="badge badge--ok"><span class="lamp" aria-hidden="true"></span>connected</span></li>
+                <li class="dev"><span class="dev__idx num">1</span><span class="dev__name">Logitech G923 Racing Wheel</span><span class="dev__meta">6 axes, 24 buttons</span><span class="badge badge--ok"><span class="lamp" aria-hidden="true"></span>connected</span></li>
+              </ul>
+              <p class="srcp__tip"><span>G923 pedals report inverted (public info).</span> <button type="button" class="btn btn--sm btn--outline" data-dv="apply-g923">Invert pedal axes</button> <button type="button" class="btn--link" data-dv="g923-source">Source</button></p>
+            </div>
+            <div class="srcp" data-srcpanel="gt7" hidden>
+              <pre class="code" aria-label="Collector command"><code>gt7-collector --ps5=&lt;ps5-ip&gt; --rtps=none --ws-listen=127.0.0.1:8765 --ws-origin=http://localhost:5173</code></pre>
+              <div class="gt7">
+                <div class="field"><label class="label" for="dv-gt7-url">Collector URL</label><input class="input" id="dv-gt7-url" type="text" value="ws://127.0.0.1:8765/v1/stream" spellcheck="false"></div>
+                <div class="field"><label class="label" for="dv-gt7-token">Token (optional)</label><input class="input" id="dv-gt7-token" type="password" autocomplete="off"></div>
+                <div class="gt7__btns"><button type="button" class="btn btn--primary" data-dv="gt7-connect">Connect</button><button type="button" class="btn btn--outline" data-dv="gt7-disconnect" disabled>Disconnect</button><span class="badge" data-dv="gt7-status">idle</span></div>
+              </div>
+              <ul class="gt7ch" aria-label="GT7 channels">
+                <li><span class="ch ch--b">B</span>Brake <span class="num" data-dv="gt7-b">n/a</span></li>
+                <li><span class="ch ch--s">S</span>Steering <span class="num">n/a</span><span class="muted"> not sent by GT7</span></li>
+                <li><span class="ch ch--t">T</span>Throttle <span class="num" data-dv="gt7-t">n/a</span></li>
+              </ul>
+              <p class="hint tnum" data-dv="gt7-counters">frames 0, gaps 0, dups 0, out-of-order 0, reconnects 0</p>
+            </div>
+            <div class="srcp" data-srcpanel="mock" hidden>
+              <div class="mockgrid">
+                <button type="button" class="btn btn--outline" aria-pressed="false" data-dv="mock-start">Start input</button>
+                <label class="check"><input type="checkbox" data-dv="mock-follow">Follow the drill target</label>
+                <div class="field"><label class="label" for="dv-mock-offset">Offset</label><input class="input input--num" type="number" id="dv-mock-offset" min="-0.5" max="0.5" step="0.05" value="0" data-dv="mock-offset"></div>
+                <div class="field"><label class="label" for="dv-mock-noise">Noise</label><input class="input input--num" type="number" id="dv-mock-noise" min="0" max="0.2" step="0.01" value="0.02" data-dv="mock-noise"></div>
+                <button type="button" class="btn btn--outline" data-dv="mock-overlap">Inject overlap</button>
+              </div>
+            </div>
+          </div>
+        </details>
+      </section>
+      <section class="dsec" id="dv-s2" aria-labelledby="h-d-cal">
+        <header class="dsec__head"><h2 class="dsec__title" id="h-d-cal"><span class="dsec__num num" aria-hidden="true">2</span>Calibrate</h2></header>
+        <details class="disclose howto-d">
+          <summary class="disclose__sum">How calibration works<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+          <ol class="disclose__body howto">
+            <li><strong>Detect</strong>, then move only that control.</li>
+            <li>Press the pedal. If the gauge falls, turn on <strong>Invert</strong>.</li>
+            <li><strong>Calibrate range</strong>: press fully, release, then Stop.</li>
+            <li>Steering: hold it straight and <strong>Set center</strong>.</li>
+          </ol>
+        </details>
+        <div class="chcards">
+          <section class="chcard chcard--b" data-ch="brake" aria-labelledby="h-ch-b">
+            <header class="chcard__head"><h3 class="chcard__title" id="h-ch-b"><span class="ch ch--lg ch--b">B</span>Brake</h3><span class="badge badge--ok" data-ch-d="badge"><span class="lamp" aria-hidden="true"></span><span data-ch-d="badge-t">calibrated</span></span></header>
+            <div class="chcard__inst"><span class="pedal pedal--xl" data-ch-d="gauge" aria-hidden="true"><span class="pedal__fill"></span></span><p class="chcard__v num" data-ch-d="v">46%</p></div>
+            <div class="rbar" data-ch-d="rbar" aria-hidden="true"><span class="rbar__cal"></span><span class="rbar__seen"></span><span class="rbar__mid"></span><span class="rbar__v"></span></div>
+            <p class="chcard__guide" data-ch-d="guide">Press fully, then release.</p>
+            <p class="sr-only" role="status" data-ch-d="sr"></p>
+            <div class="chcard__acts">
+              <button type="button" class="btn btn--outline chcard__cal" data-ch-act="capture">Calibrate range</button>
+              <button type="button" class="btn btn--ghost" data-ch-act="cancel" hidden>Cancel</button>
+              <button type="button" class="btn btn--outline" data-ch-act="detect">Detect</button>
+              
+            </div>
+            <div class="switch-row"><button type="button" class="switch" role="switch" aria-checked="true" id="dv-b-inv" aria-labelledby="dv-b-inv-l" data-ch-act="invert"></button><span id="dv-b-inv-l">Invert</span></div>
+            <details class="disclose chcard__more">
+              <summary class="disclose__sum">Advanced<span class="sr-only"> brake settings</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+              <div class="disclose__body chcard__adv">
+                <div class="field"><p class="label" id="dv-b-dev-l">Device</p><div class="select" data-select data-name="dv-b-dev"><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="dv-b-dev-l dv-b-dev-v" aria-controls="dv-b-dev-list"><span class="select__value" id="dv-b-dev-v">Fanatec CSL Elite Pedals (Vendor: 0eb7 Product: 6204)#0</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><ul class="select__list" role="listbox" id="dv-b-dev-list" aria-labelledby="dv-b-dev-l" tabindex="-1" hidden><li class="select__option" role="option" id="dv-b-dev-o0" aria-selected="false">(unmapped)</li><li class="select__option" role="option" id="dv-b-dev-o1" aria-selected="true">Fanatec CSL Elite Pedals (Vendor: 0eb7 Product: 6204)#0</li><li class="select__option" role="option" id="dv-b-dev-o2" aria-selected="false">Logitech G923 Racing Wheel for PlayStation and PC (Vendor: 046d Product: c266)#0</li></ul></div></div>
+                <div class="field"><p class="label" id="dv-b-kind-l">Kind</p><div class="select" data-select data-name="dv-b-kind"><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="dv-b-kind-l dv-b-kind-v" aria-controls="dv-b-kind-list"><span class="select__value" id="dv-b-kind-v">axis</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><ul class="select__list" role="listbox" id="dv-b-kind-list" aria-labelledby="dv-b-kind-l" tabindex="-1" hidden><li class="select__option" role="option" id="dv-b-kind-o0" aria-selected="true">axis</li><li class="select__option" role="option" id="dv-b-kind-o1" aria-selected="false">button (analog)</li></ul></div></div>
+                <div class="field"><p class="label" id="dv-b-idx-l">Index</p><div class="stepper" data-stepper data-name="dv-b-idx" data-min="0" data-max="23" data-step="1" role="group" aria-labelledby="dv-b-idx-l"><button type="button" class="stepper__btn" data-dec aria-label="Decrease index">-</button><output class="stepper__value" aria-live="polite">1</output><button type="button" class="stepper__btn" data-inc aria-label="Increase index">+</button></div></div>
+                <div class="field"><div class="slider-head"><label class="label" for="dv-b-dz">Deadzone</label><output for="dv-b-dz">0.02</output></div><input type="range" class="slider" id="dv-b-dz" min="0" max="0.9" step="0.01" value="0.02" data-ch-act="dz"></div>
+              </div>
+            </details>
+          </section>
+          <section class="chcard chcard--s" data-ch="steer" aria-labelledby="h-ch-s">
+            <header class="chcard__head"><h3 class="chcard__title" id="h-ch-s"><span class="ch ch--lg ch--s">S</span>Steering</h3><span class="badge badge--ok" data-ch-d="badge"><span class="lamp" aria-hidden="true"></span><span data-ch-d="badge-t">calibrated</span></span></header>
+            <div class="chcard__inst"><svg class="dial dial--xl" viewBox="0 -6 64 62" aria-hidden="true"><path class="dial__track" d="M9.48 45 A26 26 0 1 1 54.52 45"/><path class="dial__val" data-ch-d="arc" d="M32 6"/><line class="dial__tick" x1="32" y1="14" x2="32" y2="18"/><line class="dial__tick" x1="13.6" y1="21.4" x2="16.4" y2="24.2"/><line class="dial__tick" x1="50.4" y1="21.4" x2="47.6" y2="24.2"/><g data-ch-d="needle"><line class="dial__needle" x1="32" y1="32" x2="32" y2="12"/></g><circle class="dial__hub" cx="32" cy="32" r="4"/></svg><p class="chcard__v num" data-ch-d="v">+22%</p></div>
+            <div class="rbar" data-ch-d="rbar" aria-hidden="true"><span class="rbar__cal"></span><span class="rbar__seen"></span><span class="rbar__mid"></span><span class="rbar__v"></span></div>
+            <p class="chcard__guide" data-ch-d="guide">Turn lock to lock.</p>
+            <p class="sr-only" role="status" data-ch-d="sr"></p>
+            <div class="chcard__acts">
+              <button type="button" class="btn btn--outline chcard__cal" data-ch-act="capture">Calibrate range</button>
+              <button type="button" class="btn btn--ghost" data-ch-act="cancel" hidden>Cancel</button>
+              <button type="button" class="btn btn--outline" data-ch-act="detect">Detect</button>
+              <button type="button" class="btn btn--outline" data-ch-act="center">Set center</button>
+            </div>
+            <div class="switch-row"><button type="button" class="switch" role="switch" aria-checked="false" id="dv-s-inv" aria-labelledby="dv-s-inv-l" data-ch-act="invert"></button><span id="dv-s-inv-l">Invert</span></div>
+            <details class="disclose chcard__more">
+              <summary class="disclose__sum">Advanced<span class="sr-only"> steering settings</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+              <div class="disclose__body chcard__adv">
+                <div class="field"><p class="label" id="dv-s-dev-l">Device</p><div class="select" data-select data-name="dv-s-dev"><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="dv-s-dev-l dv-s-dev-v" aria-controls="dv-s-dev-list"><span class="select__value" id="dv-s-dev-v">Logitech G923 Racing Wheel for PlayStation and PC (Vendor: 046d Product: c266)#0</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><ul class="select__list" role="listbox" id="dv-s-dev-list" aria-labelledby="dv-s-dev-l" tabindex="-1" hidden><li class="select__option" role="option" id="dv-s-dev-o0" aria-selected="false">(unmapped)</li><li class="select__option" role="option" id="dv-s-dev-o1" aria-selected="false">Fanatec CSL Elite Pedals (Vendor: 0eb7 Product: 6204)#0</li><li class="select__option" role="option" id="dv-s-dev-o2" aria-selected="true">Logitech G923 Racing Wheel for PlayStation and PC (Vendor: 046d Product: c266)#0</li></ul></div></div>
+                <div class="field"><p class="label" id="dv-s-kind-l">Kind</p><div class="select" data-select data-name="dv-s-kind"><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="dv-s-kind-l dv-s-kind-v" aria-controls="dv-s-kind-list"><span class="select__value" id="dv-s-kind-v">axis</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><ul class="select__list" role="listbox" id="dv-s-kind-list" aria-labelledby="dv-s-kind-l" tabindex="-1" hidden><li class="select__option" role="option" id="dv-s-kind-o0" aria-selected="true">axis</li><li class="select__option" role="option" id="dv-s-kind-o1" aria-selected="false">button (analog)</li></ul></div></div>
+                <div class="field"><p class="label" id="dv-s-idx-l">Index</p><div class="stepper" data-stepper data-name="dv-s-idx" data-min="0" data-max="23" data-step="1" role="group" aria-labelledby="dv-s-idx-l"><button type="button" class="stepper__btn" data-dec aria-label="Decrease index">-</button><output class="stepper__value" aria-live="polite">0</output><button type="button" class="stepper__btn" data-inc aria-label="Increase index">+</button></div></div>
+                <div class="field"><div class="slider-head"><label class="label" for="dv-s-dz">Deadzone</label><output for="dv-s-dz">0</output></div><input type="range" class="slider" id="dv-s-dz" min="0" max="0.9" step="0.01" value="0" data-ch-act="dz"></div>
+              </div>
+            </details>
+          </section>
+          <section class="chcard chcard--t" data-ch="throttle" aria-labelledby="h-ch-t">
+            <header class="chcard__head"><h3 class="chcard__title" id="h-ch-t"><span class="ch ch--lg ch--t">T</span>Throttle</h3><span class="badge badge--warn" data-ch-d="badge"><span class="lamp" aria-hidden="true"></span><span data-ch-d="badge-t">uncalibrated</span></span></header>
+            <div class="chcard__inst"><span class="pedal pedal--xl pedal--t" data-ch-d="gauge" aria-hidden="true"><span class="pedal__fill"></span></span><p class="chcard__v num" data-ch-d="v">0%</p></div>
+            <div class="rbar" data-ch-d="rbar" aria-hidden="true"><span class="rbar__cal"></span><span class="rbar__seen"></span><span class="rbar__mid"></span><span class="rbar__v"></span></div>
+            <p class="chcard__guide" data-ch-d="guide">Press fully, then release.</p>
+            <p class="sr-only" role="status" data-ch-d="sr"></p>
+            <div class="chcard__acts">
+              <button type="button" class="btn btn--outline chcard__cal" data-ch-act="capture">Calibrate range</button>
+              <button type="button" class="btn btn--ghost" data-ch-act="cancel" hidden>Cancel</button>
+              <button type="button" class="btn btn--outline" data-ch-act="detect">Detect</button>
+              
+            </div>
+            <div class="switch-row"><button type="button" class="switch" role="switch" aria-checked="true" id="dv-t-inv" aria-labelledby="dv-t-inv-l" data-ch-act="invert"></button><span id="dv-t-inv-l">Invert</span></div>
+            <details class="disclose chcard__more">
+              <summary class="disclose__sum">Advanced<span class="sr-only"> throttle settings</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+              <div class="disclose__body chcard__adv">
+                <div class="field"><p class="label" id="dv-t-dev-l">Device</p><div class="select" data-select data-name="dv-t-dev"><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="dv-t-dev-l dv-t-dev-v" aria-controls="dv-t-dev-list"><span class="select__value" id="dv-t-dev-v">Fanatec CSL Elite Pedals (Vendor: 0eb7 Product: 6204)#0</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><ul class="select__list" role="listbox" id="dv-t-dev-list" aria-labelledby="dv-t-dev-l" tabindex="-1" hidden><li class="select__option" role="option" id="dv-t-dev-o0" aria-selected="false">(unmapped)</li><li class="select__option" role="option" id="dv-t-dev-o1" aria-selected="true">Fanatec CSL Elite Pedals (Vendor: 0eb7 Product: 6204)#0</li><li class="select__option" role="option" id="dv-t-dev-o2" aria-selected="false">Logitech G923 Racing Wheel for PlayStation and PC (Vendor: 046d Product: c266)#0</li></ul></div></div>
+                <div class="field"><p class="label" id="dv-t-kind-l">Kind</p><div class="select" data-select data-name="dv-t-kind"><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="dv-t-kind-l dv-t-kind-v" aria-controls="dv-t-kind-list"><span class="select__value" id="dv-t-kind-v">axis</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><ul class="select__list" role="listbox" id="dv-t-kind-list" aria-labelledby="dv-t-kind-l" tabindex="-1" hidden><li class="select__option" role="option" id="dv-t-kind-o0" aria-selected="true">axis</li><li class="select__option" role="option" id="dv-t-kind-o1" aria-selected="false">button (analog)</li></ul></div></div>
+                <div class="field"><p class="label" id="dv-t-idx-l">Index</p><div class="stepper" data-stepper data-name="dv-t-idx" data-min="0" data-max="23" data-step="1" role="group" aria-labelledby="dv-t-idx-l"><button type="button" class="stepper__btn" data-dec aria-label="Decrease index">-</button><output class="stepper__value" aria-live="polite">2</output><button type="button" class="stepper__btn" data-inc aria-label="Increase index">+</button></div></div>
+                <div class="field"><div class="slider-head"><label class="label" for="dv-t-dz">Deadzone</label><output for="dv-t-dz">0</output></div><input type="range" class="slider" id="dv-t-dz" min="0" max="0.9" step="0.01" value="0" data-ch-act="dz"></div>
+              </div>
+            </details>
+          </section>
+        </div>
+      </section>
+      <section class="dsec" id="dv-s3" aria-labelledby="h-d-snd">
+        <header class="dsec__head"><h2 class="dsec__title" id="h-d-snd"><span class="dsec__num num" aria-hidden="true">3</span>Check sound</h2></header>
+        <div class="snd">
+          <button type="button" class="btn btn--lg btn--outline" data-dv="enable-sound">Enable sound</button>
+          <button type="button" class="btn btn--lg btn--primary" data-dv="test-tone">Test tone</button>
+          <div class="snd__vol"><div class="field"><div class="slider-head"><label class="label" for="dv-a-vol">Volume</label><output for="dv-a-vol">0.60</output></div><input type="range" class="slider" id="dv-a-vol" min="0" max="1" step="0.05" value="0.60"></div></div>
+          <span class="badge badge--ok" data-dv="snd-state"><span class="lamp" aria-hidden="true"></span>Sound on</span>
+        </div>
+        <details class="disclose">
+          <summary class="disclose__sum">More options<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+          <div class="disclose__body sndmore">
+            <div class="sndmore__grid">
+              <div class="field"><p class="label" id="dv-s-mode-l">Mode</p><div class="select" data-select data-name="dv-s-mode"><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="dv-s-mode-l dv-s-mode-v" aria-controls="dv-s-mode-list"><span class="select__value" id="dv-s-mode-v">guided-dual</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><ul class="select__list" role="listbox" id="dv-s-mode-list" aria-labelledby="dv-s-mode-l" tabindex="-1" hidden><li class="select__option" role="option" id="dv-s-mode-o0" aria-selected="false">freeform</li><li class="select__option" role="option" id="dv-s-mode-o1" aria-selected="true">guided-dual</li><li class="select__option" role="option" id="dv-s-mode-o2" aria-selected="false">guided-deviation</li><li class="select__option" role="option" id="dv-s-mode-o3" aria-selected="false">guided-selfpaced</li></ul></div></div>
+              <div class="field"><p class="label" id="dv-s-axis-l">Axis</p><div class="select" data-select data-name="dv-s-axis"><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="dv-s-axis-l dv-s-axis-v" aria-controls="dv-s-axis-list"><span class="select__value" id="dv-s-axis-v">brake</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><ul class="select__list" role="listbox" id="dv-s-axis-list" aria-labelledby="dv-s-axis-l" tabindex="-1" hidden><li class="select__option" role="option" id="dv-s-axis-o0" aria-selected="true">brake</li><li class="select__option" role="option" id="dv-s-axis-o1" aria-selected="false">steering</li><li class="select__option" role="option" id="dv-s-axis-o2" aria-selected="false">throttle</li></ul></div></div>
+              <div class="field"><p class="label" id="dv-s-move-l">Movement</p><div class="select" data-select data-name="dv-s-move"><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="dv-s-move-l dv-s-move-v" aria-controls="dv-s-move-list"><span class="select__value" id="dv-s-move-v">smooth sweep</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><ul class="select__list" role="listbox" id="dv-s-move-list" aria-labelledby="dv-s-move-l" tabindex="-1" hidden><li class="select__option" role="option" id="dv-s-move-o0" aria-selected="false">static</li><li class="select__option" role="option" id="dv-s-move-o1" aria-selected="true">smooth sweep</li><li class="select__option" role="option" id="dv-s-move-o2" aria-selected="false">jittery sweep</li></ul></div></div>
+              <div class="field"><div class="slider-head"><label class="label" for="dv-s-act">Actual</label><output for="dv-s-act">0.50</output></div><input type="range" class="slider" id="dv-s-act" min="0" max="1" step="0.01" value="0.50"></div>
+              <div class="field"><div class="slider-head"><label class="label" for="dv-s-des">Desired (timed only)</label><output for="dv-s-des">0.50</output></div><input type="range" class="slider" id="dv-s-des" min="0" max="1" step="0.01" value="0.50"></div>
+            </div>
+            <div class="field"><p class="label" id="dv-alerts-l">Alerts</p><div class="alerts" role="group" aria-labelledby="dv-alerts-l"><button type="button" class="keycap alertcap" data-alert="overlap"><span class="keycap__label">overlap</span></button><button type="button" class="keycap alertcap" data-alert="fluctuation"><span class="keycap__label">fluctuation</span></button><button type="button" class="keycap alertcap" data-alert="source-lost"><span class="keycap__label">source-lost</span></button><button type="button" class="keycap alertcap" data-alert="source-invalid"><span class="keycap__label">source-invalid</span></button><button type="button" class="keycap alertcap" data-alert="round-start"><span class="keycap__label">round-start</span></button><button type="button" class="keycap alertcap" data-alert="round-end"><span class="keycap__label">round-end</span></button><button type="button" class="keycap alertcap" data-alert="session-complete"><span class="keycap__label">session-complete</span></button></div></div>
+            <div class="sndmore__checks"><label class="check"><input type="checkbox" checked>Duck tones under speech</label><label class="check"><input type="checkbox">Mute</label></div>
+            <dl class="lat">
+              <div><dt>Update latency p50 / p95 / max</dt><dd class="num">0.4 / 0.9 / 2.1 ms</dd></div>
+              <div><dt>Output latency (reported)</dt><dd class="num">26 ms</dd></div>
+            </dl>
+            <p class="hint">Proposed sounds. Reported latency is not acoustic end-to-end.</p>
+          </div>
+        </details>
+      </section>
+      <section class="dvrows" aria-label="Keys, voice and speech">
+        <p class="setline"><span class="setline__text"><strong>Keys</strong> <span data-dv="keys-sum">G start, Space pause/resume, Enter complete, S skip, Esc stop.</span></span><button type="button" class="btn btn--outline" data-sheet-open="sheet-dv-keys">Customize keys</button></p>
+        <p class="setline"><span class="setline__text"><strong>Voice</strong> <span data-dv="voice-sum">Voice commands off.</span></span><button type="button" class="btn btn--outline" data-sheet-open="sheet-dv-voice">Set up voice</button></p>
+        <p class="setline"><span class="setline__text"><strong>Speech</strong> <span data-dv="speech-sum">Spoken instructions, countdown and summaries on.</span></span><button type="button" class="btn btn--outline" data-sheet-open="sheet-dv-speech">Change speech</button></p>
+        <p class="dvfoot"><button type="button" class="btn--link" data-sheet-open="sheet-dv-diag">Diagnostics</button><span class="hint">Hardware is unverified until recorded in docs/validation-log.md.</span></p>
+      </section>
+    </div>
+  </div>
+  <dialog class="sheet sheet--wide dvsheet" id="sheet-dv-keys" aria-labelledby="sheet-dv-keys-t">
+    <div class="sheet__head"><h2 class="sheet__title" id="sheet-dv-keys-t">Keys</h2><button type="button" class="btn btn--sm btn--ghost" data-sheet-close>Close <kbd class="kbd">Esc</kbd></button></div>
+    <div class="sheet__body">
+      <p class="hint">Learn key waits for the next key press; Esc cancels. Learned keys work in this tab. Training inputs never act as commands.</p>
+      <ul class="binds">
+        <li class="bind" data-bcmd="start">
+          <p class="bind__name">Start</p>
+          <div class="bindcap"><kbd class="bindcap__key" data-bk="key">G</kbd><button type="button" class="bind__x" data-bk="clear" aria-label="Clear key G"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+          <button type="button" class="btn btn--sm btn--outline" data-bk="learn" aria-label="Learn key for Start">Learn key</button>
+          <div class="bind__pad"><span class="padchip padchip--none" data-bk="pad">none</span><button type="button" class="btn btn--sm btn--ghost" data-bk="pad-learn" aria-label="Learn gamepad button for Start">Learn button</button></div>
+        </li>
+        <li class="bind" data-bcmd="toggle">
+          <p class="bind__name">Pause / resume</p>
+          <div class="bindcap"><kbd class="bindcap__key" data-bk="key">Space</kbd><button type="button" class="bind__x" data-bk="clear" aria-label="Clear key Space"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+          <button type="button" class="btn btn--sm btn--outline" data-bk="learn" aria-label="Learn key for Pause / resume">Learn key</button>
+          <div class="bind__pad"><span class="padchip" data-bk="pad">G923 button 5<button type="button" class="padchip__x" data-bk="pad-clear" aria-label="Clear gamepad button for Pause / resume"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></span><button type="button" class="btn btn--sm btn--ghost" data-bk="pad-learn" aria-label="Learn gamepad button for Pause / resume">Learn button</button></div>
+        </li>
+        <li class="bind is-unbound" data-bcmd="pause">
+          <p class="bind__name">Pause</p>
+          <div class="bindcap"><kbd class="bindcap__key" data-bk="key">unbound</kbd><button type="button" class="bind__x" data-bk="clear" aria-label="Clear key " hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+          <button type="button" class="btn btn--sm btn--outline" data-bk="learn" aria-label="Learn key for Pause">Learn key</button>
+          <div class="bind__pad"><span class="padchip padchip--none" data-bk="pad">none</span><button type="button" class="btn btn--sm btn--ghost" data-bk="pad-learn" aria-label="Learn gamepad button for Pause">Learn button</button></div>
+        </li>
+        <li class="bind is-unbound" data-bcmd="resume">
+          <p class="bind__name">Resume</p>
+          <div class="bindcap"><kbd class="bindcap__key" data-bk="key">unbound</kbd><button type="button" class="bind__x" data-bk="clear" aria-label="Clear key " hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+          <button type="button" class="btn btn--sm btn--outline" data-bk="learn" aria-label="Learn key for Resume">Learn key</button>
+          <div class="bind__pad"><span class="padchip padchip--none" data-bk="pad">none</span><button type="button" class="btn btn--sm btn--ghost" data-bk="pad-learn" aria-label="Learn gamepad button for Resume">Learn button</button></div>
+        </li>
+        <li class="bind" data-bcmd="complete">
+          <p class="bind__name">Complete round</p>
+          <div class="bindcap"><kbd class="bindcap__key" data-bk="key">Enter</kbd><button type="button" class="bind__x" data-bk="clear" aria-label="Clear key Enter"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+          <button type="button" class="btn btn--sm btn--outline" data-bk="learn" aria-label="Learn key for Complete round">Learn key</button>
+          <div class="bind__pad"><span class="padchip padchip--none" data-bk="pad">none</span><button type="button" class="btn btn--sm btn--ghost" data-bk="pad-learn" aria-label="Learn gamepad button for Complete round">Learn button</button></div>
+        </li>
+        <li class="bind" data-bcmd="skip">
+          <p class="bind__name">Skip round</p>
+          <div class="bindcap"><kbd class="bindcap__key" data-bk="key">S</kbd><button type="button" class="bind__x" data-bk="clear" aria-label="Clear key S"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+          <button type="button" class="btn btn--sm btn--outline" data-bk="learn" aria-label="Learn key for Skip round">Learn key</button>
+          <div class="bind__pad"><span class="padchip padchip--none" data-bk="pad">none</span><button type="button" class="btn btn--sm btn--ghost" data-bk="pad-learn" aria-label="Learn gamepad button for Skip round">Learn button</button></div>
+        </li>
+        <li class="bind" data-bcmd="stop">
+          <p class="bind__name">Stop session</p>
+          <div class="bindcap"><kbd class="bindcap__key" data-bk="key">Escape</kbd><button type="button" class="bind__x" data-bk="clear" aria-label="Clear key Escape"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>
+          <button type="button" class="btn btn--sm btn--outline" data-bk="learn" aria-label="Learn key for Stop session">Learn key</button>
+          <div class="bind__pad"><span class="padchip padchip--none" data-bk="pad">none</span><button type="button" class="btn btn--sm btn--ghost" data-bk="pad-learn" aria-label="Learn gamepad button for Stop session">Learn button</button></div>
+        </li>
+      </ul>
+      <p class="sr-only" role="status" data-dv="bind-sr"></p>
+    </div>
+  </dialog>
+  <dialog class="sheet dvsheet" id="sheet-dv-voice" aria-labelledby="sheet-dv-voice-t">
+    <div class="sheet__head"><h2 class="sheet__title" id="sheet-dv-voice-t">Voice commands</h2><button type="button" class="btn btn--sm btn--ghost" data-sheet-close>Close <kbd class="kbd">Esc</kbd></button></div>
+    <div class="sheet__body">
+      <p>Your browser does the recognition and may send microphone audio to a remote service.</p>
+      <p class="vcmds"><span class="label">Say</span> <kbd class="kbd">start</kbd> <kbd class="kbd">pause</kbd> <kbd class="kbd">resume</kbd> <kbd class="kbd">done</kbd> <kbd class="kbd">skip</kbd> <kbd class="kbd">stop</kbd> <span class="hint">(stop twice to confirm)</span></p>
+      <p><span class="badge" data-dv="mic"><span class="lamp" aria-hidden="true"></span><span data-dv="mic-t">Voice commands off.</span></span></p>
+      <button type="button" class="btn btn--outline vstart" data-dv="voice-check">Check on-device speech</button>
+      <label class="check"><input type="checkbox" data-dv="voice-ack">I have read the privacy notice</label>
+      <button type="button" class="btn btn--primary vstart" data-dv="voice-enable" disabled>Enable voice commands</button>
+      <p class="hint">Keys and buttons always work.</p>
+    </div>
+  </dialog>
+  <dialog class="sheet dvsheet" id="sheet-dv-speech" aria-labelledby="sheet-dv-speech-t">
+    <div class="sheet__head"><h2 class="sheet__title" id="sheet-dv-speech-t">Speech</h2><button type="button" class="btn btn--sm btn--ghost" data-sheet-close>Close <kbd class="kbd">Esc</kbd></button></div>
+    <div class="sheet__body">
+      <fieldset class="spk">
+        <legend class="label">Speak</legend>
+        <div class="switch-row"><button type="button" class="switch" role="switch" aria-checked="true" id="dv-spk-ex" aria-labelledby="dv-spk-ex-l"></button><span id="dv-spk-ex-l">Exercise instructions</span></div>
+        <div class="switch-row"><button type="button" class="switch" role="switch" aria-checked="true" id="dv-spk-cd" aria-labelledby="dv-spk-cd-l"></button><span id="dv-spk-cd-l">Countdown</span></div>
+        <div class="switch-row"><button type="button" class="switch" role="switch" aria-checked="true" id="dv-spk-rs" aria-labelledby="dv-spk-rs-l"></button><span id="dv-spk-rs-l">Round summaries</span></div>
+        <div class="switch-row"><button type="button" class="switch" role="switch" aria-checked="true" id="dv-spk-ss" aria-labelledby="dv-spk-ss-l"></button><span id="dv-spk-ss-l">Session summary</span></div>
+        <p class="hint">Source loss, errors and rejections are always spoken.</p>
+      </fieldset>
+      <div class="field"><div class="slider-head"><label class="label" for="dv-rate">Speech rate</label><output for="dv-rate">1.0</output></div><input type="range" class="slider" id="dv-rate" min="0.5" max="2" step="0.1" value="1.0"></div>
+      <div class="field"><p class="label" id="dv-voice-l">Voice</p><div class="select" data-select data-name="dv-voice"><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="dv-voice-l dv-voice-v" aria-controls="dv-voice-list"><span class="select__value" id="dv-voice-v">Automatic (en-GB local voice)</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button><ul class="select__list" role="listbox" id="dv-voice-list" aria-labelledby="dv-voice-l" tabindex="-1" hidden><li class="select__option" role="option" id="dv-voice-o0" aria-selected="true">Automatic (en-GB local voice)</li><li class="select__option" role="option" id="dv-voice-o1" aria-selected="false">en-GB local voice, female</li><li class="select__option" role="option" id="dv-voice-o2" aria-selected="false">en-GB local voice, male</li><li class="select__option" role="option" id="dv-voice-o3" aria-selected="false">en-US local voice</li></ul></div></div>
+      <label class="check"><input type="checkbox" data-dv="all-langs">Show all languages</label>
+      <label class="check"><input type="checkbox" data-dv="net-voices">Allow network voices (spoken text, including results, may go to the browser vendor)</label>
+      <button type="button" class="btn btn--outline vstart" data-dv="test-voice">Test voice</button>
+    </div>
+  </dialog>
+  <dialog class="sheet sheet--wide dvsheet" id="sheet-dv-diag" aria-labelledby="sheet-dv-diag-t">
+    <div class="sheet__head"><h2 class="sheet__title" id="sheet-dv-diag-t">Diagnostics</h2><button type="button" class="btn btn--sm btn--ghost" data-sheet-close>Close <kbd class="kbd">Esc</kbd></button></div>
+    <div class="sheet__body">
+      <section class="ddev"><h3 class="diag__h">Device 1: Fanatec CSL Elite Pedals (Vendor: 0eb7 Product: 6204)</h3>
+        <p class="hint tnum">index 0, mapping "none", 3 axes, 0 buttons, 250 Hz (value changes), 12 unchanged polls, timestamp 18342.5. VID:PID 0eb7:6204</p>
+        <ul class="axes"><li class="axis"><span class="axis__n num">A0</span><span class="axis__bar" data-axis="-0.08" aria-hidden="true"><span></span></span><span class="axis__v num">-0.080</span></li><li class="axis"><span class="axis__n num">A1</span><span class="axis__bar" data-axis="1.0" aria-hidden="true"><span></span></span><span class="axis__v num">+1.000</span></li><li class="axis"><span class="axis__n num">A2</span><span class="axis__bar" data-axis="-1.0" aria-hidden="true"><span></span></span><span class="axis__v num">-1.000</span></li></ul></section>
+      <section class="ddev"><h3 class="diag__h">Device 2: Logitech G923 Racing Wheel for PlayStation and PC (Vendor: 046d Product: c266)</h3>
+        <p class="hint tnum">index 1, mapping "none", 6 axes, 24 buttons, 250 Hz. VID:PID 046d:c266</p>
+        <ul class="axes"><li class="axis"><span class="axis__n num">A0</span><span class="axis__bar" data-axis="0.218" aria-hidden="true"><span></span></span><span class="axis__v num">+0.218</span></li><li class="axis"><span class="axis__n num">A1</span><span class="axis__bar" data-axis="1.0" aria-hidden="true"><span></span></span><span class="axis__v num">+1.000</span></li><li class="axis"><span class="axis__n num">A2</span><span class="axis__bar" data-axis="1.0" aria-hidden="true"><span></span></span><span class="axis__v num">+1.000</span></li><li class="axis"><span class="axis__n num">A3</span><span class="axis__bar" data-axis="1.0" aria-hidden="true"><span></span></span><span class="axis__v num">+1.000</span></li><li class="axis"><span class="axis__n num">A4</span><span class="axis__bar" data-axis="0.0" aria-hidden="true"><span></span></span><span class="axis__v num">+0.000</span></li><li class="axis"><span class="axis__n num">A5</span><span class="axis__bar" data-axis="0.0" aria-hidden="true"><span></span></span><span class="axis__v num">+0.000</span></li></ul>
+        <ul class="btnleds" aria-label="Buttons, B5 pressed"><li class="btnled"><span class="num">B0</span></li><li class="btnled"><span class="num">B1</span></li><li class="btnled"><span class="num">B2</span></li><li class="btnled"><span class="num">B3</span></li><li class="btnled"><span class="num">B4</span></li><li class="btnled is-on"><span class="num">B5</span></li><li class="btnled"><span class="num">B6</span></li><li class="btnled"><span class="num">B7</span></li><li class="btnled"><span class="num">B8</span></li><li class="btnled"><span class="num">B9</span></li><li class="btnled"><span class="num">B10</span></li><li class="btnled"><span class="num">B11</span></li><li class="btnled"><span class="num">B12</span></li><li class="btnled"><span class="num">B13</span></li><li class="btnled"><span class="num">B14</span></li><li class="btnled"><span class="num">B15</span></li><li class="btnled"><span class="num">B16</span></li><li class="btnled"><span class="num">B17</span></li><li class="btnled"><span class="num">B18</span></li><li class="btnled"><span class="num">B19</span></li><li class="btnled"><span class="num">B20</span></li><li class="btnled"><span class="num">B21</span></li><li class="btnled"><span class="num">B22</span></li><li class="btnled"><span class="num">B23</span></li></ul></section>
+      <dl class="diagkv tnum">
+        <div><dt>Normalized</dt><dd class="num"><span data-dv="n-brake">46%</span> / <span data-dv="n-steer">+22%</span> / <span data-dv="n-throttle">0%</span></dd></div>
+        <div><dt>Polling</dt><dd>41 822 polls, 3 missed. Visible p50 4.0 / p95 4.3 / max 9.8 ms. Hidden n/a (0 samples).</dd></div>
+        <div><dt>Visibility</dt><dd>0 ms: visible. Gaps while hidden: 0.</dd></div>
+        <div><dt>Gamepad API</dt><dd>present</dd></div>
+        <div><dt>SpeechRecognition</dt><dd>present (detection only)</dd></div>
+        <div><dt>AudioContext</dt><dd>present</dd></div>
+        <div><dt>Secure context</dt><dd>yes</dd></div>
+      </dl>
+      <h3 class="diag__h" id="dv-events-l">Source events</h3>
+      <ol class="events tnum" role="log" aria-labelledby="dv-events-l">
+        <li><span class="num">1204 ms</span> connected Fanatec CSL Elite Pedals (Vendor: 0eb7 Product: 6204)#0</li>
+        <li><span class="num">1311 ms</span> connected Logitech G923 Racing Wheel for PlayStation and PC (Vendor: 046d Product: c266)#0</li>
+      </ol>
+      <button type="button" class="btn btn--outline vstart" data-dv="copy-diag">Copy diagnostics report</button>
+    </div>
+  </dialog>
+  <!-- DEVICE:END -->
+</section>
+
+<!-- ================================================================ TRAIN -->
+<section class="view" data-view="train" aria-labelledby="h-train">
+<div class="train" data-dash="train" data-state="active" data-say="instr">
+  <h1 id="h-train" class="sr-only" tabindex="-1">Train</h1>
+
+  <div class="row">
+    <section class="hero" aria-label="Session">
+      <div class="hero__top">
+        <span class="stage" data-d="stage" data-stage="active" hidden>
+          <svg class="stage__icon" aria-hidden="true"><use href="#i-pause" data-d="stage-icon"/></svg>
+          <span class="stage__lights" data-d="lights" aria-hidden="true"><span class="stage__group"><span class="led"></span><span class="led"></span><span class="led"></span><span class="led"></span><span class="led"></span></span><span class="stage__group"><span class="led"></span><span class="led"></span><span class="led"></span><span class="led"></span><span class="led"></span></span><span class="stage__group"><span class="led"></span><span class="led"></span><span class="led"></span><span class="led"></span><span class="led"></span></span></span>
+          <span class="stage__n num" data-d="count" aria-hidden="true">3</span>
+          <span class="stage__text" data-d="stage-text" aria-hidden="true">Practising</span>
+          <span class="sr-only" data-d="stage-sr">Practising</span>
+        </span>
+        <p class="hero__round">Round <span class="num" data-d="round">3</span> of <span class="num" data-d="rounds">8</span></p>
+      </div>
+      <div class="hero__say">
+        <p class="instruction" data-d="instruction">Release while <em>steering in</em></p>
+        <p class="next">Next: <span data-d="next">hold steering +50% at 3.5 s</span><a class="next__link" href="#history">Open History</a></p>
+        <dl class="debrief" data-d="debrief">
+          <div class="metric" data-d="metric"><dt>Brake error</dt><dd>2.6<small> pp</small></dd></div>
+          <div class="metric" data-d="metric"><dt>In tolerance</dt><dd>97<small>%</small></dd></div>
+          <div class="metric" data-d="metric"><dt>Start delay</dt><dd>+84<small> ms</small></dd></div>
+        </dl>
+      </div>
+      <div class="hero__keys">
+        <button type="button" class="keycap keycap--lg keycap--signal" data-d="primary-key" data-cmd="pause" aria-keyshortcuts="Space"><span class="keycap__label" data-d="primary-label">Pause</span><kbd class="kbd" data-d="primary-kbd">Space</kbd></button>
+        <button type="button" class="keycap keycap--lg keycap--danger hero__stop" data-d="stop-key" data-cmd="stop" aria-keyshortcuts="Escape"><span class="keycap__label">Stop</span><kbd class="kbd">Esc</kbd></button>
+        <button type="button" class="btn btn--ghost hero__more" popovertarget="menu-more">More<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+        <p class="hero__fail" data-d="cmd-fail" role="status"></p>
+      </div>
+      <p class="hero__alert" data-d="alert" role="alert"></p>
+      <p class="sr-only" role="status" aria-atomic="true" data-d="announce"></p>
+    </section>
+  </div>
+
+  <div class="row">
+    <div class="work">
+      <section class="chartp" aria-labelledby="h-chart">
+        <h2 id="h-chart" class="sr-only">Target vs actual</h2>
+        <div class="chartp__head" aria-hidden="true">
+          <p class="readout"><span class="readout__v num" data-d="dev">+3 pp</span><span class="readout__s" data-d="dev-state">in tolerance</span></p>
+          <p class="readout__l" data-d="dev-label">Brake vs target</p>
+          <span class="leds" data-d="leds"></span>
+        </div>
+        <div class="chartp__plot">
+          <svg class="chart" data-d="chart" role="img" aria-labelledby="chart-t chart-d"><title id="chart-t">Target vs actual, brake and steering</title><desc id="chart-d">Dashed lines are the target, solid lines are your input up to the playhead.</desc></svg>
+          <span class="tip lane-tip" data-d="lane-tip"><button type="button" class="lane-tip__btn" aria-describedby="tip-prov">provisional</button><span class="tip__body" role="tooltip" id="tip-prov">The steering scale is provisional until a real wheel is calibrated.</span></span>
+        </div>
+        <details class="disclose chartp__details">
+          <summary>Chart details<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+          <div class="disclose__body">
+            <svg class="wave" data-d="wave" viewBox="0 0 560 40" preserveAspectRatio="none" aria-hidden="true"></svg>
+            <ul class="legend" aria-label="Legend">
+              <li><svg class="legend__sw" viewBox="0 0 24 8" aria-hidden="true"><line class="lg-target" x1="0" y1="4" x2="24" y2="4"/></svg>Target (dashed)</li>
+              <li><svg class="legend__sw" viewBox="0 0 24 8" aria-hidden="true"><line class="lg-actual" x1="0" y1="4" x2="24" y2="4"/></svg>You (solid)</li>
+              <li><span class="legend__band" aria-hidden="true"></span>Tolerance &plusmn;8 pp</li>
+              <li><span class="legend__bars" aria-hidden="true"></span>Brake so far / to come</li>
+            </ul>
+            <div class="values">
+              <table class="table">
+                <caption class="values__cap">Values every 0.5 s</caption>
+                <thead data-d="values-head"></thead>
+                <tbody data-d="values"></tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+        <p class="sr-only" data-d="chart-summary"></p>
+        <p class="sr-only" role="status" data-d="live-sr"></p>
+      </section>
+
+      <section class="inputs" aria-labelledby="h-inputs">
+        <h2 id="h-inputs" class="inputs__title">Inputs</h2>
+        <div class="irow" data-ch="brake">
+          <span class="ch ch--lg ch--b" aria-hidden="true">B</span><span class="sr-only">Brake</span>
+          <span class="pedal" data-gauge="brake" aria-hidden="true"><span class="pedal__fill"></span><span class="pedal__notch"></span></span>
+          <p class="irow__v num" data-d="v-brake">21%</p>
+        </div>
+        <div class="irow" data-ch="steer">
+          <span class="ch ch--lg ch--s" aria-hidden="true">S</span><span class="sr-only">Steering</span>
+          <svg class="dial" viewBox="0 -6 64 62" aria-hidden="true"><path class="dial__track" d="M9.48 45 A26 26 0 1 1 54.52 45"/><path class="dial__val" data-d="steer-arc" d="M32 6"/><line class="dial__tick" x1="32" y1="14" x2="32" y2="18"/><line class="dial__tick" x1="13.6" y1="21.4" x2="16.4" y2="24.2"/><line class="dial__tick" x1="50.4" y1="21.4" x2="47.6" y2="24.2"/><g data-d="steer-target"><path class="dial__notch" d="M32 4 L27.5 -4 H36.5Z"/></g><g data-d="needle"><line class="dial__needle" x1="32" y1="32" x2="32" y2="12"/></g><circle class="dial__hub" cx="32" cy="32" r="4"/></svg>
+          <p class="irow__v num" data-d="v-steer">+22%</p>
+        </div>
+        <div class="irow irow--t" data-ch="throttle">
+          <span class="ch ch--lg ch--t" aria-hidden="true">T</span><span class="sr-only">Throttle</span>
+          <span class="pedal pedal--t" data-gauge="throttle" aria-hidden="true"><span class="pedal__fill"></span></span>
+          <p class="irow__v num" data-d="v-throttle">0%</p>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="row">
+    <p class="setline"><span class="setline__text"><strong data-bind="drill-short">Brake release into steering</strong>: <span data-bind="rounds">8</span> rounds, <span class="lc" data-bind="audio-mode">Dual tone</span></span><button type="button" class="btn btn--outline" data-sheet-open="sheet-session" aria-keyshortcuts="P">Change session</button></p>
+  </div>
+</div>
+</section>
+
+<!-- ================================================================ HISTORY -->
+<section class="view" data-view="history" aria-labelledby="h-history">
+  <div class="row">
+    <div class="page-head"><h1 id="h-history" tabindex="-1">Debrief</h1><p class="lede">Review only, not needed while driving.</p></div>
+  </div>
+  <!-- PHASE B: history -->
+  <div class="hist" data-history>
+  <div class="row">
+    <div class="hist__body">
+  <p class="hsess">Brake release into steering. 9 attempts, 8 scored. <span class="hsess__sim">Sample data.</span></p>
+  <div class="hfocus">
+    <section class="hlaps" aria-labelledby="h-laps" data-reveal>
+      <div class="hlaps__head"><h2 id="h-laps" class="hh2">Rounds</h2><span class="hlaps__col" aria-hidden="true"><span class="ch ch--b">B</span> MAE</span></div>
+      <ol class="hlaps__list" aria-label="Choose a round">
+<li><button type="button" class="lap" data-lap="r1-1">
+  <span class="lap__id num">R1.1</span>
+  <span class="lap__out lap__out--ok"><span class="lamp" aria-hidden="true"></span>completed</span>
+  <span class="lap__mae"><span class="num">5.8</span><small>pp</small><span class="sr-only">, mean absolute error, brake</span></span>
+</button></li>
+<li><button type="button" class="lap" data-lap="r2-1">
+  <span class="lap__id num">R2.1</span>
+  <span class="lap__out lap__out--ok"><span class="lamp" aria-hidden="true"></span>completed</span>
+  <span class="lap__mae"><span class="num">4.9</span><small>pp</small><span class="sr-only">, mean absolute error, brake</span></span>
+</button></li>
+<li><button type="button" class="lap" data-lap="r3-1" aria-current="true">
+  <span class="lap__id num">R3.1</span>
+  <span class="lap__out lap__out--ok"><span class="lamp" aria-hidden="true"></span>completed</span>
+  <span class="lap__mae"><span class="num">2.6</span><small>pp</small><span class="sr-only">, mean absolute error, brake</span></span>
+</button></li>
+<li><button type="button" class="lap" data-lap="r4-1">
+  <span class="lap__id num">R4.1</span>
+  <span class="lap__out lap__out--ok"><span class="lamp" aria-hidden="true"></span>completed</span>
+  <span class="lap__mae"><span class="num">3.0</span><small>pp</small><span class="sr-only">, mean absolute error, brake</span></span>
+</button></li>
+<li><button type="button" class="lap lap--lost" data-lap="r5-1">
+  <span class="lap__id num">R5.1</span>
+  <span class="lap__out lap__out--lost"><span class="lamp" aria-hidden="true"></span>source lost</span>
+  <span class="lap__mae"><span class="muted">n/a</span><span class="sr-only">, mean absolute error, brake</span></span>
+</button></li>
+<li><button type="button" class="lap" data-lap="r5-2">
+  <span class="lap__id num">R5.2</span>
+  <span class="lap__out lap__out--ok"><span class="lamp" aria-hidden="true"></span>completed</span>
+  <span class="lap__mae"><span class="num">2.8</span><small>pp</small><span class="sr-only">, mean absolute error, brake</span></span>
+</button></li>
+<li><button type="button" class="lap" data-lap="r6-1">
+  <span class="lap__id num">R6.1</span>
+  <span class="lap__out lap__out--ok"><span class="lamp" aria-hidden="true"></span>completed</span>
+  <span class="lap__mae"><span class="num">2.4</span><small>pp</small><span class="sr-only">, mean absolute error, brake</span></span>
+</button></li>
+<li><button type="button" class="lap" data-lap="r7-1">
+  <span class="lap__id num">R7.1</span>
+  <span class="lap__out lap__out--ok"><span class="lamp" aria-hidden="true"></span>completed</span>
+  <span class="lap__mae"><span class="num">2.2</span><small>pp</small><span class="sr-only">, mean absolute error, brake</span></span>
+</button></li>
+<li><button type="button" class="lap" data-lap="r8-1">
+  <span class="lap__id num">R8.1</span>
+  <span class="lap__out lap__out--ok"><span class="lamp" aria-hidden="true"></span>completed</span>
+  <span class="lap__mae"><span class="num">2.0</span><small>pp</small><span class="sr-only">, mean absolute error, brake, best</span></span>
+</button></li>
+      </ol>
+    </section>
+    <section class="hchart" aria-labelledby="h-round" data-reveal>
+      <div class="hchart__head">
+        <h2 id="h-round" class="hh2 hchart__title"><span class="num" data-h="round-name">R3.1</span></h2>
+        <span class="lap__out lap__out--ok" data-h="round-out"><span class="lamp" aria-hidden="true"></span><span data-h="round-out-t">completed</span></span>
+        <div class="hzoom" role="group" aria-label="Zoom and pan">
+          <button type="button" class="hkey" data-zoom="out" aria-label="Zoom out" title="Zoom out" aria-keyshortcuts="-">&minus;</button><button type="button" class="hkey" data-zoom="in" aria-label="Zoom in" title="Zoom in" aria-keyshortcuts="+">+</button><button type="button" class="hkey" data-zoom="left" aria-label="Pan left" title="Pan left" aria-keyshortcuts="ArrowLeft"><svg class="hkey__arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 4 L4 8 L10 12 M4 8 H13"/></svg></button><button type="button" class="hkey" data-zoom="right" aria-label="Pan right" title="Pan right" aria-keyshortcuts="ArrowRight"><svg class="hkey__arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4 L12 8 L6 12 M12 8 H3"/></svg></button><button type="button" class="hkey" data-zoom="reset" aria-label="Reset zoom" title="Reset zoom" aria-keyshortcuts="0">0</button>
+          <output class="hzoom__level num" data-h="zoom" aria-live="polite">1x</output>
+        </div>
+      </div>
+      <div class="hplot" tabindex="0" role="group" aria-label="Round chart. Plus and minus zoom, arrows pan, 0 resets." aria-keyshortcuts="+ - ArrowLeft ArrowRight 0" aria-describedby="trace-summary" data-h="plot">
+        <svg class="chart chart--hist" data-h="chart" role="img" aria-labelledby="hc-t hc-d"><title id="hc-t">Brake and steering, desired and actual</title><desc id="hc-d">Brake percent on top, signed steering percent (provisional) below, seconds across. Dashed is desired, solid is actual, the band is the tolerance, and the hatched band has no valid samples.</desc></svg>
+      </div>
+      <p class="sr-only" id="trace-summary" data-h="summary"></p>
+      <ul class="legend hlegend" aria-label="Legend">
+        <li><svg class="legend__sw" viewBox="0 0 24 8" aria-hidden="true"><line class="lg-target" x1="0" y1="4" x2="24" y2="4"/></svg>Desired</li>
+        <li><svg class="legend__sw" viewBox="0 0 24 8" aria-hidden="true"><line class="lg-actual" x1="0" y1="4" x2="24" y2="4"/></svg>Actual</li>
+        <li><span class="legend__band" aria-hidden="true"></span>&plusmn;8 pp</li>
+        <li><span class="hlegend__gap" aria-hidden="true"></span>No data</li>
+      </ul>
+      <details class="disclose htools">
+        <summary class="disclose__sum">Chart tools<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+        <div class="disclose__body htools__body">
+          <div class="htools__row">
+            <div class="switch-row"><button type="button" class="switch" role="switch" aria-checked="false" id="sw-filtered" aria-labelledby="sw-filtered-l" aria-describedby="filter-status" data-name="h-filtered" data-h="filter"></button><span id="sw-filtered-l">Filtered trace</span></div>
+            <p class="hint" id="filter-status" role="status" data-h="filter-status">Showing raw input</p>
+          </div>
+          <div class="htools__row">
+            <div class="switch-row"><button type="button" class="switch" role="switch" aria-checked="false" id="sw-htable" aria-labelledby="sw-htable-l" aria-controls="hist-table"></button><span id="sw-htable-l">Data table</span></div>
+            <p class="hint">Keys on the chart: <kbd class="kbd">+</kbd> <kbd class="kbd">-</kbd> zoom, <kbd class="kbd"><svg class="hkey__arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 4 L4 8 L10 12 M4 8 H13"/></svg><span class="sr-only">Left</span></kbd> <kbd class="kbd"><svg class="hkey__arrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4 L12 8 L6 12 M12 8 H3"/></svg><span class="sr-only">Right</span></kbd> pan, <kbd class="kbd">0</kbd> reset</p>
+          </div>
+          <p class="hint"><span class="ch ch--t">T</span> Throttle: no data (not in this drill).</p>
+          <div class="scroller hist-table" id="hist-table" role="region" aria-label="Trace data" tabindex="0" hidden>
+            <table class="table">
+              <caption class="sr-only" data-h="table-cap">R3.1 every 0.5 s.</caption>
+              <thead><tr><th scope="col">Time (s)</th><th scope="col" class="r">B desired</th><th scope="col" class="r">B actual</th><th scope="col" class="r">S desired</th><th scope="col" class="r">S actual</th><th scope="col" class="r">T</th></tr></thead>
+              <tbody data-h="table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+    </section>
+  </div>
+  <dl class="htiles" aria-label="Selected round" data-reveal>
+    <div class="htile" data-tile="maeB">
+      <dt><span class="ch ch--b">B</span>Mean abs. error</dt>
+      <dd><span class="htile__v num" data-v>2.6</span><small>pp</small></dd>
+      <dd class="htile__sub" data-sub>lower is better</dd>
+    </div>
+    <div class="htile" data-tile="tolB">
+      <dt>Within tolerance</dt>
+      <dd><span class="htile__v num" data-v>0.97</span></dd>
+      <dd class="htile__sub" data-sub>steering 0.97</dd>
+    </div>
+    <div class="htile" data-tile="start">
+      <dt>Start delay</dt>
+      <dd><span class="htile__v num" data-v>+84</span><small>ms</small></dd>
+      <dd class="htile__sub" data-sub>late</dd>
+    </div>
+    <div class="htile" data-tile="end">
+      <dt>End delay</dt>
+      <dd><span class="htile__v num" data-v>-120</span><small>ms</small></dd>
+      <dd class="htile__sub" data-sub>early</dd>
+    </div>
+  </dl>
+  <p class="hint htiles__note" data-h="tiles-note" hidden>Source lost at 2.6 s: not scored. R5.2 is the retry.</p>
+  <section class="hsugg" aria-labelledby="h-sugg" data-reveal>
+    <h2 id="h-sugg" class="hh2">Suggestion</h2>
+    <p class="hsugg__text">Over 95% within tolerance across 8 scored rounds. Try Advanced.</p>
+    <div class="hsugg__actions">
+      <button type="button" class="btn btn--outline" data-h="apply" aria-expanded="false" aria-controls="sugg-confirm"><span data-h="apply-label">Apply to next session</span></button>
+      <p class="hint" role="status" data-h="apply-status"></p>
+    </div>
+    <!-- Starts hidden and opens from "Apply to next session". Add ?confirm=1 to the URL to show it open for review screenshots. -->
+    <div class="confirm" id="sugg-confirm" role="alertdialog" aria-modal="false" aria-labelledby="sugg-confirm-t" aria-describedby="sugg-confirm-d" data-h="confirm" hidden>
+      <p class="confirm__title" id="sugg-confirm-t">Change difficulty from "intermediate" to "advanced" for the next session?</p>
+      <p class="hint" id="sugg-confirm-d">Prototype: Train does not change.</p>
+      <div class="confirm__actions">
+        <button type="button" class="btn btn--primary" data-h="confirm-yes">Confirm apply</button>
+        <button type="button" class="btn btn--ghost" data-h="confirm-no">Cancel</button>
+      </div>
+    </div>
+    <p class="hsugg__also"><span class="lap__out lap__out--lost"><span class="lamp" aria-hidden="true"></span></span>1 attempt(s) ended because the input source was lost; check the connection before comparing rounds.</p>
+  </section>
+  <details class="disclose hmore" data-reveal>
+    <summary class="disclose__sum hmore__sum"><span class="hh2">More detail</span><span class="hmore__what">All metrics, compare rounds, trends</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+    <div class="disclose__body hmore__body">
+      <section class="hsub" aria-labelledby="h-metrics">
+        <h3 id="h-metrics" class="hh3">All metrics</h3>
+        <p class="hint">Each measure stands alone; no combined total. N/A: does not apply.</p>
+        <div class="metrics">
+          <div class="switch-row"><button type="button" class="switch" role="switch" aria-checked="false" id="sw-mdetails" aria-labelledby="sw-mdetails-l" aria-controls="metric-details"></button><span id="sw-mdetails-l">Details (direction, coverage, formula)</span></div>
+          <p class="sr-only" id="metric-details" hidden>Direction, coverage and formula columns shown.</p>
+          <div class="scroller" role="region" aria-label="All metrics by round" tabindex="0">
+            <table class="table mtable">
+              <caption class="sr-only">Metrics per scored round. R5.1 is not scored (source lost).</caption>
+              <thead><tr><th scope="col">Measure</th><th scope="col" class="r num" data-col="r1-1">R1.1</th><th scope="col" class="r num" data-col="r2-1">R2.1</th><th scope="col" class="r num is-sel" data-col="r3-1">R3.1</th><th scope="col" class="r num" data-col="r4-1">R4.1</th><th scope="col" class="r num" data-col="r5-2">R5.2</th><th scope="col" class="r num" data-col="r6-1">R6.1</th><th scope="col" class="r num" data-col="r7-1">R7.1</th><th scope="col" class="r num" data-col="r8-1">R8.1</th><th scope="col" class="md">Direction</th><th scope="col" class="md">Coverage</th><th scope="col" class="md">Formula</th></tr></thead>
+              <tbody>
+            <tr class="mgroup"><th scope="rowgroup" colspan="12">Accuracy</th></tr>
+            <tr><th scope="row">Mean absolute error (brake)</th><td class="r num" data-col="r1-1">5.8 pp</td><td class="r num" data-col="r2-1">4.9 pp</td><td class="r num is-sel" data-col="r3-1">2.6 pp</td><td class="r num" data-col="r4-1">3.0 pp</td><td class="r num" data-col="r5-2">2.8 pp</td><td class="r num" data-col="r6-1">2.4 pp</td><td class="r num" data-col="r7-1">2.2 pp</td><td class="r num" data-col="r8-1">2.0 pp</td><td class="md">lower is better</td><td class="md">all valid samples</td><td class="md tnum">mae v1</td></tr>
+            <tr><th scope="row">Mean absolute error (steering)</th><td class="r num" data-col="r1-1">5.6 pp</td><td class="r num" data-col="r2-1">4.8 pp</td><td class="r num is-sel" data-col="r3-1">3.9 pp</td><td class="r num" data-col="r4-1">4.0 pp</td><td class="r num" data-col="r5-2">3.7 pp</td><td class="r num" data-col="r6-1">3.5 pp</td><td class="r num" data-col="r7-1">3.3 pp</td><td class="r num" data-col="r8-1">3.1 pp</td><td class="md">lower is better</td><td class="md">all valid samples</td><td class="md tnum">mae v1</td></tr>
+            <tr><th scope="row">p95 error (brake)</th><td class="r num" data-col="r1-1">7.8 pp</td><td class="r num" data-col="r2-1">7.4 pp</td><td class="r num is-sel" data-col="r3-1">6.1 pp</td><td class="r num" data-col="r4-1">6.6 pp</td><td class="r num" data-col="r5-2">6.4 pp</td><td class="r num" data-col="r6-1">5.6 pp</td><td class="r num" data-col="r7-1">5.1 pp</td><td class="r num" data-col="r8-1">4.6 pp</td><td class="md">lower is better</td><td class="md">all valid samples</td><td class="md tnum">p95 v1</td></tr>
+            <tr><th scope="row">Bias, mean signed error (+ above target) (brake)</th><td class="r num" data-col="r1-1">+5.6 pp</td><td class="r num" data-col="r2-1">+4.4 pp</td><td class="r num is-sel" data-col="r3-1">-1.2 pp</td><td class="r num" data-col="r4-1">+1.8 pp</td><td class="r num" data-col="r5-2">+1.5 pp</td><td class="r num" data-col="r6-1">+1.2 pp</td><td class="r num" data-col="r7-1">+0.9 pp</td><td class="r num" data-col="r8-1">+0.6 pp</td><td class="md">closer to 0</td><td class="md">all valid samples</td><td class="md tnum">bias v1</td></tr>
+            <tr><th scope="row">Within tolerance (0.08) (brake)</th><td class="r num" data-col="r1-1">0.96</td><td class="r num" data-col="r2-1">0.96</td><td class="r num is-sel" data-col="r3-1">0.97</td><td class="r num" data-col="r4-1">0.97</td><td class="r num" data-col="r5-2">0.97</td><td class="r num" data-col="r6-1">0.98</td><td class="r num" data-col="r7-1">0.98</td><td class="r num" data-col="r8-1">0.99</td><td class="md">higher is better</td><td class="md">all valid samples</td><td class="md tnum">within-tol v1</td></tr>
+            <tr><th scope="row">Within tolerance (0.08) (steering)</th><td class="r num" data-col="r1-1">0.96</td><td class="r num" data-col="r2-1">0.96</td><td class="r num is-sel" data-col="r3-1">0.97</td><td class="r num" data-col="r4-1">0.97</td><td class="r num" data-col="r5-2">0.97</td><td class="r num" data-col="r6-1">0.98</td><td class="r num" data-col="r7-1">0.98</td><td class="r num" data-col="r8-1">0.98</td><td class="md">higher is better</td><td class="md">all valid samples</td><td class="md tnum">within-tol v1</td></tr>
+            <tr><th scope="row">Endpoint error (brake)</th><td class="r num" data-col="r1-1">4.1 pp</td><td class="r num" data-col="r2-1">3.0 pp</td><td class="r num is-sel" data-col="r3-1">1.4 pp</td><td class="r num" data-col="r4-1">1.9 pp</td><td class="r num" data-col="r5-2">1.6 pp</td><td class="r num" data-col="r6-1">1.2 pp</td><td class="r num" data-col="r7-1">1.0 pp</td><td class="r num" data-col="r8-1">0.9 pp</td><td class="md">lower is better</td><td class="md">last 250 ms</td><td class="md tnum">endpoint v1</td></tr>
+            <tr><th scope="row">Error at phase boundaries (brake)</th><td class="r num" data-col="r1-1">7.2 pp</td><td class="r num" data-col="r2-1">6.6 pp</td><td class="r num is-sel" data-col="r3-1">4.2 pp</td><td class="r num" data-col="r4-1">4.6 pp</td><td class="r num" data-col="r5-2">4.4 pp</td><td class="r num" data-col="r6-1">3.9 pp</td><td class="r num" data-col="r7-1">3.5 pp</td><td class="r num" data-col="r8-1">3.2 pp</td><td class="md">lower is better</td><td class="md">&plusmn;150 ms at 1.5 s, 3.5 s</td><td class="md tnum">boundary v1</td></tr>
+            <tr><th scope="row">Error at phase boundaries (steering)</th><td class="r num" data-col="r1-1">7.4 pp</td><td class="r num" data-col="r2-1">6.8 pp</td><td class="r num is-sel" data-col="r3-1">4.4 pp</td><td class="r num" data-col="r4-1">4.7 pp</td><td class="r num" data-col="r5-2">4.5 pp</td><td class="r num" data-col="r6-1">4.1 pp</td><td class="r num" data-col="r7-1">3.8 pp</td><td class="r num" data-col="r8-1">3.5 pp</td><td class="md">lower is better</td><td class="md">&plusmn;150 ms at 1.5 s, 3.5 s</td><td class="md tnum">boundary v1</td></tr>
+            <tr><th scope="row">Relative coordination (brake vs steering)</th><td class="r num" data-col="r1-1">0.21</td><td class="r num" data-col="r2-1">0.17</td><td class="r num is-sel" data-col="r3-1">0.08</td><td class="r num" data-col="r4-1">0.11</td><td class="r num" data-col="r5-2">0.10 <span class="lowcov">(low coverage)</span></td><td class="r num" data-col="r6-1">0.07</td><td class="r num" data-col="r7-1">0.06</td><td class="r num" data-col="r8-1">0.05</td><td class="md">lower is better</td><td class="md">phase 2 samples</td><td class="md tnum">coord v2</td></tr>
+            <tr><th scope="row">Relative coordination (brake vs throttle)</th><td class="r mspan" colspan="8">N/A - throttle is not in this drill</td><td class="md">n/a</td><td class="md">needs brake and throttle</td><td class="md tnum">coord v2</td></tr>
+            <tr class="mgroup"><th scope="rowgroup" colspan="12">Smoothness</th></tr>
+            <tr><th scope="row">Direction reversals above noise floor (brake)</th><td class="r num" data-col="r1-1">3</td><td class="r num" data-col="r2-1">3</td><td class="r num is-sel" data-col="r3-1">1</td><td class="r num" data-col="r4-1">2</td><td class="r num" data-col="r5-2">1</td><td class="r num" data-col="r6-1">1</td><td class="r num" data-col="r7-1">1</td><td class="r num" data-col="r8-1">0</td><td class="md">lower is better</td><td class="md">while brake moves</td><td class="md tnum">reversals v1</td></tr>
+            <tr><th scope="row">Jitter (brake)</th><td class="r num" data-col="r1-1">1.3 pp</td><td class="r num" data-col="r2-1">1.1 pp</td><td class="r num is-sel" data-col="r3-1">0.6 pp</td><td class="r num" data-col="r4-1">0.7 pp</td><td class="r num" data-col="r5-2">0.6 pp</td><td class="r num" data-col="r6-1">0.5 pp</td><td class="r num" data-col="r7-1">0.5 pp</td><td class="r num" data-col="r8-1">0.4 pp</td><td class="md">lower is better</td><td class="md">hold segments</td><td class="md tnum">jitter v1</td></tr>
+            <tr><th scope="row">Largest isolated spike (brake)</th><td class="r num" data-col="r1-1">4.4 pp</td><td class="r num" data-col="r2-1">4.0 pp</td><td class="r num is-sel" data-col="r3-1">2.3 pp</td><td class="r num" data-col="r4-1">2.9 pp</td><td class="r num" data-col="r5-2">2.6 pp</td><td class="r num" data-col="r6-1">2.1 pp</td><td class="r num" data-col="r7-1">1.9 pp</td><td class="r num" data-col="r8-1">1.7 pp</td><td class="md">lower is better</td><td class="md">all valid samples</td><td class="md tnum">spike v1</td></tr>
+            <tr class="mgroup"><th scope="rowgroup" colspan="12">Timing</th></tr>
+            <tr><th scope="row">Start delay (+ late, - early)</th><td class="r num" data-col="r1-1">+160 ms</td><td class="r num" data-col="r2-1">+120 ms</td><td class="r num is-sel" data-col="r3-1">+84 ms</td><td class="r num" data-col="r4-1">+90 ms</td><td class="r num" data-col="r5-2">+88 ms</td><td class="r num" data-col="r6-1">+70 ms</td><td class="r num" data-col="r7-1">+60 ms</td><td class="r num" data-col="r8-1">+55 ms</td><td class="md">closer to 0</td><td class="md">first desired movement</td><td class="md tnum">timing v1</td></tr>
+            <tr><th scope="row">End delay (+ late, - early)</th><td class="r num" data-col="r1-1">-60 ms</td><td class="r num" data-col="r2-1">-90 ms</td><td class="r num is-sel" data-col="r3-1">-120 ms</td><td class="r num" data-col="r4-1">-95 ms</td><td class="r num" data-col="r5-2">-100 ms</td><td class="r num" data-col="r6-1">-80 ms</td><td class="r num" data-col="r7-1">-70 ms</td><td class="r num" data-col="r8-1">-60 ms</td><td class="md">closer to 0</td><td class="md">last desired movement</td><td class="md tnum">timing v1</td></tr>
+            <tr><th scope="row">Mean |deviation| of mid-transition crossings</th><td class="r num" data-col="r1-1">140 ms</td><td class="r num" data-col="r2-1">128 ms</td><td class="r num is-sel" data-col="r3-1">95 ms</td><td class="r num" data-col="r4-1">110 ms</td><td class="r num" data-col="r5-2">104 ms</td><td class="r num" data-col="r6-1">90 ms</td><td class="r num" data-col="r7-1">84 ms</td><td class="r num" data-col="r8-1">78 ms</td><td class="md">lower is better</td><td class="md">25/50/75% crossings</td><td class="md tnum">timing v1</td></tr>
+            <tr class="mgroup"><th scope="rowgroup" colspan="12">Consistency (whole session)</th></tr>
+            <tr><th scope="row">Mean spread (std) at 25/50/75/100% of the round (brake)</th><td class="r mspan" colspan="8">3.1 pp</td><td class="md">lower is better</td><td class="md">8 scored rounds</td><td class="md tnum">spread v1</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+      <div class="hpair">
+        <section class="hsub" aria-labelledby="h-cmp">
+          <h3 id="h-cmp" class="hh3">Compare rounds</h3>
+          <div class="cmp__bar">
+            <div class="field cmp__ch">
+              <p class="label" id="cc-l">Channel</p>
+              <div class="select" data-select data-name="cmp-ch">
+                <button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="cc-l cc-v" aria-controls="cc-list"><span class="select__value" id="cc-v">Brake</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+                <ul class="select__list" role="listbox" id="cc-list" aria-labelledby="cc-l" tabindex="-1" hidden>
+                  <li class="select__option" role="option" id="cc-o1" aria-selected="true">Brake</li>
+                  <li class="select__option" role="option" id="cc-o2" aria-selected="false">Steering</li>
+                </ul>
+              </div>
+            </div>
+            <div class="field">
+              <p class="label" id="cx-l">Axis</p>
+              <div class="toggle-group" role="radiogroup" aria-labelledby="cx-l" data-toggle-group data-name="cmp-x">
+                <button type="button" class="toggle-group__item" role="radio" aria-checked="true">Time (s)</button>
+                <button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">Normalized progress</button>
+              </div>
+            </div>
+          </div>
+          <fieldset class="cmp__rounds">
+            <legend class="label">Rounds</legend>
+            <label class="check cmp__chk"><input type="checkbox" value="r1-1" data-cmp-round><span class="num">R1.1</span></label>
+            <label class="check cmp__chk"><input type="checkbox" value="r2-1" data-cmp-round><span class="num">R2.1</span></label>
+            <label class="check cmp__chk"><input type="checkbox" value="r3-1" data-cmp-round checked><span class="num">R3.1</span></label>
+            <label class="check cmp__chk"><input type="checkbox" value="r4-1" data-cmp-round checked><span class="num">R4.1</span></label>
+            <label class="check cmp__chk"><input type="checkbox" value="r5-1" data-cmp-round><span class="num">R5.1</span><span class="sr-only"> (source lost)</span><span class="cmp__lost" aria-hidden="true">lost</span></label>
+            <label class="check cmp__chk"><input type="checkbox" value="r5-2" data-cmp-round><span class="num">R5.2</span></label>
+            <label class="check cmp__chk"><input type="checkbox" value="r6-1" data-cmp-round checked><span class="num">R6.1</span></label>
+            <label class="check cmp__chk"><input type="checkbox" value="r7-1" data-cmp-round><span class="num">R7.1</span></label>
+            <label class="check cmp__chk"><input type="checkbox" value="r8-1" data-cmp-round><span class="num">R8.1</span></label>
+          </fieldset>
+          <svg class="chart chart--cmp" data-cmp="b" role="img" aria-labelledby="cmp-t cmp-sum"><title id="cmp-t">Compare rounds</title></svg>
+          <svg class="chart chart--cmp" data-cmp="s" role="img" aria-labelledby="cmp-t cmp-sum" hidden></svg>
+          <p class="sr-only" id="cmp-sum" data-h="cmp-sum"></p>
+          <p class="hint">Selected round bright, others dim. Dashed: desired.</p>
+        </section>
+        <section class="hsub" aria-labelledby="h-trends">
+          <h3 id="h-trends" class="hh3">Trends</h3>
+          <div class="scroller" role="region" aria-label="Trends by round" tabindex="0">
+            <table class="table ttable">
+              <caption class="sr-only">Per scored round. Round 5 uses attempt 2.</caption>
+              <thead><tr><th scope="col">Measure</th><th scope="col">Trend</th><th scope="col" class="r num" data-col="r1-1">R1</th><th scope="col" class="r num" data-col="r2-1">R2</th><th scope="col" class="r num is-sel" data-col="r3-1">R3</th><th scope="col" class="r num" data-col="r4-1">R4</th><th scope="col" class="r num" data-col="r5-2">R5<sup>.2</sup></th><th scope="col" class="r num" data-col="r6-1">R6</th><th scope="col" class="r num" data-col="r7-1">R7</th><th scope="col" class="r num" data-col="r8-1">R8</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Mean abs. error (brake), pp</th><td><svg class="spark" viewBox="0 0 84 28" aria-hidden="true"><polyline class="spark__line" points="4.0,4.0 14.9,8.7 25.7,20.8 36.6,18.7 47.4,19.8 58.3,21.9 69.1,22.9 80.0,24.0"/><circle class="spark__dot" data-col="r1-1" cx="4.0" cy="4.0" r="2"/><circle class="spark__dot" data-col="r2-1" cx="14.9" cy="8.7" r="2"/><circle class="spark__dot is-sel" data-col="r3-1" cx="25.7" cy="20.8" r="2"/><circle class="spark__dot" data-col="r4-1" cx="36.6" cy="18.7" r="2"/><circle class="spark__dot" data-col="r5-2" cx="47.4" cy="19.8" r="2"/><circle class="spark__dot" data-col="r6-1" cx="58.3" cy="21.9" r="2"/><circle class="spark__dot" data-col="r7-1" cx="69.1" cy="22.9" r="2"/><circle class="spark__dot" data-col="r8-1" cx="80.0" cy="24.0" r="2"/></svg></td><td class="r num" data-col="r1-1">5.8</td><td class="r num" data-col="r2-1">4.9</td><td class="r num is-sel" data-col="r3-1">2.6</td><td class="r num" data-col="r4-1">3.0</td><td class="r num" data-col="r5-2">2.8</td><td class="r num" data-col="r6-1">2.4</td><td class="r num" data-col="r7-1">2.2</td><td class="r num" data-col="r8-1">2.0</td></tr>
+                <tr><th scope="row">Mean abs. error (steering), pp</th><td><svg class="spark" viewBox="0 0 84 28" aria-hidden="true"><polyline class="spark__line" points="4.0,4.0 14.9,10.4 25.7,17.6 36.6,16.8 47.4,19.2 58.3,20.8 69.1,22.4 80.0,24.0"/><circle class="spark__dot" data-col="r1-1" cx="4.0" cy="4.0" r="2"/><circle class="spark__dot" data-col="r2-1" cx="14.9" cy="10.4" r="2"/><circle class="spark__dot is-sel" data-col="r3-1" cx="25.7" cy="17.6" r="2"/><circle class="spark__dot" data-col="r4-1" cx="36.6" cy="16.8" r="2"/><circle class="spark__dot" data-col="r5-2" cx="47.4" cy="19.2" r="2"/><circle class="spark__dot" data-col="r6-1" cx="58.3" cy="20.8" r="2"/><circle class="spark__dot" data-col="r7-1" cx="69.1" cy="22.4" r="2"/><circle class="spark__dot" data-col="r8-1" cx="80.0" cy="24.0" r="2"/></svg></td><td class="r num" data-col="r1-1">5.6</td><td class="r num" data-col="r2-1">4.8</td><td class="r num is-sel" data-col="r3-1">3.9</td><td class="r num" data-col="r4-1">4.0</td><td class="r num" data-col="r5-2">3.7</td><td class="r num" data-col="r6-1">3.5</td><td class="r num" data-col="r7-1">3.3</td><td class="r num" data-col="r8-1">3.1</td></tr>
+                <tr><th scope="row">Within tolerance (brake)</th><td><svg class="spark" viewBox="0 0 84 28" aria-hidden="true"><polyline class="spark__line" points="4.0,24.0 14.9,24.0 25.7,17.3 36.6,17.3 47.4,17.3 58.3,10.7 69.1,10.7 80.0,4.0"/><circle class="spark__dot" data-col="r1-1" cx="4.0" cy="24.0" r="2"/><circle class="spark__dot" data-col="r2-1" cx="14.9" cy="24.0" r="2"/><circle class="spark__dot is-sel" data-col="r3-1" cx="25.7" cy="17.3" r="2"/><circle class="spark__dot" data-col="r4-1" cx="36.6" cy="17.3" r="2"/><circle class="spark__dot" data-col="r5-2" cx="47.4" cy="17.3" r="2"/><circle class="spark__dot" data-col="r6-1" cx="58.3" cy="10.7" r="2"/><circle class="spark__dot" data-col="r7-1" cx="69.1" cy="10.7" r="2"/><circle class="spark__dot" data-col="r8-1" cx="80.0" cy="4.0" r="2"/></svg></td><td class="r num" data-col="r1-1">0.96</td><td class="r num" data-col="r2-1">0.96</td><td class="r num is-sel" data-col="r3-1">0.97</td><td class="r num" data-col="r4-1">0.97</td><td class="r num" data-col="r5-2">0.97</td><td class="r num" data-col="r6-1">0.98</td><td class="r num" data-col="r7-1">0.98</td><td class="r num" data-col="r8-1">0.99</td></tr>
+                <tr><th scope="row">Start delay, ms</th><td><svg class="spark" viewBox="0 0 84 28" aria-hidden="true"><polyline class="spark__line" points="4.0,4.0 14.9,11.6 25.7,18.5 36.6,17.3 47.4,17.7 58.3,21.1 69.1,23.0 80.0,24.0"/><circle class="spark__dot" data-col="r1-1" cx="4.0" cy="4.0" r="2"/><circle class="spark__dot" data-col="r2-1" cx="14.9" cy="11.6" r="2"/><circle class="spark__dot is-sel" data-col="r3-1" cx="25.7" cy="18.5" r="2"/><circle class="spark__dot" data-col="r4-1" cx="36.6" cy="17.3" r="2"/><circle class="spark__dot" data-col="r5-2" cx="47.4" cy="17.7" r="2"/><circle class="spark__dot" data-col="r6-1" cx="58.3" cy="21.1" r="2"/><circle class="spark__dot" data-col="r7-1" cx="69.1" cy="23.0" r="2"/><circle class="spark__dot" data-col="r8-1" cx="80.0" cy="24.0" r="2"/></svg></td><td class="r num" data-col="r1-1">+160</td><td class="r num" data-col="r2-1">+120</td><td class="r num is-sel" data-col="r3-1">+84</td><td class="r num" data-col="r4-1">+90</td><td class="r num" data-col="r5-2">+88</td><td class="r num" data-col="r6-1">+70</td><td class="r num" data-col="r7-1">+60</td><td class="r num" data-col="r8-1">+55</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="hint">R5 is attempt 2; attempt 1 lost its source.</p>
+        </section>
+      </div>
+      <p class="hint hmore__empty"><span class="hmore__k">Empty state:</span> "No results yet. Finish a round on Train and its graphs and metrics appear here. They are kept in this tab's memory only and are gone when you reload."</p>
+    </div>
+  </details>
+    </div>
+  </div>
+  </div>
+  <!-- /PHASE B: history -->
+</section>
+
+<!-- ================================================================ GUIDE -->
+<section class="view" data-view="guide" aria-labelledby="h-guide">
+  <div class="row">
+    <article class="guide">
+      <header class="page-head"><h1 id="h-guide" tabindex="-1">Guide</h1><p class="lede">Trail braking in five short parts.</p></header>
+      <aside class="callout callout--warn" role="note"><p class="callout__title">General guidance only, not coaching advice.</p><p>Preset numbers are proposed examples, not targets.</p></aside>
+
+      <section class="gsec" aria-labelledby="g-what">
+        <h2 id="g-what" tabindex="-1"><span class="gsec__n num" aria-hidden="true">1</span>What trail braking is</h2>
+        <p>Keep some brake on past turn-in, and ease it off as steering builds.</p>
+        <figure class="gfig">
+          <svg class="chart chart--guide" data-guide-chart aria-labelledby="gfig-cap"></svg>
+          <figcaption id="gfig-cap" class="hint"><span class="ch ch--b" aria-hidden="true">B</span> Brake comes off as <span class="ch ch--s" aria-hidden="true">S</span> steering builds.</figcaption>
+        </figure>
+        <details class="disclose"><summary>Why it works<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+          <div class="disclose__body"><p>The remaining load on the front tyres helps them grip while the car begins to turn. As steering increases, brake comes off, so the tyres are not asked for more than they can give.</p></div></details>
+      </section>
+
+      <section class="gsec" aria-labelledby="g-prog">
+        <h2 id="g-prog" tabindex="-1"><span class="gsec__n num" aria-hidden="true">2</span>A simple progression</h2>
+        <p>Build it in four steps, one at a time.</p>
+        <ol class="steps">
+          <li><span class="steps__k num" aria-hidden="true">1</span>Same pressure every time.</li>
+          <li><span class="steps__k num" aria-hidden="true">2</span>A smooth release to zero.</li>
+          <li><span class="steps__k num" aria-hidden="true">3</span>Add steering as you release.</li>
+          <li><span class="steps__k num" aria-hidden="true">4</span>Hand over to throttle, no overlap.</li>
+        </ol>
+      </section>
+
+      <section class="gsec" aria-labelledby="g-feel">
+        <h2 id="g-feel" tabindex="-1"><span class="gsec__n num" aria-hidden="true">3</span>What it should feel like</h2>
+        <p>The pedal comes up gradually, and the car turns in willingly.</p>
+        <details class="disclose"><summary>More on feel<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+          <div class="disclose__body"><p>The rear stays planted, and the brake is fully off by the time you want to accelerate. If the release feels rushed, it probably is.</p></div></details>
+      </section>
+
+      <section class="gsec" aria-labelledby="g-mist">
+        <h2 id="g-mist" tabindex="-1"><span class="gsec__n num" aria-hidden="true">4</span>Common mistakes</h2>
+        <p>Most problems come from releasing too fast, too early or too late.</p>
+        <details class="disclose"><summary>Common mistakes and fixes<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+          <div class="disclose__body">
+            <dl class="mistakes">
+              <div class="mistake"><dt>Snapping off the brake</dt><dd>The front loses grip suddenly. Practise sweep drills and keep your tone moving with the target.</dd></div>
+              <div class="mistake"><dt>Releasing too early</dt><dd>Little front load is left at turn-in, so the car pushes wide. Carry light pressure into the turn.</dd></div>
+              <div class="mistake"><dt>Holding too much brake too deep</dt><dd>The car pushes or rotates too much. Start the release sooner.</dd></div>
+              <div class="mistake"><dt>Brake and throttle overlapping</dt><dd>The trainer flags overlap. Finish the release, then open the throttle.</dd></div>
+              <div class="mistake"><dt>Inconsistent attempts</dt><dd>Compare rounds on <a href="#history">History</a> and repeat one drill until they settle.</dd></div>
+            </dl>
+          </div></details>
+      </section>
+
+      <section class="gsec" aria-labelledby="g-use">
+        <h2 id="g-use" tabindex="-1"><span class="gsec__n num" aria-hidden="true">5</span>Practising here</h2>
+        <p>Calibrate on <a href="#device">Device</a>, practise on <a href="#train">Train</a>, review on <a href="#history">History</a>.</p>
+        <details class="disclose"><summary>Keyboard shortcuts<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+          <div class="disclose__body">
+            <div class="keymap" aria-label="Default shortcuts" role="group">
+              <span class="keymap__k"><kbd class="kbd">G</kbd> Start</span><span class="keymap__k"><kbd class="kbd">Space</kbd> Pause / resume</span><span class="keymap__k"><kbd class="kbd">Enter</kbd> Complete round</span><span class="keymap__k"><kbd class="kbd">S</kbd> Skip round</span><span class="keymap__k"><kbd class="kbd">Esc</kbd> Stop</span><span class="keymap__k"><kbd class="kbd">P</kbd> Change session</span>
+            </div>
+            <p class="hint">Shortcuts work from any page. While a button has focus, Enter and Space press it instead.</p>
+          </div></details>
+      </section>
+    </article>
+  </div>
+</section>
+</main>
+
+<footer class="foot"><p class="tnum">v0.1.2-11-g1a12dbe</p><p>Cockpit v3 design prototype, not app code.</p></footer>
+
+<!-- 390: sticky command bar -->
+<div class="cmdbar" role="group" aria-label="Session commands">
+  <button type="button" class="keycap keycap--signal" data-d="bar-primary" data-cmd="pause"><span class="keycap__label" data-d="bar-label">Pause</span></button>
+  <button type="button" class="keycap" popovertarget="menu-more">More</button>
+  <button type="button" class="keycap keycap--danger" data-d="bar-stop" data-cmd="stop"><span class="keycap__label">Stop</span></button>
+</div>
+
+<div class="menu" id="menu-more" popover aria-label="More commands">
+  <button type="button" class="menu__item" data-cmd="start" aria-keyshortcuts="G"><span>Start</span><kbd class="kbd">G</kbd></button>
+  <button type="button" class="menu__item" data-cmd="resume" aria-keyshortcuts="Space"><span>Resume</span><kbd class="kbd">Space</kbd></button>
+  <button type="button" class="menu__item" data-cmd="complete" aria-keyshortcuts="Enter"><span>Complete round</span><kbd class="kbd">Enter</kbd></button>
+  <button type="button" class="menu__item" data-cmd="skip" aria-keyshortcuts="S"><span>Skip round</span><kbd class="kbd">S</kbd></button>
+</div>
+
+<ul class="toaster" data-toaster aria-live="polite" aria-label="Messages"></ul>
+
+<!-- reviewer dock (every view) -->
+<aside class="dock" aria-label="Prototype controls">
+  <p class="dock__h">Prototype</p>
+  <button type="button" class="dock__toggle" aria-expanded="false" aria-controls="dock-body"><span class="dock__dot" aria-hidden="true"></span>Prototype</button>
+  <div class="dock__body" id="dock-body" hidden>
+    <p class="dock__label" id="dk-theme">Theme</p>
+    <div class="toggle-group dock__theme" role="radiogroup" aria-labelledby="dk-theme" data-toggle-group data-theme-group>
+      <button type="button" class="toggle-group__item" role="radio" aria-checked="true" data-value="pace">Pace</button>
+      <button type="button" class="toggle-group__item" role="radio" aria-checked="false" data-value="slate" tabindex="-1">Slate</button>
+      <button type="button" class="toggle-group__item" role="radio" aria-checked="false" data-value="charcoal" tabindex="-1">Charcoal</button>
+    </div>
+    <p class="dock__label" id="dk-state">Train state</p>
+    <div class="toggle-group dock__group" role="radiogroup" aria-labelledby="dk-state" data-toggle-group data-dock>
+      <button type="button" class="toggle-group__item" role="radio" aria-checked="false" data-value="idle" tabindex="-1">Idle</button>
+      <button type="button" class="toggle-group__item" role="radio" aria-checked="false" data-value="countdown" tabindex="-1">Countdown</button>
+      <button type="button" class="toggle-group__item" role="radio" aria-checked="true" data-value="active">Active</button>
+      <button type="button" class="toggle-group__item" role="radio" aria-checked="false" data-value="paused" tabindex="-1">Paused</button>
+      <button type="button" class="toggle-group__item" role="radio" aria-checked="false" data-value="rest" tabindex="-1">Rest</button>
+      <button type="button" class="toggle-group__item" role="radio" aria-checked="false" data-value="complete" tabindex="-1">Complete</button>
+      <button type="button" class="toggle-group__item" role="radio" aria-checked="false" data-value="source_lost" tabindex="-1">Source lost</button>
+      <button type="button" class="toggle-group__item" role="radio" aria-checked="false" data-value="overlap" tabindex="-1">Overlap</button>
+      <button type="button" class="toggle-group__item" role="radio" aria-checked="false" data-value="aborted" tabindex="-1">Stopped</button>
+    </div>
+    <div class="switch-row dock__sw"><button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="dk-snd" data-sound-lock></button><span id="dk-snd">Sound locked</span></div>
+  </div>
+</aside>
+
+<!-- sheets -->
+<dialog class="sheet sheet--left" id="sheet-nav" aria-labelledby="sheet-nav-t">
+  <div class="sheet__head"><h2 class="sheet__title" id="sheet-nav-t">Menu</h2><button type="button" class="btn btn--sm btn--ghost" data-sheet-close>Close</button></div>
+  <div class="sheet__body">
+    <nav aria-label="Views (menu)"><ul class="navsheet">
+      <li><a href="#main" data-nav>Main</a></li>
+      <li><a href="#device" data-nav>Device</a></li>
+      <li><a href="#train" data-nav>Train</a></li>
+      <li><a href="#history" data-nav>History</a></li>
+      <li><a href="#guide" data-nav>Guide</a></li>
+    </ul></nav>
+    <div class="navsheet__status" role="group" aria-label="Status"><span class="badge" data-source-chip><span class="lamp lamp--steer" aria-hidden="true"></span>Gamepad / wheel<span class="badge__suffix">unverified</span></span><span class="badge badge--sim">Simulated</span></div>
+  </div>
+</dialog>
+
+<dialog class="sheet" id="sheet-session" aria-labelledby="sheet-session-t">
+  <div class="sheet__head"><h2 class="sheet__title" id="sheet-session-t">Session</h2><button type="button" class="btn btn--sm btn--ghost" data-sheet-close>Close</button></div>
+  <div class="sheet__body">
+    <section class="sheet__group" aria-labelledby="sg-drill">
+      <h3 class="sheet__h" id="sg-drill">Drill</h3>
+      <div class="tabs" data-tabs>
+        <div class="tabs__list" role="tablist" aria-labelledby="sg-drill">
+          <button type="button" class="tabs__trigger" role="tab" id="tab-guided" aria-controls="panel-guided" aria-selected="true" data-value="guided" data-name="mode">Guided</button>
+          <button type="button" class="tabs__trigger" role="tab" id="tab-free" aria-controls="panel-free" aria-selected="false" tabindex="-1" data-value="freeform" data-name="mode">Freeform</button>
+        </div>
+        <div class="tabs__panel" role="tabpanel" id="panel-guided" aria-labelledby="tab-guided">
+          <div class="select" data-select data-name="drill">
+            <button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="sg-drill drill-v" aria-controls="drill-list"><span class="select__value" id="drill-v">Brake release into steering (timed, B+S)</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+            <ul class="select__list" role="listbox" id="drill-list" aria-labelledby="sg-drill" tabindex="-1" hidden>
+              <li class="select__option" role="option" id="drill-o1" aria-selected="false">40% brake hold (timed, B)</li>
+              <li class="select__option" role="option" id="drill-o2" aria-selected="false">Brake release sweep 100 to 0 (timed, B)</li>
+              <li class="select__option" role="option" id="drill-o3" aria-selected="false">Brake release fast start, gentle finish (timed, B)</li>
+              <li class="select__option" role="option" id="drill-o4" aria-selected="true">Brake release into steering (timed, B+S)</li>
+              <li class="select__option" role="option" id="drill-o5" aria-selected="false">Full trail brake (timed, B+S+T)</li>
+              <li class="select__option" role="option" id="drill-o6" aria-selected="false">Staged trail brake (timed, B+S+T)</li>
+              <li class="select__option" role="option" id="drill-o7" aria-selected="false">Self-paced staged trail brake (B+S+T)</li>
+            </ul>
+          </div>
+        </div>
+        <div class="tabs__panel" role="tabpanel" id="panel-free" aria-labelledby="tab-free" hidden>
+          <div class="field">
+            <p class="label" id="ctl-l">Controls</p>
+            <div class="toggle-group" role="radiogroup" aria-labelledby="ctl-l" data-toggle-group data-name="controls">
+              <button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">B</button>
+              <button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">S</button>
+              <button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">T</button>
+              <button type="button" class="toggle-group__item" role="radio" aria-checked="true">B+S</button>
+              <button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">S+T</button>
+              <button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">B+S+T</button>
+            </div>
+            <p class="hint">B+T is not offered: overlap is what the trainer warns about.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sheet__group" aria-labelledby="sg-sound">
+      <h3 class="sheet__h" id="sg-sound">Sound</h3>
+      <div class="toggle-group" role="radiogroup" aria-labelledby="sg-sound" data-toggle-group data-name="audio-mode">
+        <button type="button" class="toggle-group__item" role="radio" aria-checked="true">Dual tone</button>
+        <button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">Deviation</button>
+      </div>
+      <div class="switch-row"><button type="button" class="switch" role="switch" aria-checked="true" id="sw-spoken" aria-labelledby="sw-spoken-l"></button><span id="sw-spoken-l">Spoken feedback</span></div>
+    </section>
+
+    <section class="sheet__group" aria-labelledby="sg-rounds">
+      <h3 class="sheet__h" id="sg-rounds">Rounds</h3>
+      <div class="sheet__row">
+        <div class="field"><p class="label" id="st-rounds">Rounds</p>
+          <div class="stepper" data-stepper data-name="rounds" data-min="1" data-max="50" data-step="1" role="group" aria-labelledby="st-rounds"><button type="button" class="stepper__btn" data-dec aria-label="Fewer rounds">-</button><output class="stepper__value" aria-live="polite">8</output><button type="button" class="stepper__btn" data-inc aria-label="More rounds">+</button></div></div>
+        <div class="field"><p class="label" id="st-rest">Rest (s)</p>
+          <div class="stepper" data-stepper data-name="rest" data-min="0" data-max="60" data-step="1" role="group" aria-labelledby="st-rest"><button type="button" class="stepper__btn" data-dec aria-label="Shorter rest">-</button><output class="stepper__value" aria-live="polite">5</output><button type="button" class="stepper__btn" data-inc aria-label="Longer rest">+</button></div></div>
+      </div>
+    </section>
+
+    <details class="disclose">
+      <summary>More options<svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+      <div class="disclose__body">
+        <div class="field"><p class="label" id="st-cd">Countdown (s)</p>
+          <div class="stepper" data-stepper data-name="countdown" data-min="0" data-max="10" data-step="1" role="group" aria-labelledby="st-cd"><button type="button" class="stepper__btn" data-dec aria-label="Shorter countdown">-</button><output class="stepper__value" aria-live="polite">3</output><button type="button" class="stepper__btn" data-inc aria-label="Longer countdown">+</button></div></div>
+        <div class="switch-row"><button type="button" class="switch" role="switch" aria-checked="true" id="sw-fluct" aria-labelledby="sw-fluct-l"></button><span id="sw-fluct-l">Fluctuation alerts</span></div>
+        <div><button type="button" class="btn btn--outline" data-sheet-open="sheet-drill">Customize drill</button></div>
+        <div class="core">
+          <p class="label">Core (WASM)</p>
+          <p class="core__line"><span class="badge badge--ok"><span class="lamp" aria-hidden="true"></span>ready</span><span class="muted">74 ms load, <span data-bind="bench">mean 2.1 us per call</span></span></p>
+          <div><button type="button" class="btn btn--sm btn--outline" data-bench>Run benchmark</button></div>
+        </div>
+      </div>
+    </details>
+    <p class="hint">Prototype: only "Brake release into steering" is simulated.</p>
+  </div>
+</dialog>
+
+<dialog class="sheet sheet--wide" id="sheet-drill" aria-labelledby="sheet-drill-t">
+  <div class="sheet__head"><p class="sheet__title" id="sheet-drill-t">Customize drill parameters</p><button type="button" class="btn btn--sm btn--ghost" data-sheet-close>Close</button></div>
+  <form class="sheet__body editor" method="dialog">
+    <div class="field"><label class="label" for="ed-name">Drill name</label><input class="input" id="ed-name" value="Brake release into steering"></div>
+    <div class="field"><p class="label" id="ed-ctl">Controls</p>
+      <div class="toggle-group" role="radiogroup" aria-labelledby="ed-ctl" data-toggle-group>
+        <button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">B</button><button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">S</button><button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">T</button><button type="button" class="toggle-group__item" role="radio" aria-checked="true">B+S</button><button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">S+T</button><button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">B+S+T</button>
+      </div></div>
+    <div class="editor__2">
+      <div class="field"><p class="label" id="ed-pat-l">Pattern type</p>
+        <div class="select" data-select>
+          <button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="ed-pat-l ed-pat-v" aria-controls="ed-pat-list"><span class="select__value" id="ed-pat-v">Multistage</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+          <ul class="select__list" role="listbox" id="ed-pat-list" aria-labelledby="ed-pat-l" tabindex="-1" hidden>
+            <li class="select__option" role="option" id="ed-pat-1" aria-selected="false">Hold</li><li class="select__option" role="option" id="ed-pat-2" aria-selected="false">Full-range linear sweep</li><li class="select__option" role="option" id="ed-pat-3" aria-selected="false">Progressive curve</li><li class="select__option" role="option" id="ed-pat-4" aria-selected="true">Multistage</li>
+          </ul></div></div>
+      <div class="field"><p class="label" id="ed-tim-l">Timing</p>
+        <div class="toggle-group" role="radiogroup" aria-labelledby="ed-tim-l" data-toggle-group><button type="button" class="toggle-group__item" role="radio" aria-checked="true">Timed</button><button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1">Self-paced</button></div></div>
+      <div class="field"><p class="label" id="ed-rc-l">Round completion</p>
+        <div class="select" data-select>
+          <button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="ed-rc-l ed-rc-v" aria-controls="ed-rc-list"><span class="select__value" id="ed-rc-v">Automatic (hold the end value)</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+          <ul class="select__list" role="listbox" id="ed-rc-list" aria-labelledby="ed-rc-l" tabindex="-1" hidden>
+            <li class="select__option" role="option" id="ed-rc-1" aria-selected="true">Automatic (hold the end value)</li><li class="select__option" role="option" id="ed-rc-2" aria-selected="false">Manual command</li><li class="select__option" role="option" id="ed-rc-3" aria-selected="false">Either</li>
+          </ul></div></div>
+      <div class="field"><label class="label" for="ed-hold">Auto-completion hold (ms)</label><input class="input" id="ed-hold" inputmode="numeric" placeholder="blank = difficulty preset"></div>
+    </div>
+
+    <div class="field"><p class="label">Phases</p>
+      <div class="phases">
+        <details class="accordion accordion--sm phase">
+          <summary><span class="accordion__num">1</span><span class="accordion__title">Brake hold</span><span class="accordion__summary num">1.5 s, B 60 hold, S off</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+          <div class="accordion__body phase__grid">
+            <div class="field"><label class="label" for="p1-dur">Duration (s)</label><input class="input input--num" id="p1-dur" value="1.5" inputmode="decimal"></div>
+            <div class="chan" id="p1b" role="group" aria-labelledby="p1b-h">
+              <p class="chan__h" id="p1b-h"><span class="ch ch--b" aria-hidden="true">B</span>Brake</p>
+              <div class="switch-row chan__sw"><button type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="p1b-on-l" data-enables="p1b"></button><span id="p1b-on-l">Brake active <span class="hint">(off = released at 0)</span></span></div>
+              <div class="field"><label class="label" for="p1b-s">Brake start (%)</label><input class="input input--num" id="p1b-s" value="60" inputmode="numeric"></div>
+              <div class="field"><label class="label" for="p1b-e">Brake end (%)</label><input class="input input--num" id="p1b-e" value="60" inputmode="numeric"></div>
+              <div class="field chan__wide"><p class="label" id="p1b-cl">Brake curve</p>
+                <div class="select" data-select><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="p1b-cl p1b-cv" aria-controls="p1b-cls"><span class="select__value" id="p1b-cv">Linear</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+                <ul class="select__list" role="listbox" id="p1b-cls" aria-labelledby="p1b-cl" tabindex="-1" hidden><li class="select__option" role="option" id="p1b-c0" aria-selected="true">Linear</li><li class="select__option" role="option" id="p1b-c1" aria-selected="false">Fast start, gentle finish</li><li class="select__option" role="option" id="p1b-c2" aria-selected="false">Gentle start, fast finish</li><li class="select__option" role="option" id="p1b-c3" aria-selected="false">Smooth start and finish</li></ul></div></div>
+              <div class="field chan__wide"><div class="slider-head"><label class="label" for="p1b-i">Brake intensity (0-4)</label><output for="p1b-i">0</output></div><input type="range" class="slider" id="p1b-i" min="0" max="4" step="1" value="0"></div>
+            </div>
+            <div class="chan is-off" id="p1s" role="group" aria-labelledby="p1s-h">
+              <p class="chan__h" id="p1s-h"><span class="ch ch--s" aria-hidden="true">S</span>Steering</p>
+              <div class="switch-row chan__sw"><button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="p1s-on-l" data-enables="p1s"></button><span id="p1s-on-l">Steering active <span class="hint">(off = centred)</span></span></div>
+              <div class="field"><label class="label" for="p1s-s">Steering start (%)</label><input class="input input--num" id="p1s-s" value="0" inputmode="numeric" disabled></div>
+              <div class="field"><label class="label" for="p1s-e">Steering end (%)</label><input class="input input--num" id="p1s-e" value="0" inputmode="numeric" disabled></div>
+              <div class="field chan__wide"><p class="label" id="p1s-cl">Steering curve</p>
+                <div class="select" data-select><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="p1s-cl p1s-cv" aria-controls="p1s-cls" disabled><span class="select__value" id="p1s-cv">Linear</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+                <ul class="select__list" role="listbox" id="p1s-cls" aria-labelledby="p1s-cl" tabindex="-1" hidden><li class="select__option" role="option" id="p1s-c0" aria-selected="true">Linear</li><li class="select__option" role="option" id="p1s-c1" aria-selected="false">Fast start, gentle finish</li><li class="select__option" role="option" id="p1s-c2" aria-selected="false">Gentle start, fast finish</li><li class="select__option" role="option" id="p1s-c3" aria-selected="false">Smooth start and finish</li></ul></div></div>
+              <div class="field chan__wide"><div class="slider-head"><label class="label" for="p1s-i">Steering intensity (0-4)</label><output for="p1s-i">0</output></div><input type="range" class="slider" id="p1s-i" min="0" max="4" step="1" value="0" disabled></div>
+            </div>
+            <div class="phase__moves"><button type="button" class="btn btn--sm btn--ghost" disabled>Move phase 1 up</button><button type="button" class="btn btn--sm btn--ghost">Move phase 1 down</button><button type="button" class="btn btn--sm btn--ghost">Remove phase 1</button></div>
+          </div>
+        </details>
+        <details class="accordion accordion--sm phase" open>
+          <summary><span class="accordion__num">2</span><span class="accordion__title">Release while steering in</span><span class="accordion__summary num">2.0 s, B 60 to 0, S 0 to +50</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+          <div class="accordion__body phase__grid">
+            <div class="field"><label class="label" for="p2-dur">Duration (s)</label><input class="input input--num" id="p2-dur" value="2.0" inputmode="decimal"></div>
+            <div class="chan" id="p2b" role="group" aria-labelledby="p2b-h">
+              <p class="chan__h" id="p2b-h"><span class="ch ch--b" aria-hidden="true">B</span>Brake</p>
+              <div class="switch-row chan__sw"><button type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="p2b-on-l" data-enables="p2b"></button><span id="p2b-on-l">Brake active <span class="hint">(off = released at 0)</span></span></div>
+              <div class="field"><label class="label" for="p2b-s">Brake start (%)</label><input class="input input--num" id="p2b-s" value="60" inputmode="numeric"></div>
+              <div class="field"><label class="label" for="p2b-e">Brake end (%)</label><input class="input input--num" id="p2b-e" value="0" inputmode="numeric"></div>
+              <div class="field chan__wide"><p class="label" id="p2b-cl">Brake curve</p>
+                <div class="select" data-select><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="p2b-cl p2b-cv" aria-controls="p2b-cls"><span class="select__value" id="p2b-cv">Fast start, gentle finish</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+                <ul class="select__list" role="listbox" id="p2b-cls" aria-labelledby="p2b-cl" tabindex="-1" hidden><li class="select__option" role="option" id="p2b-c0" aria-selected="false">Linear</li><li class="select__option" role="option" id="p2b-c1" aria-selected="true">Fast start, gentle finish</li><li class="select__option" role="option" id="p2b-c2" aria-selected="false">Gentle start, fast finish</li><li class="select__option" role="option" id="p2b-c3" aria-selected="false">Smooth start and finish</li></ul></div></div>
+              <div class="field chan__wide"><div class="slider-head"><label class="label" for="p2b-i">Brake intensity (0-4)</label><output for="p2b-i">2</output></div><input type="range" class="slider" id="p2b-i" min="0" max="4" step="1" value="2"></div>
+            </div>
+            <div class="chan" id="p2s" role="group" aria-labelledby="p2s-h">
+              <p class="chan__h" id="p2s-h"><span class="ch ch--s" aria-hidden="true">S</span>Steering</p>
+              <div class="switch-row chan__sw"><button type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="p2s-on-l" data-enables="p2s"></button><span id="p2s-on-l">Steering active <span class="hint">(off = centred)</span></span></div>
+              <div class="field"><label class="label" for="p2s-s">Steering start (%)</label><input class="input input--num" id="p2s-s" value="0" inputmode="numeric"></div>
+              <div class="field"><label class="label" for="p2s-e">Steering end (%)</label><input class="input input--num" id="p2s-e" value="50" inputmode="numeric"></div>
+              <div class="field chan__wide"><p class="label" id="p2s-cl">Steering curve</p>
+                <div class="select" data-select><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="p2s-cl p2s-cv" aria-controls="p2s-cls"><span class="select__value" id="p2s-cv">Linear</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+                <ul class="select__list" role="listbox" id="p2s-cls" aria-labelledby="p2s-cl" tabindex="-1" hidden><li class="select__option" role="option" id="p2s-c0" aria-selected="true">Linear</li><li class="select__option" role="option" id="p2s-c1" aria-selected="false">Fast start, gentle finish</li><li class="select__option" role="option" id="p2s-c2" aria-selected="false">Gentle start, fast finish</li><li class="select__option" role="option" id="p2s-c3" aria-selected="false">Smooth start and finish</li></ul></div></div>
+              <div class="field chan__wide"><div class="slider-head"><label class="label" for="p2s-i">Steering intensity (0-4)</label><output for="p2s-i">1</output></div><input type="range" class="slider" id="p2s-i" min="0" max="4" step="1" value="1"></div>
+            </div>
+            <div class="phase__moves"><button type="button" class="btn btn--sm btn--ghost">Move phase 2 up</button><button type="button" class="btn btn--sm btn--ghost">Move phase 2 down</button><button type="button" class="btn btn--sm btn--ghost">Remove phase 2</button></div>
+          </div>
+        </details>
+        <details class="accordion accordion--sm phase">
+          <summary><span class="accordion__num">3</span><span class="accordion__title">Steering hold</span><span class="accordion__summary num">1.5 s, B off, S +50 hold</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+          <div class="accordion__body phase__grid">
+            <div class="field"><label class="label" for="p3-dur">Duration (s)</label><input class="input input--num" id="p3-dur" value="1.5" inputmode="decimal"></div>
+            <div class="chan is-off" id="p3b" role="group" aria-labelledby="p3b-h">
+              <p class="chan__h" id="p3b-h"><span class="ch ch--b" aria-hidden="true">B</span>Brake</p>
+              <div class="switch-row chan__sw"><button type="button" class="switch" role="switch" aria-checked="false" aria-labelledby="p3b-on-l" data-enables="p3b"></button><span id="p3b-on-l">Brake active <span class="hint">(off = released at 0)</span></span></div>
+              <div class="field"><label class="label" for="p3b-s">Brake start (%)</label><input class="input input--num" id="p3b-s" value="0" inputmode="numeric" disabled></div>
+              <div class="field"><label class="label" for="p3b-e">Brake end (%)</label><input class="input input--num" id="p3b-e" value="0" inputmode="numeric" disabled></div>
+              <div class="field chan__wide"><p class="label" id="p3b-cl">Brake curve</p>
+                <div class="select" data-select><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="p3b-cl p3b-cv" aria-controls="p3b-cls" disabled><span class="select__value" id="p3b-cv">Linear</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+                <ul class="select__list" role="listbox" id="p3b-cls" aria-labelledby="p3b-cl" tabindex="-1" hidden><li class="select__option" role="option" id="p3b-c0" aria-selected="true">Linear</li><li class="select__option" role="option" id="p3b-c1" aria-selected="false">Fast start, gentle finish</li><li class="select__option" role="option" id="p3b-c2" aria-selected="false">Gentle start, fast finish</li><li class="select__option" role="option" id="p3b-c3" aria-selected="false">Smooth start and finish</li></ul></div></div>
+              <div class="field chan__wide"><div class="slider-head"><label class="label" for="p3b-i">Brake intensity (0-4)</label><output for="p3b-i">0</output></div><input type="range" class="slider" id="p3b-i" min="0" max="4" step="1" value="0" disabled></div>
+            </div>
+            <div class="chan" id="p3s" role="group" aria-labelledby="p3s-h">
+              <p class="chan__h" id="p3s-h"><span class="ch ch--s" aria-hidden="true">S</span>Steering</p>
+              <div class="switch-row chan__sw"><button type="button" class="switch" role="switch" aria-checked="true" aria-labelledby="p3s-on-l" data-enables="p3s"></button><span id="p3s-on-l">Steering active <span class="hint">(off = centred)</span></span></div>
+              <div class="field"><label class="label" for="p3s-s">Steering start (%)</label><input class="input input--num" id="p3s-s" value="50" inputmode="numeric"></div>
+              <div class="field"><label class="label" for="p3s-e">Steering end (%)</label><input class="input input--num" id="p3s-e" value="50" inputmode="numeric"></div>
+              <div class="field chan__wide"><p class="label" id="p3s-cl">Steering curve</p>
+                <div class="select" data-select><button type="button" class="select__trigger" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="p3s-cl p3s-cv" aria-controls="p3s-cls"><span class="select__value" id="p3s-cv">Linear</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+                <ul class="select__list" role="listbox" id="p3s-cls" aria-labelledby="p3s-cl" tabindex="-1" hidden><li class="select__option" role="option" id="p3s-c0" aria-selected="true">Linear</li><li class="select__option" role="option" id="p3s-c1" aria-selected="false">Fast start, gentle finish</li><li class="select__option" role="option" id="p3s-c2" aria-selected="false">Gentle start, fast finish</li><li class="select__option" role="option" id="p3s-c3" aria-selected="false">Smooth start and finish</li></ul></div></div>
+              <div class="field chan__wide"><div class="slider-head"><label class="label" for="p3s-i">Steering intensity (0-4)</label><output for="p3s-i">0</output></div><input type="range" class="slider" id="p3s-i" min="0" max="4" step="1" value="0"></div>
+            </div>
+            <div class="phase__moves"><button type="button" class="btn btn--sm btn--ghost">Move phase 3 up</button><button type="button" class="btn btn--sm btn--ghost" disabled>Move phase 3 down</button><button type="button" class="btn btn--sm btn--ghost">Remove phase 3</button></div>
+          </div>
+        </details>
+      </div>
+      <button type="button" class="btn btn--sm btn--outline editor__add">+ Add phase</button>
+    </div>
+
+    <fieldset class="editor__tol"><legend class="label">Tolerance</legend>
+      <div class="field"><p class="label" id="ed-diff-l">Difficulty</p>
+        <div class="toggle-group" role="radiogroup" aria-labelledby="ed-diff-l" data-toggle-group data-name="difficulty"><button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1" data-value="beginner">Beginner</button><button type="button" class="toggle-group__item" role="radio" aria-checked="true" data-value="intermediate">Intermediate</button><button type="button" class="toggle-group__item" role="radio" aria-checked="false" tabindex="-1" data-value="advanced">Advanced</button></div></div>
+      <div class="editor__3">
+        <div class="field"><label class="label" for="ed-tol">Drill tolerance override (%)</label><input class="input input--num" id="ed-tol" inputmode="numeric" placeholder="8"></div>
+        <div class="field"><label class="label" for="ed-tolb">Brake tolerance override (%)</label><input class="input input--num" id="ed-tolb" inputmode="numeric"></div>
+        <div class="field"><label class="label" for="ed-tols">Steering tolerance override (%)</label><input class="input input--num" id="ed-tols" inputmode="numeric"></div>
+      </div>
+      <p class="hint">Preset numbers are proposed examples, not coaching advice.</p>
+    </fieldset>
+  </form>
+  <div class="sheet__foot"><button type="button" class="btn btn--ghost" data-sheet-close>Cancel</button><button type="button" class="btn btn--primary" data-sheet-close data-toast="Prototype: nothing is saved. In the app this would apply from the next session.">Save drill</button></div>
+</dialog>
+</body>
+</html>

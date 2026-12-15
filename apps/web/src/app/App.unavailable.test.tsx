@@ -1,59 +1,96 @@
+// Readout behaviour for any source: frames are fed through the same onFrame boundary the real
+// Gamepad panel uses (the panel is replaced by a controllable fake here).
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { mockFrame } from '../input/mock/mockSource';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import type { InputFrame, Measurement } from '../input/types';
 
-const ctl = vi.hoisted(() => ({ periodMs: 10 }));
+const ctl = vi.hoisted(() => ({ periodMs: 10, on: true, steering: false }));
+const m = (v: number): Measurement => ({ available: true, rawValue: v, rawUnit: 'normalized', normalized: v });
+const NONE: Measurement = { available: false, rawValue: null, rawUnit: 'none', normalized: null };
 
-vi.mock('../input/mock/mockSource', async (orig) => {
-  const mod = await orig<typeof import('../input/mock/mockSource')>();
+vi.mock('../features/devices/DevicesPanel', async () => {
+  const { useEffect } = await import('react');
   return {
-    ...mod,
-    startMockSource: (onFrame: (f: ReturnType<typeof mod.mockFrame>) => void) => {
-      const id = setInterval(() => {
-        const f = mod.mockFrame(0, 1000);
-        onFrame({ ...f, steering: { available: false, rawValue: null, rawUnit: 'none', normalized: null } });
-      }, ctl.periodMs);
-      return () => clearInterval(id);
+    DevicesPanel: ({ onFrame }: { onFrame: (f: InputFrame) => void }) => {
+      useEffect(() => {
+        let seq = 0;
+        const id = setInterval(() => {
+          if (!ctl.on) return;
+          onFrame({
+            schemaVersion: 1, source: 'gamepad', sourceId: 'fake', sequence: seq++, receivedMonoMs: performance.now(),
+            brake: m(0.4), steering: ctl.steering ? m(0.2) : NONE, throttle: m(0), quality: { gap: false, stale: false, calibrated: false },
+          });
+        }, ctl.periodMs);
+        return () => clearInterval(id);
+      }, [onFrame]);
+      return <h2>Input devices (diagnostics)</h2>;
     },
   };
 });
 
-beforeEach(() => history.replaceState(null, '', '/device'));
+beforeEach(() => {
+  history.replaceState(null, '', '/device');
+  vi.useFakeTimers();
+  vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+});
 
 afterEach(() => {
   history.replaceState(null, '', '/');
-  ctl.periodMs = 10;
+  Object.assign(ctl, { periodMs: 10, on: true, steering: false });
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const dd = (view: string, term: string) => within(screen.getByRole('region', { name: view })).getByText(term).nextElementSibling?.textContent;
+const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+
+it('shows live values and the frame rate from the default Gamepad source', async () => {
+  const { App } = await import('./App');
+  ctl.steering = true;
+  render(<App />);
+  tick(3000);
+  expect(dd('Device', 'Brake')).toBe('40%');
+  expect(dd('Device', 'Steering')).toBe('+20%');
+  expect(screen.getByTestId('rate').textContent).toMatch(/[1-9]\d* Hz/);
 });
 
 it('renders an unavailable channel as n/a, never 0%', async () => {
   const { App } = await import('./App');
-  vi.useFakeTimers();
   render(<App />);
-  fireEvent.click(screen.getByRole('button', { name: 'Start mock input' }));
-  act(() => {
-    vi.advanceTimersByTime(500);
-  });
-  expect(within(screen.getByRole('region', { name: 'Device' })).getByText('Steering').nextElementSibling?.textContent).toBe('n/a');
-  expect(mockFrame(0, 1000).steering.available).toBe(true);
+  tick(500);
+  expect(dd('Device', 'Steering')).toBe('n/a');
+});
+
+it('expires stale input: a source that stops turns the readout to n/a', async () => {
+  const { App } = await import('./App');
+  render(<App />);
+  tick(1000);
+  expect(dd('Device', 'Brake')).toMatch(/%$/);
+  ctl.on = false;
+  tick(2000); // a full rate window with no frames
+  expect(dd('Device', 'Brake')).toBe('n/a');
+  expect(screen.getByTestId('rate').textContent).toBe('0 Hz');
+});
+
+it('inactive views stay mounted: the source keeps updating the Train readout', async () => {
+  const { App } = await import('./App');
+  render(<App />);
+  history.pushState(null, '', '/train');
+  act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
+  tick(1000);
+  expect(dd('Train', 'Brake')).toBe('40%');
+  expect(within(screen.getByRole('region', { name: 'Train' })).queryByText('Frame rate')).toBeNull();
 });
 
 it('warns visibly when input arrives slowly (10 Hz), not at the normal rate', async () => {
   const { App } = await import('./App');
-  vi.useFakeTimers();
   render(<App />);
-  fireEvent.click(screen.getByRole('button', { name: 'Start mock input' }));
-  act(() => {
-    vi.advanceTimersByTime(2500);
-  });
+  tick(2500);
   expect(screen.queryByText(/arriving slowly/)).toBeNull();
   cleanup();
   ctl.periodMs = 100;
   render(<App />);
-  fireEvent.click(screen.getByRole('button', { name: 'Start mock input' }));
-  act(() => {
-    vi.advanceTimersByTime(2500);
-  });
+  tick(2500);
   expect(screen.getByText(/arriving slowly \(10 Hz/)).toBeTruthy();
 });

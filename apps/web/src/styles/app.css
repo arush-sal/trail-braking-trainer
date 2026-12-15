@@ -1,0 +1,168 @@
+/* App shell (ported from design/cockpit-v3/css/app.css, ADR 0013) plus a token-based restyle of the
+   existing view content so no default browser widgets remain. Per-view redesigns come in later
+   phases. Tokens only, no literal colours. */
+
+body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb, var(--signal) 6%, transparent), transparent 70%), var(--bg); }
+::selection { background: color-mix(in srgb, var(--signal) 32%, transparent); }
+
+.skip { position: absolute; left: var(--s4); top: -60px; z-index: 100; padding: var(--s2) var(--s4); border-radius: var(--r-control); background: var(--signal); color: var(--on-fill); font-weight: 700; text-decoration: none; }
+.skip:focus { top: var(--s2); }
+
+/* ---------- page frame ---------- */
+.hdr__in, .notice__strip, .notice__full, .foot, .view {
+  width: 100%; max-width: calc(var(--content-max) + 2 * var(--page-pad)); margin-inline: auto; padding-inline: var(--page-pad);
+}
+
+/* ---------- header ---------- */
+.hdr__in { display: flex; align-items: center; gap: var(--s7); height: var(--header-h); }
+.brand { display: flex; align-items: center; gap: var(--s3); text-decoration: none; color: var(--text); flex: none; }
+.brand__mark { width: 30px; height: 30px; }
+.brand__road { fill: none; stroke: var(--divider); stroke-width: 6; stroke-linecap: round; }
+.brand__trail { fill: none; stroke: var(--signal); stroke-width: 2.25; stroke-linecap: round; stroke-dasharray: 5 3.5; }
+.brand__dot { fill: var(--signal); }
+.brand__name { font-weight: 700; font-size: 17px; letter-spacing: -.005em; }
+.nav { margin-inline: auto; }
+.nav__list { display: flex; gap: var(--s1); list-style: none; }
+.nav__list a, .navsheet a {
+  display: flex; align-items: center; height: 40px; padding: 0 var(--s4); border-radius: var(--r-control);
+  color: var(--muted); font-weight: 700; font-size: 15px; text-decoration: none;
+}
+.nav__list a:hover { color: var(--text); }
+.nav__list a[aria-current="page"], .navsheet a[aria-current="page"] { color: var(--text); background: var(--surface); box-shadow: inset 0 -2px 0 var(--signal); }
+.hdr__status { display: flex; align-items: center; gap: var(--s2); flex: none; }
+.hdr__status .lamp, .navsheet__status .lamp { color: var(--steer); }
+.hdr__menu { display: none; margin-left: auto; }
+.navsheet { display: grid; gap: 4px; list-style: none; }
+.navsheet a { height: 48px; font-size: var(--fs-body); }
+.navsheet__status { display: flex; flex-wrap: wrap; gap: var(--s2); }
+
+/* ---------- pre-release notice (one line, every view; full note behind a disclosure) ---------- */
+.notice { border-block: 1px solid var(--divider); background: color-mix(in srgb, var(--signal) 6%, var(--bg)); }
+.notice__strip { display: flex; align-items: center; gap: var(--s4); min-height: 40px; cursor: pointer; list-style: none; font-size: var(--fs-label); color: var(--muted); }
+.notice__strip::-webkit-details-marker { display: none; }
+.notice__strip:focus-visible { outline-offset: -3px; border-radius: var(--r-chip); }
+.notice__strip strong { color: var(--signal); }
+.notice__more { display: inline-flex; align-items: center; gap: 4px; color: var(--text); font-weight: 700; text-decoration: underline; text-decoration-color: var(--signal); text-underline-offset: 3px; }
+.notice[open] .notice__more .chev { transform: rotate(180deg); }
+.notice__full { padding-block: 0 var(--s4); font-size: var(--fs-label); line-height: 1.6; color: var(--text); }
+
+/* ---------- views ---------- */
+.view { padding-top: var(--s9); padding-bottom: 112px; display: grid; gap: var(--s7); align-content: start; }
+.view > h1 { font-size: 44px; line-height: 1.05; letter-spacing: -.02em; }
+.view > h1:focus { outline: none; }
+.view > h1:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+
+/* ---------- footer ---------- */
+.foot { display: flex; justify-content: space-between; gap: var(--s4); flex-wrap: wrap; padding-block: var(--s6) var(--s10); border-top: 1px solid var(--divider); font-size: 13px; color: var(--muted); }
+
+/* ---------- 390 command bar (only rendered while a session runs) ---------- */
+.cmdbar { display: none; }
+
+/* =================================================================== EXISTING CONTENT
+   Restyled with tokens until the per-view redesigns land. :where() keeps specificity low so
+   component classes (.btn, .switch, .slider ...) always win. */
+:where(.view) section { display: grid; gap: var(--s4); align-content: start; }
+:where(.view) > section, :where(.view) > div > section { padding: var(--pad-panel); border-radius: var(--r-panel); background: var(--surface); }
+:where(.view) section section { padding: 0; background: none; }
+:where(.view) h2 { font-size: var(--fs-panel); line-height: 1.2; }
+:where(.view) h3 { font-size: 18px; line-height: 1.25; margin-top: var(--s3); }
+:where(.view) h4 { font-size: var(--fs-body); }
+:where(.view) p, :where(.view) li, :where(.view) dd { max-width: 75ch; }
+:where(.view) ul, :where(.view) ol { padding-left: var(--s6); display: grid; gap: var(--s2); }
+:where(.view) ul.nav__list, :where(.view) .legend { padding-left: 0; }
+:where(.view) code, :where(.view) pre { font-size: 13px; padding: 2px 6px; border-radius: var(--r-chip); background: var(--sunken); overflow-wrap: anywhere; }
+:where(.view) pre { padding: var(--s3); overflow: auto; white-space: pre-wrap; }
+:where(.view) article { display: grid; gap: var(--s2); padding: var(--s4); border: 1px solid var(--divider); border-radius: var(--r-control); }
+
+/* buttons without a component class look like .btn */
+:where(.view) button:not([class]) {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: 44px; padding: 0 var(--s5); margin: 0 var(--s2) var(--s2) 0;
+  border: 1px solid var(--line); border-radius: var(--r-control); background: var(--raised); color: var(--text);
+  font-weight: 700; font-size: var(--fs-label); line-height: 1.2; cursor: pointer; transition: background var(--t-fast), border-color var(--t-fast);
+}
+:where(.view) button:not([class]):hover { border-color: var(--edge); background: var(--hover); }
+:where(.view) button:not([class]):active { transform: translateY(1px); }
+:where(.view) button:not([class]):disabled { opacity: .45; cursor: not-allowed; transform: none; }
+:where(.view) .toggle { min-height: 52px; padding: 0 var(--s6); font-size: var(--fs-body); border: 1px solid var(--signal); border-radius: var(--r-control); background: var(--signal); color: var(--on-fill); font-weight: 700; cursor: pointer; }
+
+/* text-like inputs and selects look like .input */
+:where(.view) input:not([type="radio"], [type="checkbox"], [type="range"], [class]),
+:where(.view) select:not([class]), :where(.view) textarea:not([class]) {
+  min-height: 44px; padding: 0 var(--s3); border: 1px solid var(--line); border-radius: var(--r-control);
+  background: var(--sunken); color: var(--text); font-variant-numeric: tabular-nums; max-width: 100%;
+}
+:where(.view) input[type="number"]:not([class]) { width: 7rem; }
+:where(.view) input:not([type="radio"], [type="checkbox"], [type="range"], [class]):hover, :where(.view) select:not([class]):hover { border-color: var(--edge); }
+:where(.view) input:not([class]):focus-visible, :where(.view) select:not([class]):focus-visible { outline-offset: 0; border-color: var(--signal); }
+:where(.view) select:not([class]) {
+  appearance: none; padding-right: 36px; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat;
+}
+:where(.view) select option { background: var(--raised); color: var(--text); }
+:where(.view) input[type="radio"], :where(.view) input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--signal); flex: none; }
+:where(.view) input[type="range"]:not([class]) { accent-color: var(--signal); }
+:where(.view) label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0 var(--s4) var(--s2) 0; font-size: var(--fs-label); font-weight: 700; }
+
+:where(.view) fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin: 0; padding: var(--s4) var(--s5); border: 1px solid var(--divider); border-radius: var(--r-control); }
+:where(.view) legend { padding: 0 6px; font-size: 13px; font-weight: 700; letter-spacing: .04em; color: var(--muted); }
+:where(.view) fieldset > legend + label, :where(.view) fieldset label { margin: 0; }
+
+:where(.view) details > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; cursor: pointer; color: var(--muted); font-weight: 700; font-size: var(--fs-label); border-radius: var(--r-chip); }
+:where(.view) details > summary:hover, :where(.view) details[open] > summary { color: var(--text); }
+:where(.view) details[open] > summary { margin-bottom: var(--s4); }
+
+:where(.view) table { border-collapse: collapse; font-size: var(--fs-label); font-variant-numeric: tabular-nums; }
+:where(.view) th, :where(.view) td { padding: 6px var(--s3); text-align: left; border-bottom: 1px solid var(--divider); }
+:where(.view) th { color: var(--muted); font-weight: 700; font-size: 13px; }
+
+:where(.view) [role="alert"] { padding: var(--s3) var(--s4); border-left: 3px solid var(--led-r); border-radius: var(--r-control); background: var(--led-r-tint); font-weight: 700; }
+:where(.view) [role="note"], .callout { padding: var(--s3) var(--s4); border-left: 3px solid var(--signal); border-radius: var(--r-control); background: var(--signal-tint); font-size: var(--fs-label); }
+
+/* source picker: radios as cards */
+.sources { gap: var(--s3); }
+.sources label { flex: 1 1 240px; min-height: 56px; padding: var(--s3) var(--s4); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--raised); cursor: pointer; font-size: var(--fs-body); }
+.sources label:has(input:checked) { border-color: var(--signal); box-shadow: inset 0 0 0 1px var(--signal); }
+
+/* live readout */
+.readout { display: grid; grid-template-columns: max-content 1fr; gap: var(--s2) var(--s6); align-items: baseline; }
+.readout dt { color: var(--muted); font-size: var(--fs-label); font-weight: 700; }
+.readout dd { font: 600 32px/1 var(--font-num); font-variant-numeric: tabular-nums; }
+.view .big { font: 700 32px/1 var(--font-num); letter-spacing: .04em; color: var(--signal); }
+
+/* Main and Guide cards */
+.card { display: grid; gap: var(--s3); align-content: start; padding: var(--pad-panel); border-radius: var(--r-panel); background: var(--surface); }
+.card dt { font-weight: 700; margin-top: var(--s3); }
+.card dd { color: var(--muted); }
+
+/* =================================================================== RESPONSIVE */
+@media (max-width: 1180px) {
+  .hdr__in { gap: var(--s5); }
+  .nav__list a { padding: 0 var(--s3); }
+}
+@media (max-width: 900px) {
+  .nav { display: none; }
+  .hdr__menu { display: inline-flex; margin-left: 0; }
+  .hdr__status { margin-left: auto; }
+}
+@media (max-width: 640px) {
+  .view { padding-top: var(--s7); }
+  .view > h1 { font-size: 34px; }
+  .hdr__in { gap: var(--s2); height: 56px; }
+  .hdr__status { display: none; }
+  .hdr__menu { margin-left: auto; }
+  .notice__strip { font-size: 13px; gap: var(--s2); min-height: 44px; }
+  .notice__more { margin-left: auto; flex: none; }
+  .cmdbar {
+    position: sticky; z-index: 40; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2);
+    padding: var(--s2) var(--s3) calc(var(--s2) + env(safe-area-inset-bottom)); border-top: 1px solid var(--divider);
+    padding-inline: calc(var(--s3) + env(safe-area-inset-left)) calc(var(--s3) + env(safe-area-inset-right));
+    background: color-mix(in srgb, var(--surface) 97%, transparent);
+  }
+  .cmdbar .keycap { min-height: 48px; font-size: 17px; }
+  .toaster { right: var(--s3); bottom: 76px; }
+  /* touch targets >= 44 px */
+  .btn, .btn--sm, .toggle-group__item, .tabs__trigger, .select__trigger, .stepper, .input, .notice__more, .disclose > summary,
+  :where(.view) details > summary { min-height: 44px; }
+  .switch::before { content: ""; position: absolute; inset: -10px -2px; }
+}

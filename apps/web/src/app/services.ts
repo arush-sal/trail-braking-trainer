@@ -13,6 +13,7 @@ import { createGamepadAdapter, type AdapterOptions, type Mappings } from '../inp
 import type { InputFrame } from '../input/types';
 import type { SessionEvent } from '../wasm/sessionBridge';
 import type { RunnerOptions, SessionRunner } from '../features/session/sessionRunner';
+import type { TestDriver } from '../testing/driver';
 
 const HOOK_MAX = 1000;
 export type HookAlert = AudioAlert & { latencyMs: number; scheduled: boolean };
@@ -21,6 +22,8 @@ export type TestHook = {
   phrases: string[]; alerts: HookAlert[]; events: SessionEvent[];
   snapshot: () => unknown;
   audio: () => { state: string; updates: number; alertsScheduled: number; latency: LatencySummary; alertLatency: LatencySummary };
+  /** Synthetic input driver; installed by App from src/testing/driver.ts (e2e build only). */
+  driver?: TestDriver;
 };
 
 export type ServicesOptions = AnnouncerOptions & {

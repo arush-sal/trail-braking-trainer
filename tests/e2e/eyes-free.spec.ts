@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FIREFOX_VOICE_DOM } from './browsers';
+import { driver } from './input';
 
-// Phase 3 "done when": a MOCK device completes a multi-round session eyes-free; overlap alerts
+// Phase 3 "done when": a synthetic input (the e2e test driver, tests/e2e/input.ts) completes a multi-round session eyes-free; overlap alerts
 // immediately and the session continues; commands work from the keyboard without visible controls.
 // Runs against the e2e-mode bundle (`make test-e2e`), the only build that carries window.__tbtTest.
 type Hook = {
@@ -27,9 +28,7 @@ function trackOrigins(page: Page) {
 /** Screen-based setup (allowed by the spec), then focus is dropped: from here on only keys. */
 async function setup(page: Page, drill: string, rounds: number, followOffset = 0) {
   await page.goto('/device');
-  await page.getByRole('button', { name: 'Start mock input' }).click();
-  await page.getByLabel(/MOCK: follow the drill target/).check();
-  if (followOffset) await page.getByRole('spinbutton', { name: 'offset' }).fill(String(followOffset));
+  await driver(page, 'start', { follow: true, offset: followOffset });
   // Playwright's Firefox (speech-dispatcher) and WebKit builds on Linux report no local voice, so
   // spoken summaries are withheld by design until the user consents to network voices. Consent
   // there so the summary assertions run; Chromium keeps the default (local voices only).
@@ -50,7 +49,7 @@ const go = (page: Page, view: string) => page.getByRole('navigation', { name: 'P
 const state = (page: Page) => () => page.evaluate(() => window.__tbtTest!.snapshot()?.state);
 const hook = (page: Page) => page.evaluate(() => ({ ...window.__tbtTest!, audio: window.__tbtTest!.audio() }));
 
-test('eyes-free MOCK guided session: keyboard start, overlap alert, session completes', async ({ page, browserName }) => {
+test('eyes-free guided session: keyboard start, overlap alert, session completes', async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
   test.setTimeout(60_000);
   const foreign = trackOrigins(page);
@@ -61,8 +60,7 @@ test('eyes-free MOCK guided session: keyboard start, overlap alert, session comp
   await page.waitForTimeout(1500); // into round 1
   const updatesBefore = (await hook(page)).audio.updates;
   await go(page, 'Device'); // the session and audio keep running on another view
-  await page.getByRole('button', { name: 'MOCK: inject overlap' }).click();
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await driver(page, 'injectOverlap');
   await expect.poll(state(page), { timeout: 30_000 }).toBe('COMPLETE');
 
   const t = await hook(page);
@@ -95,7 +93,7 @@ test('keyboard-only commands: pause, resume, complete (self-paced), skip, stop',
   test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM); // passes alone (2/2), flaky under 4 workers (1/3)
   test.setTimeout(60_000);
   const foreign = trackOrigins(page);
-  // MOCK holds 0.3 above the 40% target, so auto-completion never fires; rounds end by command only.
+  // The driver holds 0.3 above the 40% target, so auto-completion never fires; rounds end by command only.
   await setup(page, 'Self-paced 40% brake hold (self-paced, B)', 3, 0.3);
   const s = state(page);
 
@@ -132,15 +130,14 @@ test('source loss mid-round invalidates the attempt (never completedTimed), is a
   await expect.poll(s, { timeout: 10_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1000);
   await go(page, 'Device');
-  await page.getByRole('button', { name: 'Stop mock input' }).click(); // the source goes silent
+  await driver(page, 'stop'); // the source goes silent
   await expect.poll(s).toBe('SOURCE_LOST');
   let t = await hook(page);
   expect(t.events.filter((e) => e.kind === 'roundEnded').map((e) => e.outcome)).toEqual(['invalidSourceLost']);
   expect(t.alerts.filter((a) => a.kind === 'source-lost' && a.scheduled)).toHaveLength(1);
   expect(t.phrases).toContain('Input source lost.');
 
-  await page.getByRole('button', { name: 'Start mock input' }).click(); // source back: same round again
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await driver(page, 'start'); // source back: same round again
   await expect.poll(s, { timeout: 20_000 }).toBe('COMPLETE');
   t = await hook(page);
   expect(t.events.filter((e) => e.kind === 'roundEnded').map((e) => e.outcome)).toEqual(['invalidSourceLost', 'completedTimed']);

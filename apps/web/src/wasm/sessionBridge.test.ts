@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSessionBridge, type SessionEvent, type Snapshot, type StepBatch, type TbtApi } from './sessionBridge';
-import { mockFrame } from '../input/mock/mockSource';
+import { mockFrame } from '../testing/mockSource';
 
 const ok = (events: SessionEvent[] = []) => JSON.stringify({ apiVersion: 1, events });
 const snap = (state: Snapshot['state']): Snapshot => ({ apiVersion: 1, state, round: 0, rounds: 2, roundsDone: 0 });

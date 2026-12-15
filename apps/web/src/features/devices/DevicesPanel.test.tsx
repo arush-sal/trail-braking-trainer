@@ -19,7 +19,8 @@ describe('DevicesPanel', () => {
     const a = screen.getByRole('alert');
     expect(a.textContent).toMatch(/does not provide the Gamepad API/);
     expect(a.textContent).toMatch(/HTTPS or localhost/);
-    expect(a.textContent).toMatch(/MOCK or GT7 collector/);
+    expect(a.textContent).toMatch(/train with the GT7 collector source/);
+    expect(a.textContent).not.toMatch(/MOCK/);
   });
 
   it('API present but no devices: says how to make the device appear', () => {

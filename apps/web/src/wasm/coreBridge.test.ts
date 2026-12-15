@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createCoreBridge, type CoreApi } from './coreBridge';
-import { mockFrame } from '../input/mock/mockSource';
+import { mockFrame } from '../testing/mockSource';
 import type { TbtApi } from './sessionBridge';
 
 const fake: CoreApi = { version: () => 'v1', validateFrame: () => null, api: {} as TbtApi };

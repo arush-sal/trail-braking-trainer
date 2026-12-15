@@ -1,0 +1,6 @@
+# Fixed strings that only test-only code contains (ADR 0013). A production bundle containing any of
+# them fails scripts/check-dist.sh (make build, test-e2e, test-dist, package). Pinned to the source by
+# apps/web/src/testing/markers.test.ts, so renaming one breaks that test instead of silently the gate.
+__tbtTest
+tbt-test-driver
+mock-normalized

@@ -1,0 +1,144 @@
+// State ownership (ADR 0013): every view stays mounted (hidden), so navigating between all five
+// views and opening/closing a <dialog> sheet must not reset the input source, gamepad mappings,
+// the GT7 socket, the session setup form or the results portal in History.
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { Snapshot } from '../wasm/sessionBridge';
+import { fixture } from '../features/results/fixtures';
+
+const ctl = vi.hoisted(() => ({
+  snap: { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 } as Snapshot,
+  sockets: [] as { url: string; closed: boolean }[],
+}));
+
+vi.mock('../wasm/coreBridge', async (orig) => {
+  const mod = await orig<typeof import('../wasm/coreBridge')>();
+  return { ...mod, coreBridge: mod.createCoreBridge(() => Promise.resolve({ version: () => 'v-test', validateFrame: () => null, api: {} as never })) };
+});
+vi.mock('../wasm/sessionBridge', async (orig) => ({
+  ...(await orig<typeof import('../wasm/sessionBridge')>()),
+  createSessionBridge: () => ({
+    presets: () => ({ apiVersion: 1, difficulties: {}, session: { rounds: 8, restMs: 5000, countdownMs: 3000, roundDurationMs: 10000 } }),
+    validateDrill: () => ({ apiVersion: 1, events: [] }),
+    results: () => fixture(),
+    dispose: () => undefined,
+  }),
+}));
+vi.mock('../features/session/sessionRunner', () => ({
+  createSessionRunner: () => ({
+    configure: () => undefined,
+    getSnapshot: () => ctl.snap,
+    lastError: '',
+    allowed: () => true,
+    dispatcher: { dispatch: () => ({ ok: true }) },
+    pushFrame: () => undefined,
+    dispose: () => undefined,
+  }),
+}));
+
+class FakeSocket extends EventTarget {
+  readyState = 0;
+  protocol = '';
+  rec: { url: string; closed: boolean };
+  constructor(url: string) {
+    super();
+    this.rec = { url, closed: false };
+    ctl.sockets.push(this.rec);
+  }
+  send() {}
+  close() { this.rec.closed = true; this.readyState = 3; }
+}
+
+const pad = { id: 'Fake pedals (Vendor: 1234 Product: 5678)', index: 0, connected: true, mapping: '', timestamp: 1, axes: [-1, 0, 0, 0], buttons: [{ value: 0, pressed: false }] };
+
+beforeEach(() => {
+  history.replaceState(null, '', '/');
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+  vi.stubGlobal('WebSocket', FakeSocket);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  delete (navigator as unknown as { getGamepads?: unknown }).getGamepads;
+  ctl.sockets.length = 0;
+  ctl.snap = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
+  history.replaceState(null, '', '/');
+});
+
+const nav = () => within(screen.getByRole('navigation', { name: 'Primary' }));
+const go = (name: string) => fireEvent.click(nav().getByRole('link', { name }));
+const region = (name: string) => within(screen.getByRole('region', { name }));
+
+/** Visit every view, then open and close the Menu sheet (a modal <dialog>). */
+function tour(end: string) {
+  for (const v of ['Main', 'Device', 'Train', 'History', 'Guide']) go(v);
+  fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+  const sheet = screen.getByRole('dialog', { name: 'Menu' });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  go(end);
+}
+
+async function renderApp() {
+  const { App } = await import('./App');
+  render(<App />);
+}
+
+it('input source and the header source pill survive navigation and the sheet', async () => {
+  await renderApp();
+  go('Device');
+  fireEvent.click(screen.getByRole('radio', { name: /GT7 collector/ }));
+  tour('Device');
+  expect((screen.getByRole('radio', { name: /GT7 collector/ }) as HTMLInputElement).checked).toBe(true);
+  expect(within(screen.getByRole('banner')).getByText(/GT7 collector/)).toBeTruthy();
+});
+
+it('gamepad adapter mappings survive navigation and the sheet', async () => {
+  await renderApp();
+  go('Device');
+  const brake = await screen.findByLabelText('Brake device') as HTMLSelectElement;
+  await waitFor(() => expect(brake.options.length).toBe(2)); // the fake pad was polled
+  const key = brake.options[1]!.value;
+  fireEvent.change(brake, { target: { value: key } });
+  await waitFor(() => expect(brake.value).toBe(key)); // the panel refreshes from the adapter at 10 Hz
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'Brake invert' }));
+  await waitFor(() => expect((screen.getByRole('checkbox', { name: 'Brake invert' }) as HTMLInputElement).checked).toBe(true));
+  tour('Device');
+  expect((screen.getByLabelText('Brake device') as HTMLSelectElement).value).toBe(key);
+  expect((screen.getByRole('checkbox', { name: 'Brake invert' }) as HTMLInputElement).checked).toBe(true);
+});
+
+it('the GT7 socket stays open across navigation and the sheet', async () => {
+  await renderApp();
+  go('Device');
+  fireEvent.click(screen.getByRole('radio', { name: /GT7 collector/ }));
+  fireEvent.change(screen.getByLabelText('Collector URL'), { target: { value: 'ws://127.0.0.1:9999/v1/inputs' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect' })); });
+  await waitFor(() => expect(ctl.sockets).toHaveLength(1));
+  tour('Device');
+  expect(ctl.sockets).toEqual([{ url: 'ws://127.0.0.1:9999/v1/inputs', closed: false }]);
+  expect((screen.getByLabelText('Collector URL') as HTMLInputElement).value).toBe('ws://127.0.0.1:9999/v1/inputs');
+});
+
+it('the session setup form survives navigation and the sheet', async () => {
+  history.replaceState(null, '', '/train');
+  await renderApp();
+  fireEvent.click(await screen.findByRole('radio', { name: 'Guided' }, { timeout: 3000 }));
+  fireEvent.change(screen.getByLabelText('Rounds', { exact: true }), { target: { value: '3' } });
+  tour('Train');
+  expect((screen.getByRole('radio', { name: 'Guided' }) as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByLabelText('Rounds', { exact: true }) as HTMLInputElement).value).toBe('3');
+});
+
+it('results portalled into History survive navigation and the sheet', async () => {
+  history.replaceState(null, '', '/train');
+  await renderApp();
+  await screen.findByRole('radio', { name: 'Guided' }, { timeout: 3000 });
+  ctl.snap = { ...ctl.snap, state: 'COMPLETE', round: 1, rounds: 1, roundsDone: 1 };
+  go('History');
+  await waitFor(() => expect(region('History').getByRole('region', { name: 'Session results' })).toBeTruthy());
+  const before = screen.getByRole('region', { name: 'Session results' });
+  tour('History');
+  expect(screen.getByRole('region', { name: 'Session results' })).toBe(before); // same DOM node: never remounted
+  expect(region('History').queryByText(/No results yet/)).toBeNull();
+});

@@ -1,5 +1,5 @@
 // Performance measurements (spec 11.1: bundle size, cold-start load, CPU, memory, cross-language
-// overhead) plus the proposed targets of spec 11.2. Headless Chromium, no hardware, MOCK input:
+// overhead) plus the proposed targets of spec 11.2. Headless Chromium, no hardware, synthetic test-driver input:
 // numbers describe THIS machine only and are not product claims. Run via `make perf`.
 // Needs both builds (`make build` for dist/ sizes, e2e-mode dist-e2e/ for the test hook).
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'n
 import { cpus, platform, release } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { driver } from '../e2e/input';
 
 // Proposed gross-regression budgets (docs/performance.md). Deliberately loose: they catch a 2-3x
 // regression, not noise. Tighten only after measuring on target hardware.
@@ -63,7 +64,7 @@ test.describe.configure({ mode: 'serial' });
 
 test('environment', async ({ browser }) => {
   report.environment = {
-    label: 'headless Chromium, no hardware, MOCK input',
+    label: 'headless Chromium, no hardware, synthetic test-driver input',
     browser: `Chromium ${browser.version()}`,
     os: `${platform()} ${release()}`,
     cpu: `${cpus()[0]?.model ?? 'unknown'} x${cpus().length}`,
@@ -106,7 +107,7 @@ test('cross-language overhead: validateFrame JS->Go->JS (existing benchmark butt
   save();
 });
 
-test(`representative ${ROUNDS}-round MOCK guided session: heap, CPU, long tasks, audio control-update latency`, async ({ page }) => {
+test(`representative ${ROUNDS}-round guided session (test driver): heap, CPU, long tasks, audio control-update latency`, async ({ page }) => {
   test.setTimeout(240_000);
   await page.addInitScript(() => {
     window.__longTasks = [];
@@ -117,8 +118,7 @@ test(`representative ${ROUNDS}-round MOCK guided session: heap, CPU, long tasks,
   await cdp.send('HeapProfiler.enable');
 
   await coldStart(page, '/device');
-  await page.getByRole('button', { name: 'Start mock input' }).click();
-  await page.getByLabel(/MOCK: follow the drill target/).check();
+  await driver(page, 'start', { follow: true });
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
   await page.getByRole('radio', { name: 'Guided' }).click({ timeout: 15_000 });
   await page.getByRole('combobox', { name: /^Drill/ }).selectOption({ label: 'Full trail brake (timed, B+S+T)' });

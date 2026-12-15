@@ -1,7 +1,14 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { coreBridge } from './coreBridge';
-import { mockFrame } from '../input/mock/mockSource';
+import type { InputFrame, Measurement } from '../input/types';
 import { coreLoadHelp } from '../app/recovery';
+
+const m = (v: number): Measurement => ({ available: true, rawValue: v, rawUnit: 'normalized', normalized: v });
+/** Fixed frame for the JS->Go->JS call-overhead benchmark; only its shape matters. */
+export const benchFrame = (seq: number, monoMs: number): InputFrame => ({
+  schemaVersion: 1, source: 'gamepad', sourceId: 'benchmark', sequence: seq, receivedMonoMs: monoMs,
+  brake: m(0.4), steering: m(0.1), throttle: m(0), quality: { gap: false, stale: false, calibrated: false },
+});
 
 export function WasmStatus() {
   const s = useSyncExternalStore(coreBridge.subscribe, coreBridge.getState);
@@ -29,7 +36,7 @@ export function WasmStatus() {
         <dt>Call overhead</dt>
         <dd data-testid="wasm-bench">{s.bench ? `mean ${s.bench.meanUs.toFixed(1)} us, p95 ${s.bench.p95Us.toFixed(1)} us (n=${s.bench.n})` : '--'}</dd>
       </dl>
-      <button type="button" disabled={s.status !== 'ready'} onClick={() => coreBridge.benchmark(1000, mockFrame)}>
+      <button type="button" disabled={s.status !== 'ready'} onClick={() => coreBridge.benchmark(1000, benchFrame)}>
         Run overhead benchmark
       </button>
     </section>

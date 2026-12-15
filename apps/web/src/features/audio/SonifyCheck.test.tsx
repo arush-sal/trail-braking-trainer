@@ -19,7 +19,7 @@ describe('SonifyCheck', () => {
     fireEvent.click(screen.getByLabelText(/Duck/));
     expect(e.duck).toHaveBeenLastCalledWith(true);
   });
-  it('drives the engine with the selected mode and mock values', () => {
+  it('drives the engine with the selected mode and sample values', () => {
     vi.useFakeTimers();
     const e = fake();
     render(<SonifyCheck engine={e as unknown as SonifyEngine} />);

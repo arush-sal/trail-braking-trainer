@@ -48,8 +48,9 @@ lint: ## go vet (native + js/wasm), golangci-lint, eslint, typecheck
 wasm:
 	scripts/build-wasm.sh $(WASM_OUT)
 
-build: wasm ## Static bundle in apps/web/dist (Go WASM + Vite)
+build: wasm ## Static bundle in apps/web/dist (Go WASM + Vite); fails if it carries test-only code
 	VITE_APP_VERSION=$(VERSION) npm run build
+	scripts/check-dist.sh apps/web/dist
 
 security: ## govulncheck, OSV-Scanner, Trivy fs, zizmor (tools must be on PATH)
 	cd core && govulncheck ./...
@@ -63,8 +64,8 @@ clean: ## Remove build outputs
 test-wasm: wasm ## Shared frame fixtures + TS mock frames through the built core.wasm (Node)
 	npm run test:wasm -w apps/web
 
-test-e2e: build ## Playwright tests against an e2e-mode bundle (E2E_PROJECT, default Chromium); checks prod has no test hooks
-	@if grep -rq __tbtTest apps/web/dist; then echo "production bundle contains test hooks" >&2; exit 1; fi
+test-e2e: build ## Playwright tests against an e2e-mode bundle (E2E_PROJECT, default Chromium); checks prod has no test hooks or test driver
+	scripts/check-dist.sh apps/web/dist
 	VITE_APP_VERSION=$(VERSION) npm run build -w apps/web -- --mode e2e --outDir dist-e2e
 	npx playwright test --project=$(E2E_PROJECT)
 
@@ -88,7 +89,7 @@ verify-dist: ## Recheck checksums.txt and every bundle file against build-manife
 
 test-dist: ## Hook-free Playwright gates (smoke, csp, version, recovery) on the PRODUCTION apps/web/dist, no rebuild
 	@[ -f apps/web/dist/index.html ] || { echo "no apps/web/dist (run make build)" >&2; exit 1; }
-	@if grep -rq __tbtTest apps/web/dist; then echo "production bundle contains test hooks" >&2; exit 1; fi
+	scripts/check-dist.sh apps/web/dist
 	E2E_DIST=dist npx playwright test --project=$(E2E_PROJECT) --grep-invert @hooks \
 		smoke.spec csp.spec version.spec recovery.spec
 
