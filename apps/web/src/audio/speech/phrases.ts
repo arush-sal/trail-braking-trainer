@@ -14,9 +14,15 @@ export const round = (r: { n: number; outcome: 'complete' | 'skipped' | 'invalid
   r.outcome === 'invalid' ? `Round ${r.n} invalid.${r.reason ? ` ${cap(r.reason)}.` : ''}` : `Round ${r.n} ${r.outcome}.`;
 export const roundSummary = (n: number, metrics: { name: string; text: string }[]) =>
   [`Round ${n}.`, ...metrics.map((m) => `${m.name} ${m.text}.`)].join(' ');
-export const sessionComplete = (s: { total: number; completed: number; skipped: number; invalid: number }) =>
-  ['Session complete.', `${s.completed} of ${plural(s.total, 'round')} completed.`, s.skipped > 0 && `${s.skipped} skipped.`, s.invalid > 0 && `${s.invalid} invalid.`]
+type Tally = { total: number; completed: number; skipped: number; invalid: number };
+/** Outcome counts without the opener (shared with the Engineer voice style). */
+export const sessionCounts = (s: Tally) =>
+  [`${s.completed} of ${plural(s.total, 'round')} completed.`, s.skipped > 0 && `${s.skipped} skipped.`, s.invalid > 0 && `${s.invalid} invalid.`]
     .filter(Boolean).join(' ');
+export const sessionComplete = (s: Tally) => `Session complete. ${sessionCounts(s)}`;
+export const paused = () => 'Paused.';
+export const resumed = () => 'Resumed.';
+export const stopped = () => 'Session stopped.';
 export const sourceLost = (axis?: Axis) => `${axis ? cap(axis) : 'Input source'}${axis ? ' input' : ''} lost.`;
 export const sourceRestored = (axis?: Axis) => `${axis ? cap(axis) : 'Input source'}${axis ? ' input' : ''} restored.`;
 

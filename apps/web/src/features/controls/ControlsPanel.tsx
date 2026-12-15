@@ -1,11 +1,12 @@
 import { memo, useEffect, useReducer, useState } from 'react';
 import { ACTIONS, ACTION_LABEL, type Action, type Bindings } from '../../controls/bindings';
 import type { Voice } from '../../controls/voice';
-import { TOGGLEABLE, type Announcer, type Toggleable } from '../../audio/speech/announcer';
+import { TOGGLEABLE, type Announcer, type Toggleable, type VoiceStyle } from '../../audio/speech/announcer';
 
 const TOGGLE_LABEL: Record<Toggleable, string> = {
   instructions: 'Exercise instructions', countdown: 'Countdown', roundSummary: 'Round summaries', sessionSummary: 'Session summary',
 };
+const STYLES: [VoiceStyle, string][] = [['engineer', 'Engineer (team radio, coaching cues)'], ['plain', 'Plain (brief, facts only)']];
 const MIC_TEXT: Record<Voice['status'], string> = {
   idle: 'Voice commands off.',
   listening: 'Listening for commands.',
@@ -24,6 +25,8 @@ export const ControlsPanel = memo(function ControlsPanel({ bindings, voice, anno
   const [ack, setAck] = useState(false);
   const [enabled, setEnabled] = useState(() => Object.fromEntries(TOGGLEABLE.map((c) => [c, announcer.isEnabled(c)])) as Record<Toggleable, boolean>);
   const [rate, setRate] = useState(announcer.rate);
+  const [style, setStyle] = useState(announcer.style);
+  const [blip, setBlip] = useState(announcer.radioBlip);
   const [voiceName, setVoiceName] = useState('');
   const [showAll, setShowAll] = useState(false);
 
@@ -141,6 +144,17 @@ export const ControlsPanel = memo(function ControlsPanel({ bindings, voice, anno
             Speech rate {rate.toFixed(1)}{' '}
             <input type="range" min={0.5} max={2} step={0.1} value={rate} onChange={(e) => { const r = Number(e.target.value); announcer.setRate(r); setRate(announcer.rate); }} />
           </label>{' '}
+          <fieldset>
+            <legend>Voice style</legend>
+            {STYLES.map(([v, label]) => (
+              <label key={v}>
+                <input type="radio" name="voice-style" value={v} checked={style === v} onChange={() => { announcer.setStyle(v); setStyle(announcer.style); }} /> {label}
+              </label>
+            ))}
+          </fieldset>
+          <label>
+            <input type="checkbox" checked={blip} onChange={(e) => { announcer.setRadioBlip(e.target.checked); setBlip(announcer.radioBlip); }} /> Radio blip before summaries
+          </label>
           <div>
             <label>
               <input

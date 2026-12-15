@@ -11,6 +11,10 @@ describe('rankVoices', () => {
       'Microsoft Aria Online (Natural) - English (United States)', 'Samantha (Enhanced)', 'Google US English', 'Microsoft Mark', 'Plain',
     ]);
   });
+  it('Premium beats Enhanced; Siri and Online (Natural) voices rank high; Eloquence voices rank low', () => {
+    const r = rankVoices([v('Plain'), v('Eddy (English (US))'), v('Ava (Enhanced)'), v('Ava (Premium)'), v('Siri Voice 2'), v('Microsoft Jenny Online (Natural) - English (United States)', 'en-US', false)], 'en-US');
+    expect(names(r)).toEqual(['Microsoft Jenny Online (Natural) - English (United States)', 'Ava (Premium)', 'Siri Voice 2', 'Ava (Enhanced)', 'Plain', 'Eddy (English (US))']);
+  });
   it('page-language voices come before other languages', () => {
     const r = rankVoices([v('Google Deutsch', 'de-DE', false), v('Plain', 'en-GB')], 'en-US');
     expect(names(r)).toEqual(['Plain', 'Google Deutsch']);

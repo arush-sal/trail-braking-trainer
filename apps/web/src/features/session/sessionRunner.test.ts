@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createSessionRunner, type RunnerBridge } from './sessionRunner';
-import type { Result, SessionConfig, SessionEvent, SessionResults, Snapshot } from '../../wasm/sessionBridge';
+import type { Result, RoundResult, SessionConfig, SessionEvent, SessionResults, Snapshot } from '../../wasm/sessionBridge';
 import { fixture } from '../results/fixtures';
 import type { AudioAlert, AudioScene } from '../../audio/sonify/types';
-import type { SayOptions } from '../../audio/speech/announcer';
+import type { SayOptions, VoiceStyle } from '../../audio/speech/announcer';
 import type { InputFrame, Measurement } from '../../input/types';
 
 const m = (v: number | null): Measurement => ({ available: v !== null, rawValue: v, rawUnit: 'mock', normalized: v });
@@ -14,7 +14,7 @@ const frame = (t: number, v: { brake?: number | null; steering?: number | null; 
 });
 const base: Snapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
 
-function setup(opts: { commandError?: string; startError?: string; results?: SessionResults } = {}) {
+function setup(opts: { commandError?: string; startError?: string; results?: SessionResults; style?: VoiceStyle | null; seed?: number } = {}) {
   let snap = base;
   let now = 1000;
   const subs = new Set<(b: { events: SessionEvent[]; snapshot: Snapshot }) => void>();
@@ -42,14 +42,16 @@ function setup(opts: { commandError?: string; startError?: string; results?: Ses
   const said: { text: string; opt?: SayOptions }[] = [];
   const startCbs: (() => void)[] = [];
   const endCbs: (() => void)[] = [];
+  // Existing expectations use Plain (today's wording); Engineer has its own tests below. null = no style (default).
   const announcer = {
+    ...(opts.style === null ? {} : { style: opts.style ?? 'plain' }),
     say: (text: string, opt?: SayOptions) => (said.push({ text, opt }), true),
     onStart: (cb: () => void) => (startCbs.push(cb), () => true),
     onEnd: (cb: () => void) => (endCbs.push(cb), () => true),
   };
   const voiceLog: string[] = [];
   const voice = { suppress: () => void voiceLog.push('suppress'), release: () => void voiceLog.push('release') };
-  const runner = createSessionRunner({ bridge, sonify, announcer, voice, now: () => now });
+  const runner = createSessionRunner({ bridge, sonify, announcer, voice, now: () => now, seed: opts.seed ?? 1 });
   return {
     runner, commands, starts, pushed, alerts, scenes, duck, said, voiceLog, step, startCbs, endCbs,
     setNow: (t: number) => (now = t), silenced: () => silenced,
@@ -284,5 +286,140 @@ describe('sessionRunner setup validity and spoken performance feedback', () => {
     s.step([{ kind: 'roundEnded', atMs: 3, round: 1, outcome: 'completedTimed' }], { ...active, state: 'REST' });
     s.step([{ kind: 'sessionComplete', atMs: 4 }], { ...active, state: 'COMPLETE' });
     expect(s.texts()).toEqual(['Round 1 complete.', 'Session complete. 1 of 2 rounds completed.']);
+  });
+});
+
+const res = (rounds: { n: number; mae: number; bias?: number; outcome?: RoundResult['outcome'] }[]): SessionResults => ({
+  apiVersion: 1, mode: 'guided', consistency: [], recommendations: [],
+  rounds: rounds.map((r) => ({
+    round: r.n, attempt: 1, outcome: r.outcome ?? 'completedTimed', selfPaced: false, durationMs: 1000, phases: [], display: {}, smoothness: [], timing: [],
+    accuracy: [
+      { id: 'accuracy.mae', label: 'MAE', axis: 'brake', value: r.mae, unit: 'pp', better: 'lower', applicable: true, formulaVersion: 'v1' },
+      ...(r.bias === undefined ? [] : [{ id: 'accuracy.bias', label: 'Bias', axis: 'brake' as const, value: r.bias, unit: 'pp', better: 'n/a' as const, applicable: true, formulaVersion: 'v1' }]),
+    ],
+  })),
+});
+/** Drives a short session through the runner; returns what was said. */
+function run(o: { style: VoiceStyle; seed: number; results?: SessionResults; rounds?: number; skip?: number[] }) {
+  const s = setup({ style: o.style, seed: o.seed, results: o.results });
+  const n = o.rounds ?? 2;
+  s.runner.configure({ name: 'Brake hold', config: { drill: { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], phases: [], rounds: n, restMs: 3000 } }, audioMode: 'dual' });
+  s.runner.pushFrame(frame(1000));
+  s.runner.dispatcher.dispatch('start', 'keyboard');
+  for (let r = 1; r <= n; r++) {
+    s.step([{ kind: 'countdown', atMs: 1, round: r, remaining: 1 }], { ...active, state: 'COUNTDOWN', rounds: n });
+    s.step([{ kind: 'roundStarted', atMs: 2, round: r }], { ...active, rounds: n });
+    s.step([{ kind: 'roundEnded', atMs: 3, round: r, outcome: o.skip?.includes(r) ? 'skipped' : 'completedTimed' }], { ...active, state: 'REST', rounds: n });
+  }
+  s.step([{ kind: 'sessionComplete', atMs: 4 }], { ...active, state: 'COMPLETE', rounds: n });
+  return s;
+}
+
+describe('sessionRunner voice style', () => {
+  it('Engineer is the default when the announcer has no style', () => {
+    const s = setup({ style: null });
+    s.step([{ kind: 'roundStarted', atMs: 2, round: 1 }], active);
+    expect(s.said[0]).toMatchObject({ text: expect.stringMatching(/^Go\b.*!$/), opt: { category: 'countdown', interrupt: true, tone: 'go' } });
+  });
+
+  it('Engineer lines are deterministic under a seed and vary across seeds', () => {
+    const r = res([{ n: 1, mae: 9, bias: 6 }, { n: 2, mae: 3 }]);
+    const a = run({ style: 'engineer', seed: 7, results: r }).texts();
+    expect(run({ style: 'engineer', seed: 7, results: r }).texts()).toEqual(a);
+    const seeds = new Set([1, 2, 3, 4, 5, 6].map((seed) => run({ style: 'engineer', seed, results: r }).texts().join('|')));
+    expect(seeds.size).toBeGreaterThan(1);
+  });
+
+  it('Engineer leads with the cue and its one number (no metric dump), then closes the session', () => {
+    const r = res([{ n: 1, mae: 9, bias: 6 }, { n: 2, mae: 3 }]);
+    for (const seed of [1, 2, 3, 4, 5]) {
+      const [start, c1, go1, r1, , , r2, end] = run({ style: 'engineer', seed, results: r }).texts();
+      expect(start).toContain('Brake hold. 2 rounds. 3 seconds rest.');
+      expect(c1).toBe('1'); // countdown numbers stay bare
+      expect(go1).toMatch(/^Go\b/);
+      expect(r1).toMatch(/\bround 1\b/i);
+      expect(r1).toMatch(/(heavy on the brake|too much brake).*\b6 over\b/i);
+      expect(r2).toMatch(/\bround 2\b/i);
+      expect(r2).toMatch(/clean.*about 3\b/i);
+      for (const l of [r1, r2, end]) expect(l).not.toMatch(/mean error|spread of/i);
+      expect(end).toMatch(/session/i);
+      expect(end).toMatch(/round 2\b/i); // best round
+      expect(end).not.toMatch(/completed/); // counts only when rounds were missed
+    }
+  });
+
+  it('Engineer session close: takeaway from a repeated cue, consistency in points, missed rounds counted', () => {
+    const r = { ...res([{ n: 1, mae: 9, bias: 6 }, { n: 2, mae: 8, bias: 5 }, { n: 3, mae: 4 }]), consistency: [{ id: 'consistency.accuracy.mae', label: 'S', axis: 'brake' as const, value: 2.6, unit: 'pp', better: 'lower' as const, applicable: true, formulaVersion: 'v1' }] };
+    const end = run({ style: 'engineer', seed: 2, results: r, rounds: 4, skip: [4] }).texts().at(-1)!;
+    expect(end).toMatch(/round 3\b/i);
+    expect(end).toMatch(/brake ran over the target twice/i);
+    expect(end).toMatch(/aim a little lighter on the brake/i);
+    expect(end).toMatch(/3 points/);
+    expect(end).toMatch(/3 of 4 rounds completed/);
+  });
+
+  it('Plain matches today\'s wording, plus the factual cue only', () => {
+    const r = res([{ n: 1, mae: 9, bias: 6 }, { n: 2, mae: 3 }]);
+    expect(run({ style: 'plain', seed: 3, results: r }).texts()).toEqual([
+      'Brake hold. 2 rounds. 3 seconds rest.', '1', 'Go',
+      'Round 1: completed. Brake mean error 9 points. Brake above target on average.',
+      '1', 'Go',
+      'Round 2: completed. Brake mean error 3 points. Mean error under 5 points.',
+      'Session finished: 2 rounds, 2 completed. Consistency is not available. Best round: 2.',
+    ]);
+    // Without results Plain is exactly today's short cues.
+    expect(run({ style: 'plain', seed: 3 }).texts()).toEqual(['Brake hold. 2 rounds. 3 seconds rest.', '1', 'Go', 'Round 1 complete.', '1', 'Go', 'Round 2 complete.', 'Session complete. 2 of 2 rounds completed.']);
+  });
+
+  it('praise rounds use the warmer tone (Engineer); corrections do not', () => {
+    const r = res([{ n: 1, mae: 9, bias: 6 }, { n: 2, mae: 1 }]);
+    const s = run({ style: 'engineer', seed: 3, results: r });
+    const sums = s.said.filter((x) => x.opt?.category === 'roundSummary');
+    expect(sums.map((x) => x.opt?.tone)).toEqual([undefined, 'praise']);
+  });
+
+  it('radio blip is requested only for round and session summaries', () => {
+    const s = run({ style: 'engineer', seed: 3, results: res([{ n: 1, mae: 3 }, { n: 2, mae: 3 }]) });
+    for (const x of s.said) expect(!!x.opt?.earcon, x.text).toBe(x.opt?.category === 'roundSummary' || x.opt?.category === 'sessionSummary');
+    expect(s.said.filter((x) => x.opt?.earcon)).toHaveLength(3);
+  });
+
+  it('streak across a session (Engineer and Plain)', () => {
+    const r = res([{ n: 1, mae: 3 }, { n: 2, mae: 4 }, { n: 3, mae: 2.5 }]);
+    expect(run({ style: 'engineer', seed: 9, results: r, rounds: 3 }).texts().find((t) => /\bround 3\b/i.test(t))).toMatch(/\b3 clean\b/);
+    expect(run({ style: 'plain', seed: 9, results: r, rounds: 3 }).texts()).toContain('Round 3: completed. Brake mean error 2.5 points. 3 rounds in a row under 5 points mean error.');
+  });
+
+  it('Engineer alerts keep their key words first; pause/resume/stop/reject are spoken', () => {
+    const s = setup({ style: 'engineer' });
+    s.step([{ kind: 'stateChanged', atMs: 1, from: 'ACTIVE', to: 'SOURCE_LOST' }], { state: 'SOURCE_LOST' });
+    s.step([{ kind: 'stateChanged', atMs: 2, from: 'SOURCE_LOST', to: 'COUNTDOWN' }], { state: 'COUNTDOWN' });
+    s.step([{ kind: 'stateChanged', atMs: 3, from: 'ACTIVE', to: 'PAUSED' }], { state: 'PAUSED' });
+    s.step([{ kind: 'stateChanged', atMs: 4, from: 'PAUSED', to: 'ACTIVE' }], active);
+    s.runner.dispatcher.dispatch('resume', 'keyboard');
+    s.step([{ kind: 'stateChanged', atMs: 5, from: 'ACTIVE', to: 'ABORTED' }], { state: 'ABORTED' });
+    const t = s.texts();
+    expect(t[0]).toMatch(/^Input source lost\./);
+    expect(t[1]).toMatch(/^Input source restored\./);
+    expect(t[2]).toMatch(/^Paused\./);
+    expect(t[3]).toMatch(/^Resumed\./);
+    expect(t[4]).toMatch(/^Cannot resume\b/);
+    expect(t[5]).toMatch(/^Session stopped\./);
+    expect(s.said[0]!.opt).toMatchObject({ priority: 'critical' });
+    expect(s.said[5]!.opt).toMatchObject({ priority: 'critical' });
+  });
+
+  it('Plain pause/resume are terse', () => {
+    const s = setup();
+    s.step([{ kind: 'stateChanged', atMs: 3, from: 'ACTIVE', to: 'PAUSED' }], { state: 'PAUSED' });
+    s.step([{ kind: 'stateChanged', atMs: 4, from: 'PAUSED', to: 'ACTIVE' }], active);
+    expect(s.texts()).toEqual(['Paused.', 'Resumed.']);
+  });
+
+  it('N/A metrics stay silent: no cue on a round without measured accuracy', () => {
+    const r: SessionResults = { ...res([{ n: 1, mae: 0 }]), rounds: [{ ...res([{ n: 1, mae: 0 }]).rounds[0]!, accuracy: [] }] };
+    const s = setup({ style: 'plain', results: r });
+    s.step([{ kind: 'roundEnded', atMs: 3, round: 1, outcome: 'completedTimed' }], { ...active, state: 'REST' });
+    expect(s.texts()).toEqual(['Round 1: completed.']);
   });
 });

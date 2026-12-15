@@ -36,7 +36,8 @@ export type ServicesOptions = AnnouncerOptions & {
 
 export function createServices(o: ServicesOptions = {}) {
   const sonify = new SonifyEngine(o.audioCtx);
-  const announcer = createAnnouncer({ synth: o.synth, createUtterance: o.createUtterance });
+  // The radio blip uses the session AudioContext (alert bus); 0 ms while audio is locked, so speech never waits.
+  const announcer = createAnnouncer({ synth: o.synth, createUtterance: o.createUtterance, earcon: () => sonify.earcon() });
   const runnerRef: { current: SessionRunner | null } = { current: null };
   let trainingMaps: Mappings = {};
   const dispatch = (c: Command, s: CommandSource): DispatchResult => {

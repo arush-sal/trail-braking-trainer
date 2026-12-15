@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAnnouncer, type UtteranceLike } from './announcer';
+import { PROSODY, createAnnouncer, prosody, type UtteranceLike } from './announcer';
 
 afterEach(() => vi.useRealTimers());
 
@@ -247,5 +247,104 @@ describe('announcer', () => {
     const { a } = setup();
     expect(a.networkOnly).toBe(false);
     expect(a.say('sum', { category: 'roundSummary' })).toBe(true);
+  });
+});
+
+describe('announcer voice style, prosody and radio blip', () => {
+  function mk(earconMs = 120) {
+    const spoken: UtteranceLike[] = [];
+    const synth = { speaking: false, speak: vi.fn((u: UtteranceLike) => void spoken.push(u)), cancel: vi.fn(), getVoices: () => [{ name: 'A', lang: 'en-US', localService: true }] };
+    const earcon = vi.fn(() => earconMs);
+    const a = createAnnouncer({ synth, lang: 'en-US', earcon, createUtterance: (text) => ({ text, rate: 1, pitch: 0, volume: 0, voice: null, onstart: null, onend: null, onerror: null }) });
+    const finish = () => spoken.at(-1)!.onend?.();
+    return { a, spoken, earcon, finish };
+  }
+  const pro = (u: UtteranceLike) => ({ rate: u.rate, pitch: u.pitch, volume: u.volume });
+
+  it('defaults: Engineer style, radio blip on', () => {
+    const { a } = mk();
+    expect(a.style).toBe('engineer');
+    expect(a.radioBlip).toBe(true);
+  });
+
+  it('Engineer prosody per category: crisp countdown, punchier Go, warmer slower praise, firm alerts', () => {
+    const { a, spoken, finish } = mk(0);
+    const say = (cat: Parameters<typeof a.say>[1]) => { a.say('x', cat); const u = spoken.at(-1)!; finish(); return pro(u); };
+    expect(say({ category: 'instructions' })).toEqual(PROSODY.instructions);
+    expect(say({ category: 'countdown' })).toEqual(PROSODY.countdown);
+    expect(say({ category: 'countdown', tone: 'go' })).toEqual(PROSODY.go);
+    expect(say({ category: 'roundSummary', tone: 'praise' })).toEqual(PROSODY.praise);
+    expect(say({ category: 'alerts' })).toEqual(PROSODY.alerts);
+    expect(PROSODY.countdown.rate).toBeGreaterThan(1);
+    expect(PROSODY.go.rate).toBeGreaterThan(PROSODY.countdown.rate);
+    expect(PROSODY.go.pitch).toBeGreaterThan(PROSODY.countdown.pitch);
+    expect(PROSODY.praise.rate).toBeLessThan(1);
+    expect(PROSODY.alerts.rate).toBe(1);
+  });
+
+  it('layers on the user rate and clamps to safe ranges', () => {
+    const { a, spoken, finish } = mk(0);
+    a.setRate(2);
+    a.say('x', { category: 'countdown', tone: 'go' });
+    expect(spoken[0]!.rate).toBe(2);
+    finish();
+    a.setRate(0.5);
+    a.say('y', { category: 'roundSummary', tone: 'praise' });
+    expect(spoken[1]!.rate).toBe(0.5);
+    expect(prosody('countdown', 'go', 1, 'engineer').pitch).toBeLessThanOrEqual(1.3);
+    expect(prosody('alerts', undefined, 1, 'engineer').volume).toBeLessThanOrEqual(1);
+  });
+
+  it('Plain style is neutral: user rate only, pitch and volume 1', () => {
+    const { a, spoken } = mk(0);
+    a.setStyle('plain');
+    a.setRate(1.2);
+    a.say('Go', { category: 'countdown', tone: 'go', interrupt: true });
+    expect(pro(spoken[0]!)).toEqual({ rate: 1.2, pitch: 1, volume: 1 });
+  });
+
+  it('radio blip plays only before round/session summaries, and speech waits for it', () => {
+    vi.useFakeTimers();
+    const { a, spoken, earcon, finish } = mk(120);
+    for (const category of ['countdown', 'alerts', 'instructions'] as const) {
+      a.say('x', { category, earcon: true });
+      finish();
+    }
+    a.say('crit', { priority: 'critical', earcon: true });
+    finish();
+    expect(earcon).not.toHaveBeenCalled();
+    expect(texts(spoken)).toEqual(['x', 'x', 'x', 'crit']);
+    a.say('Round 1.', { category: 'roundSummary', earcon: true });
+    expect(earcon).toHaveBeenCalledTimes(1);
+    expect(a.speaking).toBe(true);
+    expect(texts(spoken)).toHaveLength(4); // waits for the blip
+    vi.advanceTimersByTime(120);
+    expect(texts(spoken).at(-1)).toBe('Round 1.');
+    finish();
+    a.say('Round 2.', { category: 'roundSummary' }); // no earcon flag
+    expect(earcon).toHaveBeenCalledTimes(1);
+    expect(texts(spoken).at(-1)).toBe('Round 2.');
+  });
+
+  it('a countdown interrupting during the blip wins: the summary is dropped, the countdown is immediate', () => {
+    vi.useFakeTimers();
+    const { a, spoken } = mk(120);
+    a.say('Round 1.', { category: 'roundSummary', earcon: true });
+    a.say('3', { category: 'countdown', interrupt: true });
+    expect(texts(spoken)).toEqual(['3']);
+    vi.advanceTimersByTime(1000);
+    expect(texts(spoken)).toEqual(['3']);
+  });
+
+  it('blip toggle off, or no audio (earcon returns 0): summaries speak at once', () => {
+    const { a, spoken, earcon } = mk(120);
+    a.setRadioBlip(false);
+    a.say('Round 1.', { category: 'roundSummary', earcon: true });
+    expect(earcon).not.toHaveBeenCalled();
+    expect(texts(spoken)).toEqual(['Round 1.']);
+    const b = mk(0);
+    b.a.say('Session.', { category: 'sessionSummary', earcon: true });
+    expect(b.earcon).toHaveBeenCalledTimes(1);
+    expect(texts(b.spoken)).toEqual(['Session.']);
   });
 });

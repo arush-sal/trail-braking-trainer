@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_GAIN } from '../synth/mapping';
 import { outputLatencyMs } from '../synth/env';
 import { fakeCtx } from './fakeCtx';
-import { ALERT_SPECS } from './plan';
+import { ALERT_SPECS, EARCON_SPEC } from './plan';
 import { SonifyEngine } from './SonifyEngine';
 import type { AlertKind, AudioScene } from './types';
 
@@ -82,6 +82,33 @@ describe('SonifyEngine', () => {
     }
     expect(seen.size).toBe(7);
     expect(e.alertLatency.summary().count).toBe(7);
+  });
+  it('radio blip: short (<150 ms) tones on the alert bus (not ducked), queued after a sounding alert, not counted as an alert', async () => {
+    const { f, e, duck, bus } = await setup();
+    const last = (s: typeof EARCON_SPEC) => Math.max(...s.notes.map((n) => n.atMs + n.durMs));
+    expect(last(EARCON_SPEC)).toBeLessThan(150);
+    let before = f.nodes.length;
+    const ms = e.earcon();
+    let oscs = f.nodes.slice(before).filter((n) => n.kind === 'osc');
+    expect(oscs).toHaveLength(EARCON_SPEC.notes.length);
+    for (const o of oscs) { expect(o.reaches(bus)).toBe(true); expect(o.reaches(duck)).toBe(false); }
+    expect(oscs[0]!.started[0]).toBe(f.raw.currentTime);
+    expect(ms).toBeGreaterThanOrEqual(last(EARCON_SPEC));
+    expect(ms).toBeLessThan(300);
+    expect(e.alertLatency.summary().count).toBe(0);
+    // After a round-end alert, the blip waits for the alert to finish instead of overlapping it.
+    e.alert({ kind: 'round-end', atMs: performance.now() });
+    before = f.nodes.length;
+    const ms2 = e.earcon();
+    oscs = f.nodes.slice(before).filter((n) => n.kind === 'osc');
+    expect(oscs[0]!.started[0]).toBeGreaterThanOrEqual(f.raw.currentTime + last(ALERT_SPECS['round-end']) / 1000);
+    expect(ms2).toBeGreaterThan(last(ALERT_SPECS['round-end']) + last(EARCON_SPEC));
+  });
+  it('radio blip is a no-op (0 ms) before unlock or after dispose', async () => {
+    expect(new SonifyEngine(() => fakeCtx().ctx).earcon()).toBe(0);
+    const { e } = await setup();
+    await e.dispose();
+    expect(e.earcon()).toBe(0);
   });
   it('dispose stops, closes once, later calls are safe', async () => {
     const { f, e } = await setup();

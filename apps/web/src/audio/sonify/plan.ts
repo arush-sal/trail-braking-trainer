@@ -182,3 +182,5 @@ export const ALERT_SPECS: Record<AlertKind, AlertSpec> = {
   'round-end': { wave: 'sine', gain: 0.7, notes: seq([659, 523], 120, 20) },
   'session-complete': { wave: 'sine', gain: 0.7, notes: seq([523, 659, 784, 1047], 130, 20) },
 };
+/** PROPOSED. Team-radio blip before spoken summaries only: two quick falling square chirps, 105 ms. Not an alert. */
+export const EARCON_SPEC: AlertSpec = { wave: 'square', gain: 0.25, notes: seq([1800, 1350], 45, 15) };

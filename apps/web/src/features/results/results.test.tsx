@@ -198,6 +198,15 @@ describe('summaryText', () => {
     const session = summaryText(r);
     expect(session).toBe('Session finished: 3 rounds, 2 completed. Round to round spread of mean error: brake 1.2 points. 2 suggestions on screen.');
   });
+  it('uses singular units and counts for 1', () => {
+    const r = fixture();
+    r.rounds[0]!.accuracy[0] = { ...r.rounds[0]!.accuracy[0]!, value: 1 };
+    r.rounds[0]!.timing = [{ ...r.rounds[0]!.timing[0]!, axis: 'brake', value: 1 }];
+    r.recommendations = r.recommendations.slice(0, 1);
+    r.consistency[0] = { ...r.consistency[0]!, value: 1 };
+    expect(summaryText(r, 1)).toMatch(/Brake mean error 1 point, start delay 1 second\. Throttle mean error 1\.5 points\./);
+    expect(summaryText(r)).toMatch(/brake 1 point\. 1 suggestion on screen\.$/);
+  });
   it('explains consistency unavailable', () => {
     const r = fixture();
     r.consistency = [{ ...r.consistency[0], applicable: false, value: null, reason: 'needs 2 valid rounds' }];

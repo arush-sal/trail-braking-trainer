@@ -79,10 +79,15 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   expect(t.events.filter((e) => e.kind === 'roundEnded').map((e) => e.outcome)).toEqual(['completedTimed', 'completedTimed']);
   expect(t.events.filter((e) => e.kind === 'stateChanged' && (e.to === 'ABORTED' || e.to === 'SOURCE_LOST'))).toEqual([]);
   expect(t.alerts.map((a) => a.kind)).toEqual(expect.arrayContaining(['round-start', 'round-end', 'session-complete']));
-  // Spoken cues were issued (browser speech output itself is not verified here).
-  expect(t.phrases[0]).toBe('Full trail brake. 2 rounds. 1 second rest.');
-  expect(t.phrases).toEqual(expect.arrayContaining(['1', 'Go', expect.stringMatching(/^Round 1: completed\. Brake mean error \d/), expect.stringMatching(/^Round 2: completed\./)]));
-  expect(t.phrases.at(-1)).toMatch(/^Session finished: 2 rounds, 2 completed\./);
+  // Spoken cues were issued (browser speech output itself is not verified here). The default
+  // Engineer voice style varies its wording (random seed per page), so the facts are asserted:
+  // each graded round leads with one measured cue (a number backs corrections, praise needs none);
+  // the metric dump stays on screen.
+  expect(t.phrases[0]).toContain('Full trail brake. 2 rounds. 1 second rest.');
+  expect(t.phrases).toEqual(expect.arrayContaining(['1', expect.stringMatching(/^Go\b/), expect.stringMatching(/\bround 1\b/i), expect.stringMatching(/\bround 2\b/i)]));
+  expect(t.phrases.filter((p) => /mean error|spread of/i.test(p))).toEqual([]);
+  expect(t.phrases.at(-1)).toMatch(/session/i);
+  expect(t.phrases.at(-1)).not.toMatch(/completed/); // both rounds completed: no counts in Engineer
   expect(t.phrases.filter((p) => p.length > 250)).toEqual([]); // spoken feedback stays short enough to hear
   expect(t.phrases.join(' ')).not.toMatch(/overlap/i);
 
@@ -114,7 +119,10 @@ test('keyboard-only commands: pause, resume, complete (self-paced), skip, stop',
 
   const t = await hook(page);
   expect(t.events.filter((e) => e.kind === 'roundEnded').map((e) => e.outcome)).toEqual(['completedManual', 'skipped', 'aborted']);
-  expect(t.phrases).toEqual(expect.arrayContaining([expect.stringMatching(/^Round 1: completed\./), expect.stringMatching(/^Round 2: skipped\./), 'Session stopped.']));
+  expect(t.phrases).toEqual(expect.arrayContaining([
+    expect.stringMatching(/^Paused\./), expect.stringMatching(/^Resumed\./),
+    expect.stringMatching(/\bround 1\b(?!.*skip)/i), expect.stringMatching(/\bround 2\b.*skip|skip.*\bround 2\b/i), expect.stringMatching(/^Session stopped\./),
+  ]));
   expect(t.phrases.filter((p) => p.startsWith('Cannot'))).toEqual([]);
   expect(foreign()).toEqual([]);
 });
@@ -135,12 +143,12 @@ test('source loss mid-round invalidates the attempt (never completedTimed), is a
   let t = await hook(page);
   expect(t.events.filter((e) => e.kind === 'roundEnded').map((e) => e.outcome)).toEqual(['invalidSourceLost']);
   expect(t.alerts.filter((a) => a.kind === 'source-lost' && a.scheduled)).toHaveLength(1);
-  expect(t.phrases).toContain('Input source lost.');
+  expect(t.phrases).toEqual(expect.arrayContaining([expect.stringMatching(/^Input source lost\./)]));
 
   await driver(page, 'start'); // source back: same round again
   await expect.poll(s, { timeout: 20_000 }).toBe('COMPLETE');
   t = await hook(page);
   expect(t.events.filter((e) => e.kind === 'roundEnded').map((e) => e.outcome)).toEqual(['invalidSourceLost', 'completedTimed']);
-  expect(t.phrases).toContain('Input source restored.');
+  expect(t.phrases).toEqual(expect.arrayContaining([expect.stringMatching(/^Input source restored\./)]));
   expect(foreign()).toEqual([]);
 });

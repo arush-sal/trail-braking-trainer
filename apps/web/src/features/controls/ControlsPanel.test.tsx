@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ControlsPanel } from './ControlsPanel';
 import { createBindings } from '../../controls/bindings';
 import { createAnnouncer } from '../../audio/speech/announcer';
@@ -70,6 +70,23 @@ describe('ControlsPanel', () => {
     expect(setEnabled).toHaveBeenCalledWith('roundSummary', false);
     fireEvent.click(screen.getByRole('button', { name: /test voice/i }));
     expect(test).toHaveBeenCalled();
+  });
+  it('voice style (Engineer default / Plain) and radio blip toggle drive the announcer', () => {
+    const a = createAnnouncer({ synth: { speaking: false, speak() {}, cancel() {}, getVoices: () => [] }, createUtterance: (text) => ({ text, rate: 1, voice: null, onstart: null, onend: null, onerror: null }) });
+    render(<ControlsPanel bindings={mkBindings()} voice={mkVoice() as never} announcer={a} />);
+    const group = screen.getByRole('group', { name: 'Voice style' });
+    const eng = within(group).getByRole('radio', { name: /engineer/i }) as HTMLInputElement;
+    const plain = within(group).getByRole('radio', { name: /plain/i }) as HTMLInputElement;
+    expect(eng.checked).toBe(true);
+    fireEvent.click(plain);
+    expect(a.style).toBe('plain');
+    expect(plain.checked).toBe(true);
+    expect(localStorage.length).toBe(0); // in memory, like the other speech settings
+    const blip = screen.getByRole('checkbox', { name: /radio blip/i }) as HTMLInputElement;
+    expect(blip.checked).toBe(true);
+    fireEvent.click(blip);
+    expect(a.radioBlip).toBe(false);
+    expect(blip.checked).toBe(false);
   });
   it('notice follows the active recognizer locality, not mere pack availability', () => {
     const { unmount } = render(<ControlsPanel bindings={mkBindings()} voice={mkVoice({ onDevice: 'available' }) as never} announcer={mkAnnouncer()} />);

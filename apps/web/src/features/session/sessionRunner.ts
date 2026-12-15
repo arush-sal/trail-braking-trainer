@@ -8,13 +8,16 @@ import { summaryText } from '../results/summaryText';
 import type { AudioAlert, AudioScene } from '../../audio/sonify/types';
 import type { Announcer } from '../../audio/speech/announcer';
 import * as say from '../../audio/speech/phrases';
+import { createPicker, engineerRound, engineerSession, plainCue, type BankKey, type VoiceStyle } from '../../audio/speech/bank';
+import { roundCue, roundStats, sessionTakeaway } from '../../audio/speech/coach';
 import { createDispatcher, type Command } from '../../controls/dispatcher';
 import { commandFailed } from '../../app/recovery';
 
 /** results is optional: without it spoken feedback falls back to the short outcome cues. */
 export type RunnerBridge = Pick<SessionBridge, 'pushFrame' | 'command' | 'start' | 'getSnapshot' | 'subscribe'> & { results?: () => SessionResults };
 export type RunnerSonify = { update(s: AudioScene): void; alert(a: AudioAlert): void; duck(on: boolean): void; silence(): void };
-export type RunnerAnnouncer = Pick<Announcer, 'say' | 'onStart' | 'onEnd'>;
+/** style absent = Engineer (the default voice style). */
+export type RunnerAnnouncer = Pick<Announcer, 'say' | 'onStart' | 'onEnd'> & { readonly style?: VoiceStyle };
 export type RunnerVoice = { suppress(): void; release(): void };
 export type AudioChoice = 'dual' | 'deviation';
 /** What the setup UI hands over. availableAxes is filled in at start from the live source. */
@@ -34,6 +37,8 @@ export type RunnerOptions = {
   now?: () => number;
   /** A source silent for longer than this is lost (matches App's display expiry). */
   staleMs?: number;
+  /** Seed for the Engineer phrase rotation (fixed in tests; random per page otherwise). */
+  seed?: number;
   /** Test/diagnostic tap: every alert and issued phrase. */
   trace?: (t: { alert: AudioAlert } | { say: string } | { event: SessionEvent }) => void;
 };
@@ -66,6 +71,11 @@ export function createSessionRunner(o: RunnerOptions) {
   let goodStreak = 0;
   let sounding = true;
   let tally = { completed: 0, skipped: 0, invalid: 0 };
+  const pick = createPicker(o.seed ?? Math.floor(Math.random() * 2 ** 32));
+  const style = (): VoiceStyle => announcer.style ?? 'engineer';
+  /** Engineer variant, or the Plain (today's) wording. */
+  const line = (key: BankKey, plain: string, a: Parameters<typeof pick>[1] = {}) => (style() === 'plain' ? plain : pick(key, a));
+  const lc = (t: string) => t[0]!.toLowerCase() + t.slice(1);
 
   const speak = (text: string, opt?: Parameters<RunnerAnnouncer['say']>[1]) => {
     if (announcer.say(text, opt)) o.trace?.({ say: text });
@@ -94,30 +104,61 @@ export function createSessionRunner(o: RunnerOptions) {
       case 'countdown': return speak(say.countdown(e.remaining), { category: 'countdown', interrupt: true });
       case 'roundStarted':
         alert({ kind: 'round-start', atMs: e.atMs });
-        return speak(say.countdown(0), { category: 'countdown', interrupt: true });
+        return speak(line('go', say.countdown(0)), { category: 'countdown', interrupt: true, tone: 'go' });
       case 'roundEnded': {
         const out = OUTCOME[e.outcome];
         if (!out) return;
         tally[out === 'complete' ? 'completed' : out]++;
         alert({ kind: 'round-end', atMs: e.atMs });
-        const res = feedback();
-        return speak(res ? summaryText(res, e.round) : say.round({ n: e.round, outcome: out, reason: out === 'invalid' ? 'source lost' : undefined }), { category: 'roundSummary' });
+        const { text, tone } = roundLine(e.round, out, feedback());
+        return speak(text, { category: 'roundSummary', tone, earcon: true });
       }
       case 'sessionComplete': {
         alert({ kind: 'session-complete', atMs: e.atMs });
-        const res = feedback();
-        return speak(res ? summaryText(res) : say.sessionComplete({ total: s.rounds, ...tally }), { category: 'sessionSummary' });
+        return speak(sessionLine(s.rounds, feedback()), { category: 'sessionSummary', earcon: true });
       }
       case 'stateChanged':
         if (e.to === 'SOURCE_LOST') {
           goodStreak = 0; // only frames arriving after the loss may restore it
           alert({ kind: 'source-lost', atMs: e.atMs });
-          speak(say.sourceLost(), { priority: 'critical' });
-        } else if (e.from === 'SOURCE_LOST' && e.to !== 'ABORTED') speak(say.sourceRestored(), { priority: 'critical' });
-        else if (e.to === 'ABORTED') speak('Session stopped.', { priority: 'critical' });
+          speak(line('sourceLost', say.sourceLost()), { priority: 'critical' });
+        } else if (e.from === 'SOURCE_LOST' && e.to !== 'ABORTED') speak(line('sourceRestored', say.sourceRestored()), { priority: 'critical' });
+        else if (e.to === 'ABORTED') speak(line('stopped', say.stopped()), { priority: 'critical' });
+        else if (e.to === 'PAUSED') speak(line('paused', say.paused()), { category: 'instructions' });
+        else if (e.from === 'PAUSED') speak(line('resumed', say.resumed()), { category: 'instructions' });
         return;
       default: return; // primaryChanged: the planner follows snapshot.primary
     }
+  }
+
+  /** Round summary: Plain = today's wording (+ factual cue); Engineer = the cue first with its one number (screen has the rest). */
+  function roundLine(n: number, out: 'complete' | 'skipped' | 'invalid', res: SessionResults | null) {
+    const key = ({ complete: 'roundComplete', skipped: 'roundSkipped', invalid: 'roundInvalid' } as const)[out];
+    const r = res?.rounds.filter((x) => x.round === n).at(-1);
+    if (!res || !r) {
+      const plain = res ? summaryText(res, n) : say.round({ n, outcome: out, reason: out === 'invalid' ? 'source lost' : undefined });
+      return { text: line(key, plain, { n, attempt: 1 }) };
+    }
+    const cue = roundCue(res, n);
+    if (style() === 'plain') return { text: [summaryText(res, n), cue && plainCue(cue)].filter(Boolean).join(' ') };
+    const graded = engineerRound(pick, { n, attempt: r.attempt, cue, stats: roundStats(res, n) });
+    return { text: graded ?? pick(key, { n, attempt: r.attempt }), tone: cue?.praise ? ('praise' as const) : undefined };
+  }
+
+  /** Session summary. Plain: today's facts + best round + most frequent cue. Engineer: closing line, best round, one takeaway. */
+  function sessionLine(total: number, res: SessionResults | null): string {
+    if (!res) return style() === 'plain' ? say.sessionComplete({ total, ...tally }) : `${pick('sessionDone', {})} ${say.sessionCounts({ total, ...tally })}`;
+    if (style() === 'plain') {
+      const { best, cue } = sessionTakeaway(res);
+      return [summaryText(res), best !== undefined && `Best round: ${best}.`, cue && `Most frequent cue: ${lc(plainCue(cue))}`].filter(Boolean).join(' ');
+    }
+    const spread = res.consistency.filter((m) => m.id === 'consistency.accuracy.mae' && m.applicable && m.value != null).map((m) => m.value!);
+    return engineerSession(pick, {
+      ...sessionTakeaway(res),
+      counts: tally.completed < total ? say.sessionCounts({ total, ...tally }) : undefined,
+      spreadPp: spread.length ? Math.max(...spread) : undefined,
+      suggestions: res.recommendations.length,
+    });
   }
 
   /** Core results for spoken performance feedback, or null when it is off/unavailable. */
@@ -175,7 +216,8 @@ export function createSessionRunner(o: RunnerOptions) {
     const c = setup.config;
     const rounds = 'drill' in c ? c.drill.rounds : c.session?.rounds;
     const restMs = 'drill' in c ? c.drill.restMs : c.session?.restMs;
-    speak(say.exercise({ name: setup.name, rounds, restSec: restMs === undefined ? undefined : Math.round(restMs / 1000) }), { category: 'instructions' });
+    const facts = say.exercise({ name: setup.name, rounds, restSec: restMs === undefined ? undefined : Math.round(restMs / 1000) });
+    speak(line('sessionStart', facts, { facts }), { category: 'instructions' });
   }
 
   // Start needs a valid, settled setup (configure(null) while the drill is invalid or validation is pending).
@@ -195,7 +237,7 @@ export function createSessionRunner(o: RunnerOptions) {
         throw e;
       }
     },
-    onReject: (cmd, _src, reason) => speak(reason === 'sink-error' ? commandFailed(cmd, lastError) : say.commandRejected(cmd), { category: 'alerts' }),
+    onReject: (cmd, _src, reason) => speak(reason === 'sink-error' ? commandFailed(cmd, lastError) : line('rejected', say.commandRejected(cmd), { cmd }), { category: 'alerts' }),
   });
 
   return {

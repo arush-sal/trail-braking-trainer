@@ -2,6 +2,8 @@ export type VoiceInfo = { name: string; lang: string; localService?: boolean; de
 
 const NOVELTY = /\b(albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|organ|trinoids|whisper|zarvox|jester|superstar|wobble)\b/i;
 const ROBOTIC = /espeak|festival|flite|mbrola/i;
+// Apple's Eloquence voices: retro-synthetic, fine for novelty, poor for long feedback.
+const ELOQUENCE = /^(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b/i;
 const OLD_DESKTOP = /microsoft (david|zira|mark|hazel|james|george)\b.*desktop|\bdesktop\b/i;
 
 /** Heuristic naturalness score from voice name/flags; higher is better. Names vary by OS/browser, so this is best-effort. */
@@ -12,12 +14,14 @@ function score(v: VoiceInfo, lang: string): number {
   if (have.split('-')[0] === want.split('-')[0]) s += 1000;
   if (have === want) s += 50;
   if (/natural|neural/i.test(v.name)) s += 300;
-  else if (/premium|enhanced/i.test(v.name)) s += 250;
+  else if (/premium/i.test(v.name)) s += 280;
+  else if (/\bsiri\b/i.test(v.name)) s += 270;
+  else if (/enhanced/i.test(v.name)) s += 250;
   else if (/google/i.test(v.name)) s += 200;
   else if (/microsoft|apple/i.test(v.name)) s += 100;
   if (/compact/i.test(v.name)) s -= 40;
   if (OLD_DESKTOP.test(v.name)) s -= 150;
-  if (ROBOTIC.test(v.name)) s -= 400;
+  if (ROBOTIC.test(v.name) || ELOQUENCE.test(v.name)) s -= 400;
   if (NOVELTY.test(v.name)) s -= 500;
   return s;
 }

@@ -5,7 +5,33 @@ export type Toggleable = Exclude<Category, 'alerts'>;
 export const TOGGLEABLE: Toggleable[] = ['instructions', 'countdown', 'roundSummary', 'sessionSummary'];
 
 import { rankVoices, type VoiceInfo } from './voices';
-export type { VoiceInfo };
+import type { VoiceStyle } from './bank';
+export type { VoiceInfo, VoiceStyle };
+
+/** Per-utterance colour on top of the category: the "Go" call and praise after a good round. */
+export type Tone = 'go' | 'praise';
+type Prosody = { rate: number; pitch: number; volume: number };
+/**
+ * PROPOSED, unvalidated prosody for the Engineer voice style. rate multiplies the user's chosen
+ * rate; pitch and volume are absolute. Plain style is neutral (user rate, pitch 1, volume 1).
+ */
+export const PROSODY: Record<Category | Tone, Prosody> = {
+  instructions: { rate: 1, pitch: 1, volume: 1 },
+  countdown: { rate: 1.1, pitch: 1.05, volume: 1 }, // crisp
+  go: { rate: 1.15, pitch: 1.15, volume: 1 }, // punchier
+  roundSummary: { rate: 1, pitch: 1, volume: 1 },
+  sessionSummary: { rate: 1, pitch: 1, volume: 1 },
+  praise: { rate: 0.92, pitch: 0.97, volume: 1 }, // a touch warmer and slower
+  alerts: { rate: 1, pitch: 0.95, volume: 1 }, // firm, neutral
+};
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+export function prosody(cat: Category, tone: Tone | undefined, userRate: number, style: VoiceStyle): Prosody {
+  const p = style === 'plain' ? PROSODY.instructions : PROSODY[tone ?? cat];
+  return { rate: clamp(userRate * p.rate, 0.5, 2), pitch: clamp(p.pitch, 0.8, 1.25), volume: clamp(p.volume, 0, 1) };
+}
+/** The radio blip only ever precedes these (never the countdown or alerts). */
+const BLIP: Category[] = ['roundSummary', 'sessionSummary'];
+const MAX_BLIP_MS = 600;
 
 export type UtteranceLike = {
   text: string; rate: number; voice: unknown; pitch?: number; volume?: number; lang?: string;
@@ -20,13 +46,19 @@ export type SynthLike = {
   addEventListener?: (type: 'voiceschanged', cb: () => void) => void;
   removeEventListener?: (type: 'voiceschanged', cb: () => void) => void;
 };
-export type SayOptions = { priority?: Priority; interrupt?: boolean; category?: Category };
+export type SayOptions = {
+  priority?: Priority; interrupt?: boolean; category?: Category; tone?: Tone;
+  /** Play the team-radio blip first (summaries only; ignored for other categories). */
+  earcon?: boolean;
+};
 export type AnnouncerOptions = {
   /** undefined = use window.speechSynthesis if present; null = unsupported. */
   synth?: SynthLike | null;
   createUtterance?: (text: string) => UtteranceLike;
   /** Page language used to rank voices; default navigator.language. */
   lang?: string;
+  /** Plays the radio blip; returns ms until it has finished (0 = not played, e.g. audio locked). */
+  earcon?: () => number;
 };
 
 export function createAnnouncer(o: AnnouncerOptions = {}) {
@@ -36,13 +68,15 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   const enabled: Record<Toggleable, boolean> = { instructions: true, countdown: true, roundSummary: true, sessionSummary: true };
   const startCbs = new Set<() => void>();
   const endCbs = new Set<() => void>();
-  type Item = { text: string; critical: boolean };
+  type Item = { text: string; critical: boolean; cat: Category; tone?: Tone; earcon: boolean };
   const queue: Item[] = [];
   let current: Item | null = null;
   let wd: ReturnType<typeof setTimeout> | null = null;
   const clearWd = () => { if (wd) clearTimeout(wd); wd = null; };
   let speaking = false;
   let rate = 1;
+  let style: VoiceStyle = 'engineer';
+  let radioBlip = true;
   let voiceName: string | null = null;
   const lang = o.lang ?? ((typeof navigator !== 'undefined' && navigator.language) || 'en-US');
   const voiceCbs = new Set<() => void>();
@@ -82,9 +116,10 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       const item = queue.shift()!;
       const u = make(item.text);
       const voice = active();
-      u.rate = rate;
-      u.pitch = 1;
-      u.volume = 1;
+      const p = prosody(item.cat, item.tone, rate, style);
+      u.rate = p.rate;
+      u.pitch = p.pitch;
+      u.volume = p.volume;
       u.voice = voice;
       u.lang = voice?.lang ?? lang;
       // Handlers of a cancelled/replaced utterance are ignored (browsers report 'interrupted' late).
@@ -95,22 +130,35 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
         next();
       };
       // Watchdog: some browsers never fire onend; estimate duration from length so ducking/suppression cannot stick.
+      // Radio blip: played only when this summary is really about to be spoken; speech waits for it.
+      let lead = 0;
+      if (item.earcon && radioBlip && BLIP.includes(item.cat)) {
+        try { lead = clamp(o.earcon?.() ?? 0, 0, MAX_BLIP_MS); } catch { /* no blip */ }
+      }
       clearWd();
       wd = setTimeout(() => {
         if (current !== item) return;
         try { synth.cancel(); } catch { /* ignore */ }
         done();
-      }, Math.min(30000, (400 + 90 * item.text.length) / rate));
+      }, lead + Math.min(30000, (400 + 90 * item.text.length) / p.rate));
       u.onend = done;
       u.onerror = done;
       current = item;
       setSpeaking(true);
-      try {
-        synth.speak(u);
-      } catch {
-        clearWd();
-        current = null;
-      }
+      const speakNow = () => {
+        try {
+          synth.speak(u);
+          return true;
+        } catch {
+          clearWd();
+          current = null;
+          return false;
+        }
+      };
+      if (lead > 0) {
+        // Interrupted or cancelled during the blip: current moved on, so this never speaks.
+        setTimeout(() => { if (current === item && !speakNow()) next(); }, lead);
+      } else speakNow();
     }
     if (!current && !queue.length) setSpeaking(false);
   }
@@ -125,7 +173,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       if (!synth || !text || (cat !== 'alerts' && !enabled[cat])) return false;
       // No local voice: the browser default may be a network voice, so never send results to it.
       if (networkOnly() && (cat === 'roundSummary' || cat === 'sessionSummary')) return false;
-      const item = { text, critical };
+      const item: Item = { text, critical, cat, tone: opt.tone, earcon: opt.earcon === true };
       const interrupt = opt.interrupt ?? critical;
       // Critical items and interrupting items go ahead of queued normal items (after earlier criticals).
       const firstNormal = queue.findIndex((q) => !q.critical);
@@ -144,7 +192,13 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     test() { this.say('Speech test. One, two, three.', { category: 'alerts' }); },
     setEnabled(c: Toggleable, on: boolean) { enabled[c] = on; },
     isEnabled(c: Category) { return c === 'alerts' || enabled[c]; },
-    setRate(r: number) { rate = Math.min(2, Math.max(0.5, r)); },
+    setRate(r: number) { rate = clamp(r, 0.5, 2); },
+    /** Engineer (race-radio wording, prosody) or Plain (terse wording, neutral prosody). In memory only. */
+    get style() { return style; },
+    setStyle(s: VoiceStyle) { style = s; },
+    /** Team-radio blip before round and session summaries; default on. In memory only. */
+    get radioBlip() { return radioBlip; },
+    setRadioBlip(on: boolean) { radioBlip = on; },
     setVoice(name: string | null) { voiceName = name; },
     voices(): VoiceInfo[] { return [...all()]; },
     /** Voices ordered best-first for the page language. */

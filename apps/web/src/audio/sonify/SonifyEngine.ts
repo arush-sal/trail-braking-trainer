@@ -2,8 +2,9 @@
 import { DEFAULT_GAIN, LatencyStats, clampGain } from '../synth/mapping';
 import { VisibilityGuard, outputLatencyMs, type VisibilityLike } from '../synth/env';
 import type { CtxLike, EngineState } from '../synth/ToneEngine';
-import { ALERT_SPECS, ScenePlanner, VOICE_IDS, type SonifyConfig, type VoiceId, type VoiceParams } from './plan';
+import { ALERT_SPECS, EARCON_SPEC, ScenePlanner, VOICE_IDS, type SonifyConfig, type VoiceId, type VoiceParams } from './plan';
 import type { AudioAlert, AudioScene } from './types';
+import type { AlertSpec } from './plan';
 
 const TC = 0.02; // param glide (s)
 const TC_FREQ = 0.015;
@@ -13,6 +14,7 @@ const VOICE_SCALE = 0.5; // headroom: several voices may sum
 const ALERT_BUS = 0.6;
 const ROUGH_HZ = 40; // 30-70 Hz AM is perceived as roughness
 const PARTIAL_MAX = 0.5;
+const EARCON_GAP = 0.03; // s of silence between a sounding alert and the radio blip
 
 type Voice = { osc: OscillatorNode; osc2: OscillatorNode; g2: GainNode; body: GainNode; rough: OscillatorNode; roughD: GainNode; pulse: GainNode; pul: OscillatorNode; pulD: GainNode; level: GainNode };
 
@@ -28,6 +30,7 @@ export class SonifyEngine {
   private vol = DEFAULT_GAIN;
   private muted = false;
   private lastNow = NaN;
+  private busFreeAt = 0; // ctx time when the last scheduled one-shot ends
   private disposed = false;
   private listeners = new Set<(s: EngineState) => void>();
 
@@ -118,7 +121,24 @@ export class SonifyEngine {
   /** One-shot alert, scheduled immediately; not affected by duck. */
   alert(a: AudioAlert) {
     if (!this.ctx || !this.bus || this.disposed) return;
-    const c = this.ctx, spec = ALERT_SPECS[a.kind], t0 = c.currentTime;
+    this.play(ALERT_SPECS[a.kind], this.ctx.currentTime);
+    this.alertLatency.add(performance.now() - a.atMs);
+  }
+
+  /**
+   * Team-radio blip before a spoken summary (the announcer calls this). Scheduled after any alert
+   * still sounding, never counted as an alert. Returns ms until it has finished, 0 if not played.
+   */
+  earcon(): number {
+    if (!this.ctx || !this.bus || this.disposed || this.state !== 'running') return 0;
+    const now = this.ctx.currentTime;
+    const t0 = this.busFreeAt > now ? this.busFreeAt + EARCON_GAP : now;
+    this.play(EARCON_SPEC, t0);
+    return Math.ceil((this.busFreeAt - now) * 1000);
+  }
+
+  private play(spec: AlertSpec, t0: number) {
+    const c = this.ctx!;
     for (const n of spec.notes) {
       const osc = c.createOscillator(), env = c.createGain();
       const s = t0 + n.atMs / 1000, e = s + n.durMs / 1000;
@@ -128,11 +148,11 @@ export class SonifyEngine {
       env.gain.linearRampToValueAtTime(spec.gain, s + 0.005);
       env.gain.setValueAtTime(spec.gain, Math.max(s + 0.005, e - 0.02));
       env.gain.linearRampToValueAtTime(0, e);
-      osc.connect(env); env.connect(this.bus);
+      osc.connect(env); env.connect(this.bus!);
       osc.onended = () => { osc.disconnect(); env.disconnect(); };
       osc.start(s); osc.stop(e + 0.02);
+      this.busFreeAt = Math.max(this.busFreeAt, e);
     }
-    this.alertLatency.add(performance.now() - a.atMs);
   }
 
   silence() {
