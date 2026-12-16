@@ -17,12 +17,12 @@
 .dsteps li + li::before { content: ""; position: absolute; left: calc(-1 * var(--s7) + 6px); top: 50%; width: calc(var(--s7) - 12px); height: 1px; background: var(--line); }
 
 /* reset the generic restyle of view content (app.css :where(.view) rules) for this layout */
-.dv label, .view .sheet label { margin: 0; }
+.dv label, .sheet label { margin: 0; }
 .dv .switch-row label, .dv .check { font-weight: 400; font-size: var(--fs-body); flex-wrap: nowrap; }
-.dv ul, .dv ol, .view .sheet ul, .view .sheet ol { padding-left: 0; }
+.dv ul, .dv ol, .sheet ul, .sheet ol { padding-left: 0; }
 .dv .howto { padding-left: 1.4em; }
-.dv h3, .view .sheet h3 { margin-top: 0; }
-.dv .disclose[open] > summary, .view .sheet details[open] > summary { margin-bottom: 0; }
+.dv h3, .sheet h3 { margin-top: 0; }
+.dv .disclose[open] > summary, .sheet details[open] > summary { margin-bottom: 0; }
 .dv select.input { appearance: auto; padding-right: var(--s3); background-image: none; }
 
 /* ---------- sections ---------- */
@@ -173,9 +173,9 @@
 
 /* ---------- summary rows ---------- */
 .dvrows { display: grid; gap: 0; max-width: 980px; }
-.dvrows .setline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s6); padding: var(--s4) 0; border-bottom: 1px solid var(--divider); margin: 0; }
-.dvrows .setline__text { flex: 1 1 360px; color: var(--muted); }
-.dvrows .setline__text strong { display: inline-block; min-width: 88px; color: var(--text); }
+.dvrows .setline { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s3); padding: var(--s5) 0; border-bottom: 1px solid var(--divider); margin: 0; }
+.dvrows .setline__text { display: grid; gap: var(--s2); color: var(--muted); }
+.dvrows .setline__text strong { color: var(--text); }
 .dvfoot { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2) var(--s5); padding-top: var(--s5); }
 .dvfoot .btn--link { cursor: pointer; font-weight: 700; min-height: 44px; }
 .dvfoot .dvfoot__quiet { color: var(--muted); font-weight: 400; }
@@ -282,9 +282,7 @@
 .ddev { padding-bottom: var(--s4); }
 @media (max-width: 600px) {
   .srccards { grid-template-columns: 1fr; }
-  .view .sheet .btn, .view .sheet .input, .view .sheet .check { min-height: 44px; }
+  .sheet .btn, .sheet .input, .sheet .check { min-height: 44px; }
 }
-.dv .sheet [aria-label="Microphone status"] .badge { height: auto; min-height: 28px; padding-block: 4px; white-space: normal; line-height: 1.3; }
-.setsep { border: 0; border-top: 1px solid var(--divider); margin: var(--s4) 0; }
+.sheet [aria-label="Microphone status"] .badge { height: auto; min-height: 28px; padding-block: 4px; white-space: normal; line-height: 1.3; }
 .dvhint { padding-top: var(--s5); }
-.dvrows .setline:last-child { border-bottom: 0; }

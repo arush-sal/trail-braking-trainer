@@ -63,7 +63,6 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
           {row('Voice', voiceSummary(voice.status, voice.supported), 'voice', 'Set up voice')}
           {row('Speech', speechSummary({ supported: announcer.supported, style: announcer.style, enabled }), 'speech', 'Change speech')}
         </section>
-        <hr className="setsep" />
         <p className="dvfoot"><Button variant="link" onClick={() => setSheet('diag')}>Diagnostics</Button>
           {setup.available && !askForget && <Button ref={(el) => focusOnce(el, focusForget)} variant="link" className="dvfoot__quiet" onClick={() => { setAskForget(true); focusCancel.current = true; }}>Forget saved setup</Button>}
           <span className="hint">Hardware is unverified until recorded in docs/validation-log.md.</span></p>

@@ -56,8 +56,19 @@ describe('UK female default (lang en-GB)', () => {
   });
   it('a natural en-GB female beats a robotic en-GB voice; novelty stays last', () => {
     expect(names(rankVoices([gb('eSpeak British Female'), gb('Zarvox'), gb('Microsoft Sonia Online (Natural)'), v('Plain', 'en-US')], GB))).toEqual([
-      'Microsoft Sonia Online (Natural)', 'eSpeak British Female', 'Plain', 'Zarvox']);
+      'Microsoft Sonia Online (Natural)', 'Plain', 'eSpeak British Female', 'Zarvox']);
     expect(top([gb('espeak-ng en-gb'), gb('Libby')])).toBe('Libby');
+  });
+  it('a robotic voice never beats a non-robotic English voice, whatever its locale or gender', () => {
+    expect(top([gb('eSpeak British Female'), gb('Daniel (Enhanced)')])).toBe('Daniel (Enhanced)');
+    expect(top([gb('espeak-ng en-gb'), v('Samantha (Enhanced)', 'en-US')])).toBe('Samantha (Enhanced)');
+    expect(top([gb('Microsoft Hazel Desktop - English (United Kingdom)'), v('Plain', 'en-US')])).toBe('Plain');
+    expect(names(rankVoices([gb('Zarvox'), gb('espeak-ng'), gb('Microsoft Hazel Desktop'), v('Plain', 'en-US')], GB))).toEqual(['Plain', 'Microsoft Hazel Desktop', 'espeak-ng', 'Zarvox']);
+  });
+  it('Sonia (Natural) beats everything with network consent; the best local en-GB female wins without it', () => {
+    const list = [gb('Microsoft Sonia Online (Natural) - English (United Kingdom)', false), gb('Microsoft Libby'), gb('Daniel (Enhanced)'), gb('Google UK English Female', false)];
+    expect(top(list)).toBe('Microsoft Sonia Online (Natural) - English (United Kingdom)');
+    expect(top(list.filter((x) => x.localService))).toBe('Microsoft Libby');
   });
   it('without en-GB voices it falls back to the best English voice', () => {
     expect(top([v('Plain', 'en-US'), v('Samantha (Enhanced)', 'en-US'), v('Google Deutsch', 'de-DE', false)])).toBe('Samantha (Enhanced)');
