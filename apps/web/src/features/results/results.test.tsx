@@ -106,6 +106,27 @@ describe('ResultsView (Debrief)', () => {
     expect(tiles.getByText('-120')).toBeTruthy();
     expect(tiles.getByText('early')).toBeTruthy();
   });
+  it('tiles: the channel is in the accessible name; steering values are marked provisional', () => {
+    const r = fixture();
+    r.rounds[0]!.accuracy.push(
+      { ...r.rounds[0]!.accuracy[0]!, id: 'accuracy.withinTolerance', label: 'Within tolerance', value: 0.97, unit: 'fraction', better: 'higher' },
+      { ...r.rounds[0]!.accuracy[0]!, id: 'accuracy.withinTolerance', label: 'Within tolerance', axis: 'steering', value: 0.91, unit: 'fraction', better: 'higher' },
+    );
+    render(<ResultsView results={r} />);
+    const tiles = within(screen.getByRole('group', { name: 'Selected round' }));
+    const dt = tiles.getByText('Mean abs. error').closest('dt')!;
+    const spoken = (el: Element) => { const c = el.cloneNode(true) as Element; c.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove()); return c.textContent!.replace(/\s+/g, ' ').trim(); };
+    expect(spoken(dt)).toMatch(/^Brake mean abs\. error$/i);
+    expect(tiles.getByText('steering 0.91').closest('dd')!.textContent).toMatch(/provisional/);
+  });
+  it('a steering headline tile is marked provisional', () => {
+    const r = fixture();
+    for (const rd of r.rounds) rd.accuracy = rd.accuracy.map((m) => ({ ...m, axis: 'steering' as const }));
+    render(<ResultsView results={r} />);
+    const dt = within(screen.getByRole('group', { name: 'Selected round' })).getByText('Mean abs. error').closest('dt')!;
+    expect(dt.textContent).toMatch(/provisional/);
+    expect(rounds()[0]!.textContent).toMatch(/steering mean error \(provisional\)/);
+  });
   it('tiles: N/A is N/A with its reason, never 0; absent metrics have no tile', () => {
     render(<ResultsView results={fixture()} />);
     pick(1); // self-paced: start delay N/A

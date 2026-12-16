@@ -6,7 +6,7 @@ import { Fragment, useId, useMemo, useRef, useState, useSyncExternalStore, type 
 import { fmtNum, linePath, ticks, unitShort } from './chartMath';
 import type { Axis } from '../../input/types';
 import type { Metric, Outcome, Recommendation, RoundResult, SessionResults } from '../../wasm/sessionBridge';
-import { Button, Disclosure, SegmentedControl, Switch } from '../../ui/components';
+import { Badge, Button, Disclosure, SegmentedControl, Switch } from '../../ui/components';
 
 const AXES: Axis[] = ['brake', 'steering', 'throttle'];
 const NAME: Record<Axis, string> = { brake: 'Brake', steering: 'Steering', throttle: 'Throttle' };
@@ -210,7 +210,7 @@ function Suggestion({ rec, onApply }: { rec: Recommendation; onApply?: (r: Recom
   );
 }
 
-type Tile = { key: string; label: string; ch?: Axis; m: Metric; sub?: string };
+type Tile = { key: string; label: string; ch?: Axis; m: Metric; sub?: string; subProv?: boolean };
 function tilesFor(r: RoundResult, primary: Axis): Tile[] {
   const mae = findM(r.accuracy, MAE_IDS, primary) ?? findM(r.accuracy, ['accuracy']);
   const tol = findM(r.accuracy, TOL_IDS, primary);
@@ -219,13 +219,14 @@ function tilesFor(r: RoundResult, primary: Axis): Tile[] {
   const end = findM(r.timing, ['timing.endDelay'], primary);
   const out: (Tile | null)[] = [
     mae ? { key: 'mae', label: 'Mean abs. error', ch: primary, m: mae, sub: 'lower is better' } : null,
-    tol ? { key: 'tol', label: 'Within tolerance', ch: primary, m: tol, sub: usable(steerTol) ? `steering ${steerTol.value.toFixed(2)}` : undefined } : null,
+    tol ? { key: 'tol', label: 'Within tolerance', ch: primary, m: tol, sub: usable(steerTol) ? `steering ${steerTol.value.toFixed(2)}` : undefined, subProv: usable(steerTol) } : null,
     start ? { key: 'start', label: 'Start delay', m: start } : null,
     end ? { key: 'end', label: 'End delay', m: end } : null,
   ];
   return out.filter((t): t is Tile => t !== null);
 }
 const when = (v: number) => (v > 0 ? 'late' : v < 0 ? 'early' : 'on time');
+const Prov = () => <Badge tone="sim" className="prov">provisional</Badge>;
 function tileValue(t: Tile): { v: string; unit?: string; sub?: string } {
   const m = t.m;
   if (!usable(m)) return { v: 'N/A', sub: m.reason ?? 'not applicable' };
@@ -333,7 +334,7 @@ export function ResultsView({ results, onApplyRecommendation }: { results: Sessi
         <section className="hlaps" aria-labelledby={`${ids}-laps`} {...rv()}>
           <div className="hlaps__head">
             <h2 id={`${ids}-laps`} className="hh2">Rounds</h2>
-            <span className="hlaps__col" aria-hidden="true"><span className={`ch ch--${LETTER[primary]}`}>{LETTER[primary].toUpperCase()}</span> MAE</span>
+            <span className="hlaps__col" aria-hidden="true"><span className={`ch ch--${LETTER[primary]}`}>{LETTER[primary].toUpperCase()}</span> MAE{primary === 'steering' && <Prov />}</span>
           </div>
           <ol className="hlaps__list" aria-label="Choose a round">
             {rounds.map((r, i) => {
@@ -347,7 +348,7 @@ export function ResultsView({ results, onApplyRecommendation }: { results: Sessi
                     <span className={`lap__out lap__out--${o.tone}`}><span className="lamp" aria-hidden="true" />{o.word}</span>
                     <span className="lap__mae">
                       {usable(m) ? <><span className="num">{fmtNum(m.value)}</span><small>{unitShort(m.unit)}</small></> : <span className="muted">n/a</span>}
-                      <span className="sr-only">, {primary} mean error</span>
+                      <span className="sr-only">, {primary} mean error{primary === 'steering' ? ' (provisional)' : ''}</span>
                     </span>
                   </button>
                 </li>
@@ -414,9 +415,12 @@ export function ResultsView({ results, onApplyRecommendation }: { results: Sessi
               const na = v.v === 'N/A';
               return (
                 <div key={t.key} className={cx('htile', na && 'is-na')} title={na ? v.sub : undefined}>
-                  <dt>{t.ch && <span className={`ch ch--${LETTER[t.ch]}`} aria-hidden="true">{LETTER[t.ch].toUpperCase()}</span>}{t.label}</dt>
+                  <dt>
+                    {t.ch && <><span className={`ch ch--${LETTER[t.ch]}`} aria-hidden="true">{LETTER[t.ch].toUpperCase()}</span><span className="sr-only">{NAME[t.ch]} </span></>}
+                    <span>{t.label}</span>{t.ch === 'steering' && <Prov />}
+                  </dt>
                   <dd><span className="htile__v num">{v.v}</span>{v.unit && <small>{v.unit}</small>}</dd>
-                  {v.sub && <dd className="htile__sub">{v.sub}</dd>}
+                  {v.sub && <dd className="htile__sub"><span>{v.sub}</span>{t.subProv && !na && <Prov />}</dd>}
                 </div>
               );
             })}

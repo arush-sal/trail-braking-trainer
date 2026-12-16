@@ -101,3 +101,5 @@
   .guide { gap: var(--s7); }
   .gsec h2 { font-size: 22px; }
 }
+.mini-g { grid-template-columns: 22px 64px auto auto; }
+.mini-g__prov { padding: 0 6px; font-size: 11px; }

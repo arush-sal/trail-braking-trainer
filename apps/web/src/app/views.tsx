@@ -1,6 +1,6 @@
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { href, navigate, type Path } from './route';
-import { Button, Chev } from '../ui/components';
+import { Badge, Button, Chev } from '../ui/components';
 import { Dial, Pedal, show } from '../features/train/InputsPanel';
 import { LED_ZONES, ledStates, type Values } from '../features/train/live';
 import type { Snapshot } from '../wasm/sessionBridge';
@@ -38,9 +38,10 @@ export function Illustration({ className }: { className?: string }) {
   );
 }
 
-function LiveDash({ values, snap }: { values: Values; snap: Snapshot }) {
-  const [frozen, setFrozen] = useState<Values | null>(null);
-  const v = frozen ?? values;
+function LiveDash(live: { values: Values; snap: Snapshot }) {
+  // Pause freezes the whole frame (input and target together), so deviation, LEDs and notches stay consistent.
+  const [frozen, setFrozen] = useState<{ values: Values; snap: Snapshot } | null>(null);
+  const { values: v, snap } = frozen ?? live;
   const a = snap.primary;
   const tgt = snap.state === 'ACTIVE' && a ? snap.target?.values?.[a] : undefined;
   const pp = a && tgt !== undefined && v[a] !== null ? Math.round((v[a]! - tgt) * 100) : null;
@@ -50,14 +51,14 @@ function LiveDash({ values, snap }: { values: Values; snap: Snapshot }) {
       <div className="mini__bar">
         <span className="badge badge--ok"><span className="lamp" aria-hidden="true" />Live input</span>
         {pp !== null && <span className="leds leds--mini" aria-hidden="true">{LED_ZONES.map((z, i) => <span key={i} className="led" data-z={z} data-l={leds[i] || undefined} />)}</span>}
-        <Button variant="ghost" size="sm" className="mini__pause" aria-pressed={frozen !== null} onClick={() => setFrozen(frozen ? null : values)}>
+        <Button variant="ghost" size="sm" className="mini__pause" aria-pressed={frozen !== null} onClick={() => setFrozen(frozen ? null : { values: live.values, snap: live.snap })}>
           {frozen ? 'Resume live view' : 'Pause live view'}
         </Button>
       </div>
       <p className="mini__say">{snap.state === 'ACTIVE' ? `Round ${snap.round} of ${snap.rounds}` : 'Open Train to follow a target'}</p>
       <div className="mini__gauges">
         <div className="mini-g"><span className="ch ch--b" aria-hidden="true">B</span><span className="sr-only">Brake</span><Pedal a="brake" v={v.brake} target={a === 'brake' ? tgt : undefined} /><span className="mini-g__v num">{show('brake', v.brake)}</span></div>
-        <div className="mini-g"><span className="ch ch--s" aria-hidden="true">S</span><span className="sr-only">Steering</span><Dial v={v.steering} target={a === 'steering' ? tgt : undefined} /><span className="mini-g__v num">{show('steering', v.steering)}</span></div>
+        <div className="mini-g"><span className="ch ch--s" aria-hidden="true">S</span><span className="sr-only">Steering</span><Dial v={v.steering} target={a === 'steering' ? tgt : undefined} /><span className="mini-g__v num">{show('steering', v.steering)}</span><Badge tone="sim" className="mini-g__prov">provisional</Badge></div>
         {pp !== null && <p className="mini__dev"><span className="num">{pp > 0 ? '+' : ''}{pp} pp</span> from target</p>}
       </div>
       <figcaption id="mini-cap" className="mini__cap">Your live input. Hardware unverified.</figcaption>

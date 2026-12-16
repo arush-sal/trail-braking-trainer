@@ -42,6 +42,33 @@ describe('Main', () => {
     rerender(<MainContent values={{ brake: 0.42, steering: null, throttle: null }} snap={snap} />);
     expect(screen.getByText('+2 pp')).toBeTruthy();
   });
+  it('pause freezes the whole frame: input, target, deviation, LEDs and notch stay consistent', () => {
+    const at = (brake: number, tgt: number): [Snapshot, { brake: number; steering: null; throttle: null }] => [
+      { ...IDLE, state: 'ACTIVE', round: 1, rounds: 3, primary: 'brake', target: { values: { brake: tgt } } as Snapshot['target'] },
+      { brake, steering: null, throttle: null },
+    ];
+    const [s1, v1] = at(0.5, 0.5);
+    const { container, rerender } = render(<MainContent values={v1} snap={s1} />);
+    const leds = () => [...container.querySelectorAll('.leds .led')].map((l) => l.getAttribute('data-l') ?? '').join(',');
+    const notch = () => (container.querySelector('.pedal') as HTMLElement).style.getPropertyValue('--target');
+    expect(screen.getByText('0 pp')).toBeTruthy();
+    const before = leds();
+    fireEvent.click(screen.getByRole('button', { name: /pause/i }));
+    const [s2, v2] = at(0.5, 0.2); // the target moves while paused
+    rerender(<MainContent values={v2} snap={s2} />);
+    expect(screen.getByText('0 pp')).toBeTruthy();
+    expect(screen.queryByText('+30 pp')).toBeNull();
+    expect(leds()).toBe(before);
+    expect(notch()).toBe('0.500');
+    fireEvent.click(screen.getByRole('button', { name: /resume/i }));
+    expect(screen.getByText('+30 pp')).toBeTruthy();
+    expect(notch()).toBe('0.200');
+  });
+  it('marks the live steering readout as provisional', () => {
+    render(<MainContent values={{ brake: 0.4, steering: 0.2, throttle: null }} snap={IDLE} />);
+    const row = screen.getByText('+20%').closest('.mini-g')!;
+    expect(within(row as HTMLElement).getByText('provisional')).toBeTruthy();
+  });
   it('three quick start steps linking Device, Train, History and three What you train cards', () => {
     render(<MainContent values={NONE} snap={IDLE} />);
     const steps = within(screen.getByRole('list', { name: 'Quick start' })).getAllByRole('listitem');
