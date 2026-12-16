@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
 const DIST = join(process.cwd(), 'apps/web/dist'); // playwright runs from the repo root
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.json': 'application/json', '.svg': 'image/svg+xml',
-  '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
+  '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.txt': 'text/plain; charset=utf-8',
 };
 
 function loadRules(): [string, Record<string, string>][] {
@@ -84,6 +84,8 @@ test('a gamepad session runs to the results graphs under the CSP without violati
   // No test hooks in this bundle: a fake Gamepad drives the real Gamepad adapter (tests/e2e/input.ts).
   await fakeGamepad(page, { sweep: true });
   await serveDist(page);
+  const clips: string[] = []; // Built-in voice clips (ADR 0015): fetched under connect-src 'self', decoded and played
+  page.on('requestfinished', (r) => { if (r.url().endsWith('.mp3')) clips.push(new URL(r.url()).pathname); });
   await page.goto('/device');
   await mapFakeBrake(page);
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
@@ -100,6 +102,8 @@ test('a gamepad session runs to the results graphs under the CSP without violati
   // The live chart renders (per-frame SVG attribute writes) and the gauges fill via CSSOM.
   await expect(page.locator('.train path.c-actual.c-b')).toHaveAttribute('d', /^M[\d.]+ [\d.]+L/, { timeout: 10_000 });
   await expect(page.locator('.train .c-playhead-label text')).toHaveText(/^\d+\.\d s$/);
+  expect(clips.length).toBeGreaterThan(0); // preloaded at Enable sound; the Go call plays from one
+  expect(clips.every((c) => /^\/assets\/[\w-]+\.mp3$/.test(c))).toBe(true);
   expect(await violations(page)).toEqual([]);
   await page.getByRole('link', { name: 'open History' }).click({ timeout: 20_000 });
   const results = page.getByRole('region', { name: 'Session results' });

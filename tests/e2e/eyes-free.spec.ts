@@ -7,6 +7,7 @@ import { closeSettings, driver, openDeviceSheet, setupSession } from './input';
 // Runs against the e2e-mode bundle (`make test-e2e`), the only build that carries window.__tbtTest.
 type Hook = {
   phrases: string[];
+  voicePaths: { text: string; path: 'clip' | 'synth' | 'live' }[];
   alerts: { kind: string; latencyMs: number; scheduled: boolean }[];
   events: { kind: string; to?: string; outcome?: string }[];
   snapshot: () => { state: string } | null;
@@ -103,6 +104,33 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   expect(t.phrases.join(' ')).not.toMatch(/overlap/i);
 
   expect(foreign()).toEqual([]);
+});
+
+test('Built-in voice: the countdown and Go play as pre-rendered clips, never through speechSynthesis', async ({ page, browserName }) => {
+  test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    const w = window as unknown as { __synthSaid: string[] };
+    w.__synthSaid = [];
+    const speak = speechSynthesis.speak.bind(speechSynthesis);
+    speechSynthesis.speak = (u: SpeechSynthesisUtterance) => { w.__synthSaid.push(u.text); speak(u); };
+  });
+  const clipRequests: string[] = [];
+  page.on('response', (r) => { if (r.url().endsWith('.mp3')) clipRequests.push(`${r.status()} ${new URL(r.url()).pathname}`); });
+  await setup(page, '40% brake hold (timed, B)', 1);
+  await page.keyboard.press('g');
+  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(() => page.evaluate(() => window.__tbtTest!.voicePaths.some((p) => /^Go\b/.test(p.text)))).toBe(true);
+  const t = await hook(page);
+  const synthSaid = await page.evaluate(() => (window as unknown as { __synthSaid: string[] }).__synthSaid);
+  // The phrase tap still records the exact text; the path field says how it was delivered.
+  expect(t.phrases).toEqual(expect.arrayContaining(['1', expect.stringMatching(/^Go\b/)]));
+  const countdown = t.voicePaths.filter((p) => p.text === '1' || /^Go\b/.test(p.text));
+  expect(countdown.map((p) => p.path)).toEqual(['clip', 'clip']);
+  expect(synthSaid.filter((x) => x === '1' || /^Go\b/.test(x))).toEqual([]);
+  // Hashed same-origin files (never data: URLs).
+  expect(clipRequests.length).toBeGreaterThan(0);
+  expect(clipRequests.every((r) => /^200 \/assets\/[\w-]+\.mp3$/.test(r))).toBe(true);
 });
 
 test('keyboard-only commands: pause, resume, complete (self-paced), skip, stop', async ({ page, browserName }) => {

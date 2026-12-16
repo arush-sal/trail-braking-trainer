@@ -49,6 +49,8 @@ export class SonifyEngine {
   get interrupted() { return (this.ctx?.state as string | undefined) === 'interrupted'; }
 
   get volume() { return this.vol; }
+  /** The session AudioContext (null while locked); the Built-in voice plays its clips on it. */
+  get context(): CtxLike | null { return this.disposed ? null : this.ctx; }
   get state(): EngineState {
     if (!this.ctx) return 'locked';
     const s = this.ctx.state as string;

@@ -79,6 +79,22 @@ describe('ControlsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /test voice/i }));
     expect(test).toHaveBeenCalled();
   });
+  it('Voice: Built-in (default) / System voice / Screen reader drives the announcer; Screen reader hides the audio-only controls', () => {
+    const a = createAnnouncer({ synth: { speaking: false, speak() {}, cancel() {}, getVoices: () => [{ name: 'A', lang: 'en-GB', localService: true }] }, createUtterance: (text) => ({ text, rate: 1, voice: null, onstart: null, onend: null, onerror: null }) });
+    render(<SpeechPanel announcer={a} />);
+    const group = screen.getByRole('group', { name: 'Voice' });
+    const radio = (n: RegExp) => within(group).getByRole('radio', { name: n }) as HTMLInputElement;
+    expect(radio(/built-in/i).checked).toBe(true);
+    expect(screen.getByRole('combobox', { name: /voice/i })).toBeTruthy(); // fallback voice for lines without a clip
+    fireEvent.click(radio(/system voice/i));
+    expect(a.voiceMode).toBe('system');
+    expect(screen.getByRole('checkbox', { name: /allow network voices/i })).toBeTruthy();
+    fireEvent.click(radio(/screen reader/i));
+    expect(a.voiceMode).toBe('screenreader');
+    expect(screen.queryByRole('combobox', { name: /voice/i })).toBeNull();
+    expect(screen.queryByRole('slider', { name: /speech rate/i })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Voice style' })).toBeTruthy(); // the style applies in every mode
+  });
   it('voice style (Engineer default / Plain) and radio blip toggle drive the announcer', () => {
     const a = createAnnouncer({ synth: { speaking: false, speak() {}, cancel() {}, getVoices: () => [] }, createUtterance: (text) => ({ text, rate: 1, voice: null, onstart: null, onend: null, onerror: null }) });
     render(<ControlsPanel bindings={mkBindings()} voice={mkVoice() as never} announcer={a} />);

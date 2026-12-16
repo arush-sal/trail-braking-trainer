@@ -12,3 +12,4 @@ test-results/
 playwright-report/
 dist-release/
 deploy/.cloudflare/
+tools/voice/.cache/

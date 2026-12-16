@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { COUNTDOWN_MAX, FIXED_LINES, PRELOAD_LINES } from './fixed';
+import { BANK } from './bank';
+import * as say from './phrases';
+import { commandFailed } from '../../app/recovery';
+import { COMMANDS } from '../../controls/dispatcher';
+
+describe('fixed lines (pre-rendered voice clips)', () => {
+  it('covers the countdown, every Go variant and the critical alerts with their exact spoken text', () => {
+    for (let n = 1; n <= COUNTDOWN_MAX; n++) expect(FIXED_LINES).toContain(say.countdown(n));
+    for (const t of ['Go', 'Go!', 'Go, go!', 'Go now!', 'Input source lost.', 'Input source lost. Check the device.', 'Brake input lost.',
+      'Steering input restored.', 'Throttle input lost.', 'Session stopped.', 'Session stopped. Standing down.', 'Paused.', 'Resumed. Back to it.',
+      'Say stop again to confirm.', 'Audio paused. Press enable audio.', 'Voice commands on.', 'Microphone denied. Use buttons.',
+      'Cannot pause now.', 'Cannot skip right now.', 'Cannot stop at this point.', 'Cannot start. No live input.',
+      'Cannot start. Steering not available from this source.', 'Speech test. One, two, three.', 'Chequered flag. Session complete.',
+      'mega, right on the trace', 'Clean every round.', 'Tidy session, that.'])
+      expect(FIXED_LINES).toContain(t);
+    for (const c of COMMANDS) {
+      expect(FIXED_LINES).toContain(say.commandRejected(c));
+      for (const f of BANK.rejected) expect(FIXED_LINES).toContain(f({ cmd: c }));
+      expect(FIXED_LINES).toContain(commandFailed(c, 'no live input source'));
+    }
+  });
+  it('has no run-time numbers or unfilled slots, and no duplicates', () => {
+    const nums = new Set(Array.from({ length: COUNTDOWN_MAX }, (_, i) => String(i + 1)));
+    for (const t of FIXED_LINES) {
+      expect(t).not.toMatch(/undefined|null|NaN/);
+      if (!nums.has(t)) expect(t).not.toMatch(/\d/);
+    }
+    expect(new Set(FIXED_LINES).size).toBe(FIXED_LINES.length);
+  });
+  it('preloads a subset: countdown, Go and critical alerts', () => {
+    for (const t of PRELOAD_LINES) expect(FIXED_LINES).toContain(t);
+    expect(PRELOAD_LINES).toEqual(expect.arrayContaining(['3', '2', '1', 'Go', 'Go!', 'Input source lost.', 'Session stopped.']));
+  });
+});

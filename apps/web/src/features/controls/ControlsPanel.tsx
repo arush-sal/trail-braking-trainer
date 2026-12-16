@@ -3,7 +3,7 @@
 import { memo, useEffect, useReducer, useState } from 'react';
 import { ACTIONS, ACTION_LABEL, type Action, type Bindings } from '../../controls/bindings';
 import type { Voice } from '../../controls/voice';
-import { TOGGLEABLE, type Announcer, type Toggleable, type VoiceStyle } from '../../audio/speech/announcer';
+import { TOGGLEABLE, type Announcer, type Toggleable, type VoiceMode, type VoiceStyle } from '../../audio/speech/announcer';
 import { Badge, Button, SegmentedControl, Slider, Switch } from '../../ui/components';
 import { keyName } from '../device/summaries';
 
@@ -11,6 +11,12 @@ const TOGGLE_LABEL: Record<Toggleable, string> = {
   instructions: 'Exercise instructions', countdown: 'Countdown', roundSummary: 'Round summaries', sessionSummary: 'Session summary',
 };
 const STYLES: { value: VoiceStyle; label: string }[] = [{ value: 'engineer', label: 'Engineer' }, { value: 'plain', label: 'Plain' }];
+const MODES: { value: VoiceMode; label: string }[] = [{ value: 'builtin', label: 'Built-in' }, { value: 'system', label: 'System voice' }, { value: 'screenreader', label: 'Screen reader' }];
+const MODE_HINT: Record<VoiceMode, string> = {
+  builtin: 'Our own voice for countdown, calls and alerts. Lines with numbers use the system voice below.',
+  system: 'Your browser or system voice for everything.',
+  screenreader: 'No speech audio: lines go to your screen reader.',
+};
 const MIC_TEXT: Record<Voice['status'], string> = {
   idle: 'Voice commands off.',
   listening: 'Listening for commands.',
@@ -140,6 +146,7 @@ export const SpeechPanel = memo(function SpeechPanel({ announcer }: { announcer:
   const [voiceName, setVoiceName] = useState(announcer.selectedVoice ?? ''); // the announcer keeps the choice across sheet open/close
   const [showAll, setShowAll] = useState(false);
   const [net, setNet] = useState(announcer.allowNetwork);
+  const [mode, setMode] = useState(announcer.voiceMode);
 
   const ranked = announcer.rankedVoices();
   const prefix = announcer.lang.toLowerCase().split('-')[0]!;
@@ -153,7 +160,12 @@ export const SpeechPanel = memo(function SpeechPanel({ announcer }: { announcer:
 
   return (
     <>
-      {!announcer.supported && <p role="status">Speech output is not available in this browser. Audio tones still work.</p>}
+      <SegmentedControl legend="Voice" name="voice-mode" value={mode} options={MODES}
+        onChange={(v) => { announcer.setVoiceMode(v); setMode(announcer.voiceMode); }} />
+      <p className="hint">{MODE_HINT[mode]}</p>
+      {!announcer.supported && mode !== 'screenreader' && (
+        <p role="status">Speech output is not available in this browser. {mode === 'builtin' ? 'The Built-in voice still speaks the countdown, calls and alerts.' : 'Audio tones still work.'}</p>
+      )}
       <fieldset className="spk">
         <legend className="label">Speak</legend>
         {TOGGLEABLE.map((c) => (
@@ -162,11 +174,11 @@ export const SpeechPanel = memo(function SpeechPanel({ announcer }: { announcer:
         ))}
         <p className="hint">Source loss, errors and command rejections are always spoken.</p>
       </fieldset>
-      {announcer.supported && (
+      <SegmentedControl legend="Voice style" name="voice-style" value={style} options={STYLES}
+        onChange={(v) => { announcer.setStyle(v); setStyle(announcer.style); setBlip(announcer.radioBlip); }} />
+      <p className="hint">{style === 'engineer' ? 'Team radio, coaching cues.' : 'Brief, facts only.'}</p>
+      {announcer.supported && mode !== 'screenreader' && (
         <>
-          <SegmentedControl legend="Voice style" name="voice-style" value={style} options={STYLES}
-            onChange={(v) => { announcer.setStyle(v); setStyle(announcer.style); setBlip(announcer.radioBlip); }} />
-          <p className="hint">{style === 'engineer' ? 'Team radio, coaching cues.' : 'Brief, facts only.'}</p>
           <Switch label="Radio blip before summaries (off by default in Plain)" checked={blip} onChange={(v) => { announcer.setRadioBlip(v); setBlip(announcer.radioBlip); }} />
           <Slider label="Speech rate" value={rate} min={0.5} max={2} step={0.1} format={(v) => v.toFixed(1)}
             onChange={(r) => { announcer.setRate(r); setRate(announcer.rate); }} />
@@ -193,9 +205,9 @@ export const SpeechPanel = memo(function SpeechPanel({ announcer }: { announcer:
           {announcer.networkOnly && (
             <p role="status">No local voice is installed. Round and session summaries are not spoken. Countdown and alerts use the browser default voice, which may be a network voice.</p>
           )}
-          <Button variant="outline" className="vstart" onClick={() => announcer.test()}>Test voice</Button>
         </>
       )}
+      {(announcer.supported || mode !== 'system') && <Button variant="outline" className="vstart" onClick={() => announcer.test()}>Test voice</Button>}
     </>
   );
 });

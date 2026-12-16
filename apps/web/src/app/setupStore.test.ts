@@ -14,7 +14,7 @@ const full: Setup = {
   mappings: { brake },
   keys: [{ code: 'KeyK', action: 'start' }],
   buttons: [{ deviceId: brake.deviceId, index: 3, action: 'skip' }],
-  speech: { enabled: { instructions: false, countdown: true, roundSummary: true, sessionSummary: false }, style: 'plain', radioBlip: true, rate: 1.2, voice: 'Daniel', allowNetwork: true },
+  speech: { enabled: { instructions: false, countdown: true, roundSummary: true, sessionSummary: false }, style: 'plain', radioBlip: true, rate: 1.2, voice: 'Daniel', allowNetwork: true, mode: 'screenreader' },
   volume: 0.2,
 };
 
@@ -42,12 +42,22 @@ describe('parseSetup (strict: anything bad, unknown or old is ignored, never thr
     ['unknown action', JSON.stringify({ ...full, keys: [{ code: 'KeyK', action: 'eject' }] })],
     ['bad key code', JSON.stringify({ ...full, keys: [{ code: '<script>', action: 'start' }] })],
     ['bad style', JSON.stringify({ ...full, speech: { ...full.speech, style: 'robot' } })],
+    ['unknown voice mode', JSON.stringify({ ...full, speech: { ...full.speech, mode: 'robot' } })],
     ['rate out of range', JSON.stringify({ ...full, speech: { ...full.speech, rate: 9 } })],
     ['volume out of range', JSON.stringify({ ...full, volume: 3 })],
     ['missing speech', JSON.stringify({ ...full, speech: undefined })],
   ])('rejects %s', (_, raw) => {
     expect(parseSetup(raw as string | null)).toBeNull();
   });
+});
+
+describe('voice mode migration (setups saved before the Built-in voice)', () => {
+  const old = (sp: Partial<Setup['speech']>) => { const rest: Partial<Setup['speech']> = { ...full.speech, ...sp }; delete rest.mode; return JSON.stringify({ ...full, speech: rest }); };
+  it('defaults to Built-in, keeps System voice for a user who had picked a voice', () => {
+    expect(parseSetup(old({ voice: null }))!.speech.mode).toBe('builtin');
+    expect(parseSetup(old({ voice: 'Daniel' }))!.speech.mode).toBe('system');
+  });
+  it('the default setup is Built-in', () => expect(DEFAULT_SETUP.speech.mode).toBe('builtin'));
 });
 
 describe('createSetupStore', () => {

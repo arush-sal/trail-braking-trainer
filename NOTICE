@@ -1,0 +1,20 @@
+Trail Braking Trainer
+Copyright the Trail Braking Trainer authors. Licensed as described in LICENSE.
+
+Third-party material shipped in the web bundle
+-----------------------------------------------
+
+Built-in voice clips (apps/web/src/audio/voice/cori/*.mp3)
+  Rendered at build time with Piper (https://github.com/OHF-Voice/piper1-gpl)
+  using the voice model en_GB-cori-high from
+  https://huggingface.co/rhasspy/piper-voices (revision
+  58a8b9408e89ae616f72cdef2df05ebce43aa58d).
+  Voice: "Cori", UK English female, trained by Bryce Beattie on LibriVox
+  recordings. Dataset licence: public domain (per the model card,
+  https://huggingface.co/rhasspy/piper-voices/blob/58a8b9408e89ae616f72cdef2df05ebce43aa58d/en/en_GB/cori/high/MODEL_CARD).
+  Piper itself (GPL-3.0-or-later) is a build-time tool only and is not
+  distributed (docs/adr/0015-built-in-voice-prerendered-clips.md).
+
+Fonts (apps/web/public/fonts/)
+  Atkinson Hyperlegible and Barlow Condensed, SIL Open Font License 1.1; the
+  licence texts ship alongside the fonts.

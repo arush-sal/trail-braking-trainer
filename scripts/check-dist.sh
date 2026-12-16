@@ -12,3 +12,10 @@ if hits="$(grep -rlF -e "$markers" "$dist")"; then
   echo "$hits" >&2
   exit 1
 fi
+# Built-in voice clips must ship as same-origin files (ADR 0015): a data: URL would be blocked by
+# connect-src 'self' and bloat the JS.
+if hits="$(grep -rlE 'data:audio/' "$dist")"; then
+  echo "bundle $dist inlines audio as data: URLs (voice clips must stay files):" >&2
+  echo "$hits" >&2
+  exit 1
+fi

@@ -61,7 +61,7 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
         <section className="dvrows" aria-label="Keys, voice and speech">
           {row('Keys', keysSummary(bindings.list()), 'keys', 'Customize keys')}
           {row('Voice', voiceSummary(voice.status, voice.supported), 'voice', 'Set up voice')}
-          {row('Speech', speechSummary({ supported: announcer.supported, style: announcer.style, enabled }), 'speech', 'Change speech')}
+          {row('Speech', speechSummary({ supported: announcer.supported, mode: announcer.voiceMode, style: announcer.style, enabled }), 'speech', 'Change speech')}
         </section>
         <p className="dvfoot"><Button variant="link" onClick={() => setSheet('diag')}>Diagnostics</Button>
           {setup.available && !askForget && <Button ref={(el) => focusOnce(el, focusForget)} variant="link" className="dvfoot__quiet" onClick={() => { setAskForget(true); focusCancel.current = true; }}>Forget saved setup</Button>}

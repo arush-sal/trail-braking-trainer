@@ -39,3 +39,4 @@ export const micState = (s: MicState) => MIC[s];
 export const commandRejected = (c: Command) => `Cannot ${c} now.`;
 export const confirmStop = () => 'Say stop again to confirm.';
 export const audioSuspended = () => 'Audio paused. Press enable audio.';
+export const speechTest = () => 'Speech test. One, two, three.';

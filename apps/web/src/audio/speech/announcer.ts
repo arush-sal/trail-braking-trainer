@@ -6,6 +6,8 @@ export const TOGGLEABLE: Toggleable[] = ['instructions', 'countdown', 'roundSumm
 
 import { rankVoices, type VoiceInfo } from './voices';
 import type { VoiceStyle } from './bank';
+import { speechTest } from './phrases';
+import type { ClipPlayer, ClipPlayback } from '../voice/clips';
 export type { VoiceInfo, VoiceStyle };
 
 /** Per-utterance colour on top of the category: the "Go" call and praise after a good round. */
@@ -54,7 +56,21 @@ export type SayOptions = {
   /** Play the team-radio blip first (summaries only; ignored for other categories). */
   earcon?: boolean;
 };
+/** Built-in: pre-rendered clips for fixed lines, speechSynthesis for the rest. System: speechSynthesis only. Screen reader: aria-live text, no audio. */
+export type VoiceMode = 'builtin' | 'system' | 'screenreader';
+export const VOICE_MODES: VoiceMode[] = ['builtin', 'system', 'screenreader'];
+/** How a line was delivered (test tap). */
+export type SpeechPath = 'clip' | 'synth' | 'live';
+/** Longest wait for a clip that is still loading before speechSynthesis takes the line (the countdown is time-bound). */
+const CLIP_WAIT_MS = { countdown: 150, critical: 500, normal: 1500 };
+
 export type AnnouncerOptions = {
+  /** Built-in voice clips (absent: speechSynthesis only). */
+  clips?: ClipPlayer;
+  /** Screen reader mode: sends each line to an aria-live region (critical = assertive). */
+  live?: (text: string, critical: boolean) => void;
+  /** Every line as it starts, with how it was delivered. */
+  onUtter?: (text: string, path: SpeechPath) => void;
   /** undefined = use window.speechSynthesis if present; null = unsupported. */
   synth?: SynthLike | null;
   createUtterance?: (text: string) => UtteranceLike;
@@ -80,6 +96,12 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   let wd: ReturnType<typeof setTimeout> | null = null;
   const clearWd = () => { if (wd) clearTimeout(wd); wd = null; };
   let speaking = false;
+  let mode: VoiceMode = 'builtin';
+  let playing: ClipPlayback | null = null; // the current item's clip
+  const stopClip = () => { playing?.stop(); playing = null; };
+  /** Stop whatever the current item is sounding (a clip fades out; speech is cancelled). */
+  const stopCurrent = () => { stopClip(); try { synth?.cancel(); } catch { /* ignore */ } };
+  const clipFor = (text: string) => mode === 'builtin' && !!o.clips?.has(text) && o.clips.ready();
   let rate = 1;
   let style: VoiceStyle = 'engineer';
   let radioBlip = true;
@@ -121,24 +143,18 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   };
 
   function next() {
-    while (synth && !current && queue.length) {
+    while (!current && queue.length) {
       const item = queue.shift()!;
-      const u = make(item.text);
-      const voice = active();
-      const p = prosody(item.cat, item.tone, rate, style);
-      u.rate = p.rate;
-      u.pitch = p.pitch;
-      u.volume = p.volume;
-      u.voice = voice;
-      u.lang = voice?.lang ?? lang;
-      // Handlers of a cancelled/replaced utterance are ignored (browsers report 'interrupted' late).
+      const clip = clipFor(item.text);
+      if (!clip && !synth) continue;
+      // Handlers of a cancelled/replaced utterance or clip are ignored (browsers report 'interrupted' late).
       const done = () => {
         if (current !== item) return;
         clearWd();
+        playing = null;
         current = null;
         next();
       };
-      // Watchdog: some browsers never fire onend; estimate duration from length so ducking/suppression cannot stick.
       // Radio blip: played only when this summary is really about to be spoken; speech waits for it.
       let lead = 0;
       if (item.earcon && radioBlip && BLIP.includes(item.cat)) {
@@ -148,36 +164,83 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
           if (h && lead > 0) blip = h;
         } catch { /* no blip */ }
       }
-      clearWd();
-      wd = setTimeout(() => {
-        if (current !== item) return;
-        try { synth.cancel(); } catch { /* ignore */ }
-        done();
-      }, lead + Math.min(30000, (400 + 90 * item.text.length) / p.rate));
-      u.onend = done;
-      u.onerror = done;
       current = item;
       setSpeaking(true);
-      const speakNow = () => {
-        try {
-          synth.speak(u);
-          return true;
-        } catch {
-          clearWd();
-          current = null;
-          return false;
-        }
-      };
-      if (lead > 0) {
-        // Interrupted or cancelled during the blip: current moved on, so this never speaks.
-        setTimeout(() => {
-          if (current !== item) return;
-          blip = null;
-          if (!speakNow()) next();
-        }, lead);
-      } else speakNow();
+      if (clip) playClip(item, lead, done);
+      else if (!speakSynth(item, lead, done)) current = null;
     }
     if (!current && !queue.length) setSpeaking(false);
+  }
+
+  /** speechSynthesis path. False when speak() threw (the item is dropped). */
+  function speakSynth(item: Item, lead: number, done: () => void): boolean {
+    if (!synth) { done(); return true; }
+    const u = make(item.text);
+    const voice = active();
+    const p = prosody(item.cat, item.tone, rate, style);
+    u.rate = p.rate;
+    u.pitch = p.pitch;
+    u.volume = p.volume;
+    u.voice = voice;
+    u.lang = voice?.lang ?? lang;
+    // Watchdog: some browsers never fire onend; estimate duration from length so ducking/suppression cannot stick.
+    clearWd();
+    wd = setTimeout(() => {
+      if (current !== item) return;
+      try { synth.cancel(); } catch { /* ignore */ }
+      done();
+    }, lead + Math.min(30000, (400 + 90 * item.text.length) / p.rate));
+    u.onend = done;
+    u.onerror = done;
+    const speakNow = () => {
+      try {
+        synth.speak(u);
+        o.onUtter?.(item.text, 'synth');
+        return true;
+      } catch {
+        clearWd();
+        current = null;
+        return false;
+      }
+    };
+    if (lead > 0) {
+      // Interrupted or cancelled during the blip: current moved on, so this never speaks.
+      setTimeout(() => {
+        if (current !== item) return;
+        blip = null;
+        if (!speakNow()) next();
+      }, lead);
+      return true;
+    }
+    return speakNow();
+  }
+
+  /** Built-in clip path (prosody does not apply). A clip that is not decoded yet is awaited briefly, else speechSynthesis speaks the line. */
+  function playClip(item: Item, lead: number, done: () => void) {
+    const clips = o.clips!;
+    let settled = false;
+    const start = (buf: AudioBuffer | null) => {
+      if (settled || current !== item) return;
+      settled = true;
+      clearWd();
+      if (!buf || !clips.ready()) {
+        if (!speakSynth(item, 0, done)) { current = null; next(); }
+        return;
+      }
+      wd = setTimeout(() => { if (current === item) { stopClip(); done(); } }, buf.duration * 1000 + 1000);
+      playing = clips.play(buf, done);
+      o.onUtter?.(item.text, 'clip');
+    };
+    const go = () => {
+      if (current !== item) return;
+      blip = null;
+      const hit = clips.peek(item.text);
+      if (hit) return start(hit);
+      wd = setTimeout(() => start(null), CLIP_WAIT_MS[item.cat === 'countdown' ? 'countdown' : item.critical ? 'critical' : 'normal']);
+      void clips.load(item.text).then(start);
+    };
+    if (lead > 0) setTimeout(go, lead);
+    else go();
   }
 
   return {
@@ -187,15 +250,22 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     say(text: string, opt: SayOptions = {}): boolean {
       const critical = opt.priority === 'critical';
       const cat = opt.category ?? (critical ? 'alerts' : 'instructions');
-      if (!synth || !text || (cat !== 'alerts' && !enabled[cat])) return false;
+      if (!text || (cat !== 'alerts' && !enabled[cat])) return false;
+      if (mode === 'screenreader') {
+        o.live?.(text, critical);
+        o.onUtter?.(text, 'live');
+        return true;
+      }
+      const clip = mode === 'builtin' && !!o.clips?.has(text);
+      if (!synth && !(clip && o.clips!.ready())) return false;
       // No local voice: the browser default may be a network voice, so never send results to it.
-      if (networkOnly() && (cat === 'roundSummary' || cat === 'sessionSummary')) return false;
+      if (!clip && networkOnly() && (cat === 'roundSummary' || cat === 'sessionSummary')) return false;
       const item: Item = { text, critical, cat, tone: opt.tone, earcon: opt.earcon === true };
       const interrupt = opt.interrupt ?? critical;
       // Critical items and interrupting items go ahead of queued normal items (after earlier criticals).
       const firstNormal = queue.findIndex((q) => !q.critical);
       queue.splice(critical || interrupt ? (firstNormal < 0 ? queue.length : firstNormal) : queue.length, 0, item);
-      if (interrupt && current) { current = null; clearWd(); stopBlip(); synth.cancel(); }
+      if (interrupt && current) { current = null; clearWd(); stopBlip(); stopCurrent(); }
       next();
       return true;
     },
@@ -204,10 +274,10 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       current = null;
       stopBlip();
       clearWd();
-      try { synth?.cancel(); } catch { /* ignore */ }
+      stopCurrent();
       setSpeaking(false);
     },
-    test() { this.say('Speech test. One, two, three.', { category: 'alerts' }); },
+    test() { this.say(speechTest(), { category: 'alerts' }); },
     setEnabled(c: Toggleable, on: boolean) { enabled[c] = on; changed(); },
     isEnabled(c: Category) { return c === 'alerts' || enabled[c]; },
     setRate(r: number) { rate = clamp(r, 0.5, 2); changed(); },
@@ -220,6 +290,11 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     /** null: follow the voice style again (Engineer on, Plain off). */
     setRadioBlip(on: boolean | null) { blipChosen = on !== null; radioBlip = on ?? style === 'engineer'; changed(); },
     get radioBlipChosen() { return blipChosen; },
+    /** Built-in (default), System voice or Screen reader. The voice style applies in every mode. */
+    get voiceMode() { return mode; },
+    setVoiceMode(m: VoiceMode) { if (m !== mode) this.cancel(); mode = m; this.preloadClips(); changed(); },
+    /** Decode the countdown, Go and critical-alert clips (call once audio is unlocked). */
+    preloadClips() { if (mode === 'builtin') o.clips?.preload(); },
     setVoice(name: string | null) { voiceName = name; changed(); },
     voices(): VoiceInfo[] { return [...all()]; },
     /** Voices ordered best-first for the page language. */

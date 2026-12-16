@@ -16,7 +16,7 @@ SYFT_SKIP := $(foreach d,.git .worktrees node_modules **/node_modules apps/web/d
 export SYFT_CHECK_FOR_APP_UPDATE := false
 
 .PHONY: help setup dev test lint build security clean \
-	test-e2e test-wasm perf sbom verify-dist package test-release test-dist scan-dist
+	test-e2e test-wasm perf sbom verify-dist package test-release test-dist scan-dist voice
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -98,6 +98,17 @@ scan-dist: ## Blocking Trivy (vuln+secret, HIGH/CRITICAL) on the packaged bundle
 	tar -xzf $(RELEASE_DIR)/$(REL_NAME)_web.tar.gz -C "$$d" --no-same-owner; \
 	trivy fs --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 "$$d"
 	trivy sbom --severity HIGH,CRITICAL --exit-code 1 $(RELEASE_DIR)/$(REL_NAME)_web.spdx.json
+
+VOICE_OUT := apps/web/src/audio/voice/cori
+VOICE_TMP := tools/voice/.cache
+voice: ## Re-render the Built-in voice clips + manifest (dev-only: Python 3.12+, network; ADR 0015)
+	mkdir -p $(VOICE_TMP)
+	[ -x $(VOICE_TMP)/venv/bin/python ] || python3 -m venv $(VOICE_TMP)/venv
+	$(VOICE_TMP)/venv/bin/pip install -q --require-hashes -r tools/voice/requirements.txt
+	npx rolldown tools/voice/lines.ts --format esm --file $(VOICE_TMP)/lines.mjs
+	node $(VOICE_TMP)/lines.mjs > $(VOICE_TMP)/lines.json
+	$(VOICE_TMP)/venv/bin/python -I tools/voice/render.py $(VOICE_TMP)/lines.json $(VOICE_OUT) $(VOICE_TMP)/model
+	npx vitest run --root apps/web src/audio/voice
 
 perf: build ## Performance measurements (headless Chromium) -> test-results/perf.json; soft budget check
 	VITE_APP_VERSION=$(VERSION) npm run build -w apps/web -- --mode e2e --outDir dist-e2e

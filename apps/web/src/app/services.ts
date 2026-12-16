@@ -2,7 +2,10 @@
 // Commands reach the session runner once the core has loaded (runnerRef).
 import { SonifyEngine } from '../audio/sonify/SonifyEngine';
 import type { AudioAlert } from '../audio/sonify/types';
-import { createAnnouncer, type AnnouncerOptions } from '../audio/speech/announcer';
+import { createAnnouncer, type AnnouncerOptions, type SpeechPath } from '../audio/speech/announcer';
+import { createClipPlayer, type ClipCtx } from '../audio/voice/clips';
+import { PRELOAD_LINES } from '../audio/speech/fixed';
+import { createLiveRegion } from '../audio/speech/liveRegion';
 import { audioSuspended, commandRejected, confirmStop, micState } from '../audio/speech/phrases';
 import type { CtxLike } from '../audio/synth/ToneEngine';
 import type { LatencySummary } from '../audio/synth/mapping';
@@ -23,6 +26,8 @@ export type HookAlert = AudioAlert & { latencyMs: number; scheduled: boolean };
 /** Test-only tap, compiled in only for the `--mode e2e` build. Arrays are bounded. */
 export type TestHook = {
   phrases: string[]; alerts: HookAlert[]; events: SessionEvent[];
+  /** Every line as it started, with how it was delivered (Built-in clip, speechSynthesis or live region). */
+  voicePaths: { text: string; path: SpeechPath }[];
   snapshot: () => unknown;
   audio: () => { state: string; updates: number; alertsScheduled: number; latency: LatencySummary; alertLatency: LatencySummary };
   /** Synthetic input driver; installed by App from src/testing/driver.ts (e2e build only). */
@@ -43,7 +48,18 @@ export function createServices(o: ServicesOptions = {}) {
   const sonify = new SonifyEngine(o.audioCtx);
   // The radio blip uses the session AudioContext (alert bus); 0 ms while audio is locked, so speech never waits.
   let store: ReturnType<typeof createSetupStore> | null = null; // created once every service it reads exists
-  const announcer = createAnnouncer({ synth: o.synth, createUtterance: o.createUtterance, earcon: () => sonify.earcon(), onChange: () => store?.schedule() });
+  // Built-in voice: clips play on the session AudioContext, straight to the output (not ducked, and
+  // like speechSynthesis not affected by the session volume or mute).
+  const clips = createClipPlayer({
+    ctx: () => { const c = sonify.context; return c && 'decodeAudioData' in c ? (c as unknown as ClipCtx) : null; },
+    preload: PRELOAD_LINES,
+  });
+  let live: ReturnType<typeof createLiveRegion> | null = null;
+  let utterTap: AnnouncerOptions['onUtter'];
+  const announcer = createAnnouncer({
+    synth: o.synth, createUtterance: o.createUtterance, earcon: () => sonify.earcon(), onChange: () => store?.schedule(),
+    clips, live: (t, c) => (live ??= createLiveRegion())(t, c), onUtter: (t, p) => utterTap?.(t, p),
+  });
   const runnerRef: { current: SessionRunner | null } = { current: null };
   let trainingMaps: Mappings = {};
   const dispatch = (c: Command, s: CommandSource): DispatchResult => {
@@ -68,7 +84,7 @@ export function createServices(o: ServicesOptions = {}) {
   const speech = (): SpeechSetup => ({
     enabled: Object.fromEntries(TOGGLEABLE.map((c) => [c, announcer.isEnabled(c)])) as SpeechSetup['enabled'],
     style: announcer.style, radioBlip: announcer.radioBlipChosen ? announcer.radioBlip : null,
-    rate: announcer.rate, voice: announcer.selectedVoice, allowNetwork: announcer.allowNetwork,
+    rate: announcer.rate, voice: announcer.selectedVoice, allowNetwork: announcer.allowNetwork, mode: announcer.voiceMode,
   });
   const applySpeech = (sp: SpeechSetup) => {
     for (const c of TOGGLEABLE) announcer.setEnabled(c, sp.enabled[c]);
@@ -77,6 +93,7 @@ export function createServices(o: ServicesOptions = {}) {
     announcer.setRate(sp.rate);
     announcer.setVoice(sp.voice);
     announcer.setAllowNetwork(sp.allowNetwork); // true only if the user ticked it before
+    announcer.setVoiceMode(sp.mode);
   };
   const st = createSetupStore({
     storage: o.storage === undefined ? browserStorage() : o.storage,
@@ -120,7 +137,7 @@ export function createServices(o: ServicesOptions = {}) {
   };
 
   // Eyes-free recovery cues (spec 8): voice failures and lost session audio are spoken, not only shown.
-  // Speech output does not go through the AudioContext, so it is still heard while that is suspended.
+  // Built-in clips need a running AudioContext; while it is suspended lines fall back to speechSynthesis, which is still heard.
   let micWas = voice.status;
   voice.subscribe(() => {
     const s = voice.status;
@@ -130,6 +147,7 @@ export function createServices(o: ServicesOptions = {}) {
   let audioWas = sonify.state;
   sonify.onState((s) => {
     if (audioWas === 'running' && (s === 'suspended' || s === 'closed')) announcer.say(audioSuspended(), { priority: 'critical' });
+    if (s === 'running') announcer.preloadClips(); // countdown, Go and critical alerts, as soon as audio is unlocked
     audioWas = s;
   });
 
@@ -159,7 +177,7 @@ export function createServices(o: ServicesOptions = {}) {
   // MODE is replaced at build time, so a production bundle drops this block (checked by make test-e2e).
   if (import.meta.env.MODE === 'e2e') {
     const h: TestHook = {
-      phrases: [], alerts: [], events: [],
+      phrases: [], alerts: [], events: [], voicePaths: [],
       snapshot: () => runnerRef.current?.getSnapshot() ?? null,
       audio: () => ({ state: sonify.state, updates: sonify.latency.summary().count, alertsScheduled: sonify.alertLatency.summary().count, latency: sonify.latency.summary(), alertLatency: sonify.alertLatency.summary() }),
     };
@@ -174,6 +192,7 @@ export function createServices(o: ServicesOptions = {}) {
         scheduled = n;
       }
     };
+    utterTap = (text, path) => keep(h.voicePaths, { text, path });
     hook = h;
     (globalThis as unknown as { __tbtTest?: TestHook }).__tbtTest = h;
   }

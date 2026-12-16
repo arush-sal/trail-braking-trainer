@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PROSODY, createAnnouncer, prosody, type UtteranceLike } from './announcer';
+import { createClipPlayer } from '../voice/clips';
+import { fakeClipCtx } from '../voice/fakeClipCtx';
 
 afterEach(() => vi.useRealTimers());
 
@@ -462,5 +464,152 @@ describe('announcer voice style, prosody and radio blip', () => {
       createAnnouncer({ synth, createUtterance: (text) => ({ text, rate: 1, pitch: 0, volume: 0, lang: '', voice: null, onstart: null, onend: null, onerror: null }) }).say('x');
       expect(spoken[0]!.lang).toBe('en-GB');
     });
+  });
+});
+
+describe('announcer voice modes: Built-in clips, System voice, Screen reader', () => {
+  const urls = new Map([['3', '/c/3.mp3'], ['2', '/c/2.mp3'], ['1', '/c/1.mp3'], ['Go', '/c/go.mp3'], ['Input source lost.', '/c/lost.mp3'], ['Paused.', '/c/p.mp3']]);
+  const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); };
+  function clipSetup(o: { preload?: string[] } = {}) {
+    const f = fakeClipCtx();
+    const clips = createClipPlayer({ urls, ctx: () => f.ctx, fetch: f.fetch, preload: o.preload });
+    const spoken: UtteranceLike[] = [];
+    const synth = {
+      speaking: false, speak: vi.fn((u: UtteranceLike) => { spoken.push(u); }), cancel: vi.fn(),
+      getVoices: () => [{ name: 'A', lang: 'en-GB', localService: true }],
+    };
+    const live: [string, boolean][] = [];
+    const paths: [string, string][] = [];
+    const a = createAnnouncer({
+      synth, clips, live: (t, c) => live.push([t, c]), onUtter: (t, p) => paths.push([t, p]),
+      createUtterance: (text) => ({ text, rate: 1, pitch: 0, volume: 0, lang: '', voice: null, onstart: null, onend: null, onerror: null }),
+    });
+    return { a, f, clips, synth, spoken, live, paths };
+  }
+  const bufText = (s: { buffer: unknown }) => (s.buffer as { text: string }).text;
+
+  it('defaults to Built-in; an exact manifest match plays the clip, anything else falls back to speechSynthesis', async () => {
+    const { a, f, synth, spoken, paths } = clipSetup();
+    expect(a.voiceMode).toBe('builtin');
+    expect(a.say('3', { category: 'countdown' })).toBe(true);
+    await flush();
+    expect(f.sources.map(bufText)).toEqual(['/c/3.mp3']);
+    expect(synth.speak).not.toHaveBeenCalled();
+    f.sources[0]!.end();
+    a.say('Round 3 complete.', { category: 'roundSummary' });
+    a.say('paused.'); // case differs: no exact match
+    await flush();
+    expect(texts(spoken)).toEqual(['Round 3 complete.']);
+    expect(paths).toEqual([['3', 'clip'], ['Round 3 complete.', 'synth']]);
+  });
+  it('preloaded clips start synchronously on the countdown event (no fetch wait)', async () => {
+    const { a, f, clips } = clipSetup({ preload: ['3', '2', '1', 'Go'] });
+    clips.preload();
+    await flush();
+    a.say('3', { category: 'countdown', interrupt: true });
+    expect(f.sources.map(bufText)).toEqual(['/c/3.mp3']);
+    expect(f.sources[0]!.started).toEqual([10]);
+  });
+  it('countdown: the next number replaces a still-playing clip with a short fade; none is dropped', async () => {
+    const { a, f, clips, paths } = clipSetup({ preload: ['3', '2', '1', 'Go'] });
+    clips.preload();
+    await flush();
+    for (const t of ['3', '2', '1']) a.say(t, { category: 'countdown', interrupt: true });
+    a.say('Go', { category: 'countdown', interrupt: true, tone: 'go' });
+    expect(f.sources.map(bufText)).toEqual(['/c/3.mp3', '/c/2.mp3', '/c/1.mp3', '/c/go.mp3']);
+    expect(f.sources.slice(0, 3).every((s) => s.stopped.length === 1)).toBe(true); // faded out, then stopped
+    expect(f.sources[3]!.stopped).toEqual([]);
+    expect(paths.map((p) => p[1])).toEqual(['clip', 'clip', 'clip', 'clip']);
+  });
+  it('ducking hooks fire for clips: start on play, end when the queue drains', async () => {
+    const { a, f } = clipSetup();
+    const s = vi.fn(), e = vi.fn();
+    a.onStart(s); a.onEnd(e);
+    a.say('Paused.');
+    a.say('3', { category: 'countdown' });
+    expect(s).toHaveBeenCalledTimes(1);
+    await flush();
+    f.sources[0]!.end();
+    await flush();
+    expect(e).not.toHaveBeenCalled();
+    f.sources[1]!.end();
+    expect(e).toHaveBeenCalledTimes(1);
+    expect(a.speaking).toBe(false);
+  });
+  it('a critical clip interrupts a speechSynthesis line and jumps the queue; priority order is kept', async () => {
+    const { a, f, synth, spoken } = clipSetup();
+    a.say('long line one'); a.say('two');
+    a.say('Input source lost.', { priority: 'critical' });
+    expect(synth.cancel).toHaveBeenCalled();
+    await flush();
+    expect(f.sources.map(bufText)).toEqual(['/c/lost.mp3']);
+    f.sources[0]!.end();
+    expect(texts(spoken)).toEqual(['long line one', 'two']);
+  });
+  it('a clip that cannot load falls back to speechSynthesis; audio locked or suspended uses speechSynthesis directly', async () => {
+    const { a, f, spoken, paths } = clipSetup();
+    f.fetch.mockResolvedValueOnce({ ok: false, arrayBuffer: async () => new ArrayBuffer(0) });
+    a.say('Paused.');
+    await flush();
+    expect(texts(spoken)).toEqual(['Paused.']);
+    spoken[0]!.onend?.();
+    f.raw.state = 'suspended';
+    a.say('3', { category: 'countdown' });
+    expect(texts(spoken)).toEqual(['Paused.', '3']);
+    expect(paths.map((p) => p[1])).toEqual(['synth', 'synth']);
+  });
+  it('a slow clip is not waited for beyond the countdown budget', async () => {
+    vi.useFakeTimers();
+    const { a, f, spoken } = clipSetup();
+    f.fetch.mockImplementationOnce(() => new Promise(() => {}));
+    a.say('3', { category: 'countdown' });
+    vi.advanceTimersByTime(200);
+    expect(texts(spoken)).toEqual(['3']);
+  });
+  it('cancel() stops a playing clip', async () => {
+    const { a, f } = clipSetup();
+    a.say('3');
+    await flush();
+    a.cancel();
+    expect(f.sources[0]!.stopped).toHaveLength(1);
+    expect(a.speaking).toBe(false);
+  });
+  it('Built-in works without speechSynthesis for clip lines only', async () => {
+    const f = fakeClipCtx();
+    const a = createAnnouncer({ synth: null, clips: createClipPlayer({ urls, ctx: () => f.ctx, fetch: f.fetch }) });
+    expect(a.say('3', { category: 'countdown' })).toBe(true);
+    expect(a.say('Round 1 complete.', { category: 'roundSummary' })).toBe(false);
+  });
+  it('System voice: today\'s speechSynthesis behaviour, clips never play', async () => {
+    const { a, f, spoken, paths } = clipSetup();
+    a.setVoiceMode('system');
+    a.say('3', { category: 'countdown' });
+    await flush();
+    expect(f.sources).toEqual([]);
+    expect(texts(spoken)).toEqual(['3']);
+    expect(spoken[0]!.lang).toBe('en-GB');
+    expect(paths).toEqual([['3', 'synth']]);
+  });
+  it('Screen reader: no speech audio; polite live region, critical lines assertive; style and toggles still apply', async () => {
+    const { a, f, synth, live, paths } = clipSetup();
+    const s = vi.fn(); a.onStart(s);
+    a.setVoiceMode('screenreader');
+    expect(a.say('Paused.')).toBe(true);
+    expect(a.say('Input source lost.', { priority: 'critical' })).toBe(true);
+    a.setEnabled('countdown', false);
+    expect(a.say('3', { category: 'countdown' })).toBe(false);
+    await flush();
+    expect(live).toEqual([['Paused.', false], ['Input source lost.', true]]);
+    expect(synth.speak).not.toHaveBeenCalled();
+    expect(f.sources).toEqual([]);
+    expect(s).not.toHaveBeenCalled(); // nothing to duck under
+    expect(paths.map((p) => p[1])).toEqual(['live', 'live']);
+  });
+  it('switching mode stops what is playing; onChange fires', () => {
+    const changed = vi.fn();
+    const a = createAnnouncer({ synth: null, onChange: changed });
+    a.setVoiceMode('system');
+    expect(a.voiceMode).toBe('system');
+    expect(changed).toHaveBeenCalled();
   });
 });

@@ -27,13 +27,14 @@ describe('voiceSummary', () => {
 
 describe('speechSummary', () => {
   const all = { instructions: true, countdown: true, roundSummary: true, sessionSummary: true };
-  it('names the style and the spoken categories', () => {
-    expect(speechSummary({ supported: true, style: 'engineer', enabled: all })).toBe('Engineer voice; instructions, countdown and summaries on.');
-    expect(speechSummary({ supported: true, style: 'plain', enabled: { ...all, countdown: false, sessionSummary: false } }))
-      .toBe('Plain voice; instructions and round summaries on.');
-    expect(speechSummary({ supported: true, style: 'engineer', enabled: { instructions: false, countdown: false, roundSummary: false, sessionSummary: false } }))
-      .toBe('Engineer voice; only alerts are spoken.');
-    expect(speechSummary({ supported: false, style: 'engineer', enabled: all })).toBe('Speech output is not available in this browser.');
+  it('names the voice, the style and the spoken categories', () => {
+    expect(speechSummary({ supported: true, mode: 'builtin', style: 'engineer', enabled: all })).toBe('Built-in voice, Engineer style; instructions, countdown and summaries on.');
+    expect(speechSummary({ supported: true, mode: 'system', style: 'plain', enabled: { ...all, countdown: false, sessionSummary: false } }))
+      .toBe('System voice, Plain style; instructions and round summaries on.');
+    expect(speechSummary({ supported: true, mode: 'screenreader', style: 'engineer', enabled: { instructions: false, countdown: false, roundSummary: false, sessionSummary: false } }))
+      .toBe('Screen reader, Engineer style; only alerts are announced.');
+    expect(speechSummary({ supported: false, mode: 'system', style: 'engineer', enabled: all })).toBe('Speech output is not available in this browser.');
+    expect(speechSummary({ supported: false, mode: 'builtin', style: 'engineer', enabled: all })).toBe('Built-in voice, Engineer style; instructions, countdown and summaries on.');
   });
 });
 

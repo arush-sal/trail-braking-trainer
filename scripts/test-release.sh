@@ -89,6 +89,8 @@ while IFS= read -r marker; do
   rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && printf 'x="%s"\n' "$marker" >>"$tmp/t/assets/app.js"
   expect_fail "check-dist rejects $marker" "test-only code" "$root/scripts/check-dist.sh" "$tmp/t"
 done <"$root/scripts/test-only-markers.txt"
+rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && echo 'u="data:audio/mpeg;base64,SUQz"' >>"$tmp/t/assets/app.js"
+expect_fail "check-dist rejects a voice clip inlined as a data: URL" "inlines audio" "$root/scripts/check-dist.sh" "$tmp/t"
 rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && echo 'w.__tbtTest=h' >>"$tmp/t/assets/app.js"
 mkdir -p "$tmp/p" && cp "$tmp/a/${name}_web.spdx.json" "$tmp/a/${name}_source.spdx.json" "$tmp/p/"
 expect_fail "package refuses a bundle with test hooks" "test-only code" env DIST="$tmp/t" "$root/scripts/package-release.sh" "$V" "$tmp/p"

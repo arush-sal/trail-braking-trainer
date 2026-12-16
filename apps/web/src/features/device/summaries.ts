@@ -2,7 +2,7 @@
 // each is unit-tested; the view re-renders them from the live services.
 import { ACTIONS, type Action } from '../../controls/bindings';
 import type { Voice } from '../../controls/voice';
-import type { Toggleable, VoiceStyle } from '../../audio/speech/announcer';
+import type { Toggleable, VoiceMode, VoiceStyle } from '../../audio/speech/announcer';
 import type { Mappings } from '../../input/gamepad/adapter';
 import type { Mapping } from '../../input/gamepad/normalize';
 import type { Axis } from '../../input/types';
@@ -31,16 +31,17 @@ const MIC: Record<Voice['status'], string> = {
 export const voiceSummary = (status: Voice['status'], supported: boolean) => (supported ? MIC[status] : MIC.unsupported);
 
 const and = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : (xs[0] ?? ''));
-export function speechSummary({ supported, style, enabled }: { supported: boolean; style: VoiceStyle; enabled: Record<Toggleable, boolean> }) {
-  if (!supported) return 'Speech output is not available in this browser.';
+const MODE: Record<VoiceMode, string> = { builtin: 'Built-in voice', system: 'System voice', screenreader: 'Screen reader' };
+export function speechSummary({ supported, mode, style, enabled }: { supported: boolean; mode: VoiceMode; style: VoiceStyle; enabled: Record<Toggleable, boolean> }) {
+  if (!supported && mode === 'system') return 'Speech output is not available in this browser.';
   const on: string[] = [];
   if (enabled.instructions) on.push('instructions');
   if (enabled.countdown) on.push('countdown');
   if (enabled.roundSummary && enabled.sessionSummary) on.push('summaries');
   else if (enabled.roundSummary) on.push('round summaries');
   else if (enabled.sessionSummary) on.push('session summary');
-  const who = style === 'plain' ? 'Plain voice' : 'Engineer voice';
-  return on.length ? `${who}; ${and(on)} on.` : `${who}; only alerts are spoken.`;
+  const who = `${MODE[mode]}, ${style === 'plain' ? 'Plain' : 'Engineer'} style`;
+  return on.length ? `${who}; ${and(on)} on.` : `${who}; only alerts are ${mode === 'screenreader' ? 'announced' : 'spoken'}.`;
 }
 
 export type SourceKind = 'gamepad' | 'gt7' | 'test';

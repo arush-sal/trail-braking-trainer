@@ -2,7 +2,7 @@
 // validated JSON. Only setup lives here; session results, traces, metrics and drills never do (R-027).
 // Bad, unknown or old data is ignored (fresh start). Without storage it degrades to tab-only.
 import { ACTIONS, DEFAULT_KEYS, type Action } from '../controls/bindings';
-import { TOGGLEABLE, type Toggleable, type VoiceStyle } from '../audio/speech/announcer';
+import { TOGGLEABLE, VOICE_MODES, type Toggleable, type VoiceMode, type VoiceStyle } from '../audio/speech/announcer';
 import { DEFAULT_GAIN, MAX_GAIN } from '../audio/synth/mapping';
 import type { Mappings } from '../input/gamepad/adapter';
 import type { Mapping } from '../input/gamepad/normalize';
@@ -19,6 +19,8 @@ export type SpeechSetup = {
   rate: number; voice: string | null;
   /** Set only by the user's explicit "Allow network voices". */
   allowNetwork: boolean;
+  /** Built-in clips, System voice or Screen reader. Absent in setups saved before it existed (migrated on load). */
+  mode: VoiceMode;
 };
 export type Setup = {
   v: 1;
@@ -34,7 +36,7 @@ export const DEFAULT_SETUP: Setup = {
   v: 1, source: 'gamepad', mappings: {},
   keys: Object.entries(DEFAULT_KEYS).map(([code, action]) => ({ code, action })),
   buttons: [],
-  speech: { enabled: { instructions: true, countdown: true, roundSummary: true, sessionSummary: true }, style: 'engineer', radioBlip: null, rate: 1, voice: null, allowNetwork: false },
+  speech: { enabled: { instructions: true, countdown: true, roundSummary: true, sessionSummary: true }, style: 'engineer', radioBlip: null, rate: 1, voice: null, allowNetwork: false, mode: 'builtin' },
   volume: DEFAULT_GAIN,
 };
 
@@ -55,7 +57,8 @@ const mapping = (m: unknown): m is Mapping =>
   && num(m.min, -1, 1) && num(m.max, -1, 1) && (m.min as number) < (m.max as number) && num(m.center, -1, 1)
   && num(m.deadzone, 0, 0.99) && (m.calibrated === undefined || bool(m.calibrated));
 const speech = (s: unknown): s is SpeechSetup =>
-  obj(s, ['enabled', 'style', 'radioBlip', 'rate', 'voice', 'allowNetwork'])
+  obj(s, ['enabled', 'style', 'radioBlip', 'rate', 'voice', 'allowNetwork'], ['mode'])
+  && (s.mode === undefined || VOICE_MODES.includes(s.mode as VoiceMode))
   && obj(s.enabled, TOGGLEABLE) && TOGGLEABLE.every((k) => bool((s.enabled as O)[k]))
   && (s.style === 'engineer' || s.style === 'plain') && (s.radioBlip === null || bool(s.radioBlip))
   && num(s.rate, 0.5, 2) && (s.voice === null || str(s.voice, ANY, 256)) && bool(s.allowNetwork);
@@ -73,6 +76,9 @@ export function parseSetup(raw: string | null): Setup | null {
   if (!Array.isArray(keys) || keys.length > 64 || !keys.every((k) => obj(k, ['code', 'action']) && str(k.code, /^[A-Za-z0-9]+$/, 32) && action(k.action))) return null;
   if (!Array.isArray(buttons) || buttons.length > 64 || !buttons.every((b) => obj(b, ['deviceId', 'index', 'action']) && str(b.deviceId, ANY, 512) && int(b.index, 255) && action(b.action))) return null;
   if (!speech(d.speech) || !num(d.volume, 0, MAX_GAIN)) return null;
+  // Saved before the voice setting: Built-in, unless the user had chosen a system voice by name.
+  const sp = d.speech as SpeechSetup;
+  sp.mode ??= sp.voice === null ? 'builtin' : 'system';
   return d as Setup;
 }
 

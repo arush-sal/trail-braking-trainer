@@ -1,0 +1,5 @@
+# Dev-only clip renderer (ADR 0015). Never bundled, never run in CI. Compile with:
+#   uv pip compile requirements.in --generate-hashes --python-version 3.12 -o requirements.txt
+piper-tts==1.9.2
+numpy==2.5.5
+imageio-ffmpeg==0.8.2

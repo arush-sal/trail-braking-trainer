@@ -126,6 +126,7 @@ describe('saved setup (tbt.setup.v1)', () => {
     a.announcer.setEnabled('countdown', false);
     a.announcer.setAllowNetwork(true);
     a.announcer.setVoice('Daniel');
+    a.announcer.setVoiceMode('screenreader');
     a.sonify.setVolume(0.2);
     a.setup.changed();
     a.setup.setSource('gt7');
@@ -137,11 +138,28 @@ describe('saved setup (tbt.setup.v1)', () => {
     expect(b.bindings.list().keys).toContainEqual({ code: 'KeyK', action: 'start' });
     expect(b.bindings.list().buttons).toEqual([{ deviceId: 'Wheel#0', index: 3, action: 'skip' }]);
     expect([b.announcer.style, b.announcer.rate, b.announcer.isEnabled('countdown'), b.announcer.allowNetwork, b.announcer.selectedVoice]).toEqual(['plain', 1.25, false, true, 'Daniel']);
+    expect(b.announcer.voiceMode).toBe('screenreader');
     expect(b.announcer.radioBlipChosen).toBe(false); // never toggled: still follows the style
     expect(b.sonify.volume).toBe(0.2);
     expect(b.setup.source).toBe('gt7');
     expect(b.setup.saved?.mappings).toEqual({ brake: mapping });
     vi.useRealTimers();
+  });
+
+  it('a setup saved before the voice setting loads as Built-in; Screen reader lines reach the live region, not speech', () => {
+    const { m, storage } = store();
+    const old = { v: 1, source: 'gamepad', mappings: {}, keys: [], buttons: [], volume: 0.2,
+      speech: { enabled: { instructions: true, countdown: true, roundSummary: true, sessionSummary: true }, style: 'plain', radioBlip: null, rate: 1, voice: null, allowNetwork: false } };
+    m.set('tbt.setup.v1', JSON.stringify(old));
+    const s = fakeSynth();
+    const a = createServices({ ...s.speech, storage });
+    expect(a.announcer.voiceMode).toBe('builtin');
+    a.announcer.setVoiceMode('screenreader');
+    a.announcer.say('Paused.');
+    a.announcer.say('Input source lost.', { priority: 'critical' });
+    expect(s.spoken).toEqual([]);
+    expect(document.querySelector('[aria-live="polite"]')!.textContent).toBe('Paused.');
+    expect(document.querySelector('[aria-live="assertive"]')!.textContent).toBe('Input source lost.');
   });
 
   it('the test source is never saved; consent is not invented', () => {

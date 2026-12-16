@@ -466,7 +466,7 @@ describe('DeviceView', () => {
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
     expect(screen.getByText('G start, Space pause/resume, Enter complete, S skip, Esc stop.')).toBeTruthy();
     expect(screen.getByText(/^Voice$/).parentElement!.textContent).toMatch(/Voice commands off\.|Not supported/);
-    expect(screen.getByText(/^Speech$/).parentElement!.textContent).toBe('Speech Speech output is not available in this browser.');
+    expect(screen.getByText(/^Speech$/).parentElement!.textContent).toBe('Speech Built-in voice, Engineer style; instructions, countdown and summaries on.'); // no speechSynthesis here: the Built-in voice still speaks fixed lines
     for (const [btn, title] of [['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']]) {
       press(screen.getByRole('button', { name: btn! }));
       expect(screen.getByRole('dialog', { name: title })).toBeTruthy();
