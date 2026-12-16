@@ -174,7 +174,7 @@ export const SpeechPanel = memo(function SpeechPanel({ announcer }: { announcer:
             <label className="field">
               <span className="label">Voice</span>
               <select className="input" value={voiceName} onChange={(e) => { setVoiceName(e.target.value); announcer.setVoice(e.target.value || null); }}>
-                <option value=''>Automatic{auto && voiceName === '' ? ` (${auto.name})` : ''}</option>
+                <option value=''>Automatic{auto && voiceName === '' ? ` (${auto.name}, ${auto.lang})` : ''}</option>
                 {voices.map((v) => <option key={v.name} value={v.name} disabled={v.localService !== true && !net}>{v.name} ({v.lang}, {v.localService === undefined ? 'unknown' : v.localService ? 'local' : 'network'})</option>)}
               </select>
             </label>

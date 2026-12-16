@@ -424,4 +424,43 @@ describe('announcer voice style, prosody and radio blip', () => {
     b.a.setStyle('plain');
     expect(b.a.radioBlip).toBe(true);
   });
+
+  describe('UK female default', () => {
+    const gbVoices = [
+      { name: 'Google UK English Female', lang: 'en-GB', localService: false },
+      { name: 'Daniel', lang: 'en-GB', localService: true },
+      { name: 'Samantha', lang: 'en-US', localService: true },
+    ];
+    const mk = (opts: { lang?: string } = {}) => {
+      const spoken: UtteranceLike[] = [];
+      const synth = { speaking: false, speak: vi.fn((u: UtteranceLike) => void spoken.push(u)), cancel: vi.fn(), getVoices: () => gbVoices };
+      const a = createAnnouncer({ synth, ...opts, createUtterance: (text) => ({ text, rate: 1, pitch: 0, volume: 0, lang: '', voice: null, onstart: null, onend: null, onerror: null }) });
+      return { a, spoken };
+    };
+    it('defaults to en-GB whatever the browser locale is', () => {
+      vi.stubGlobal('navigator', { language: 'de-DE' });
+      try { expect(mk().a.lang).toBe('en-GB'); } finally { vi.unstubAllGlobals(); }
+    });
+    it('skips a network-only UK female without consent, takes it with consent', () => {
+      const { a, spoken } = mk();
+      expect(a.activeVoice()?.name).toBe('Daniel'); // best LOCAL voice by the same order (en-GB before en-US)
+      a.say('x');
+      expect(spoken[0]).toMatchObject({ lang: 'en-GB' });
+      a.setAllowNetwork(true);
+      expect(a.activeVoice()?.name).toBe('Google UK English Female');
+    });
+    it('an explicit choice overrides the default', () => {
+      const { a, spoken } = mk();
+      a.setVoice('Samantha');
+      a.say('x');
+      expect((spoken[0]!.voice as { name: string }).name).toBe('Samantha');
+      expect(spoken[0]!.lang).toBe('en-US');
+    });
+    it('with no voice at all, utterances still carry en-GB', () => {
+      const spoken: UtteranceLike[] = [];
+      const synth = { speaking: false, speak: (u: UtteranceLike) => void spoken.push(u), cancel() {}, getVoices: () => [] };
+      createAnnouncer({ synth, createUtterance: (text) => ({ text, rate: 1, pitch: 0, volume: 0, lang: '', voice: null, onstart: null, onend: null, onerror: null }) }).say('x');
+      expect(spoken[0]!.lang).toBe('en-GB');
+    });
+  });
 });

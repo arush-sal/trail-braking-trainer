@@ -1,0 +1,99 @@
+// Settings (opened from the header gear, available on every view): the Keys, Voice and Speech
+// rows, then Diagnostics, Forget saved setup and the honesty notes. Each row opens its existing
+// sheet on top (a nested modal dialog). Lives in App so a running session is never disturbed.
+import { useRef, useState } from 'react';
+import type { Bindings } from '../../controls/bindings';
+import type { Voice } from '../../controls/voice';
+import { TOGGLEABLE, type Announcer } from '../../audio/speech/announcer';
+import type { Mappings } from '../../input/gamepad/adapter';
+import type { Setup } from '../../app/setupStore';
+import { Button, Disclosure, Sheet } from '../../ui/components';
+import { toast } from '../../ui/toast';
+import { KeysPanel, SpeechPanel, VoicePanel } from '../controls/ControlsPanel';
+import { Diagnostics } from '../device/gamepad';
+import { keysSummary, speechSummary, voiceSummary } from '../device/summaries';
+import type { GamepadState } from '../device/useGamepad';
+
+type SheetId = 'keys' | 'voice' | 'speech' | 'diag' | null;
+export type SettingsProps = {
+  open: boolean;
+  onClose: () => void;
+  bindings: Bindings;
+  voice: Voice;
+  announcer: Announcer;
+  setup: { available: boolean; forget: () => boolean; saved: Setup | null; setMappings: (m: Mappings) => void; changed: () => void };
+  g: GamepadState;
+  hz: number | null;
+  /** After a confirmed Forget: back to the default source (and a fresh volume read). */
+  onForgotten: () => void;
+};
+
+/** Callback-ref helper: focus `el` once when `flag` was raised (after the render that shows it). */
+function focusOnce(el: HTMLElement | null, flag: { current: boolean }) {
+  if (el && flag.current) { flag.current = false; el.focus(); }
+}
+
+export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup, g, hz, onForgotten }: SettingsProps) {
+  const [sheet, setSheet] = useState<SheetId>(null);
+  const [askForget, setAskForget] = useState(false);
+  const focusForget = useRef(false); // back on "Forget saved setup" after the confirm closes
+  const focusCancel = useRef(false); // the confirm opens on its safe choice
+  const enabled = Object.fromEntries(TOGGLEABLE.map((c) => [c, announcer.isEnabled(c)])) as Parameters<typeof speechSummary>[0]['enabled'];
+  const forget = () => {
+    setAskForget(false);
+    focusForget.current = true;
+    if (!setup.forget()) { // storage first: if it refuses, nothing in memory changes
+      toast({ title: "Couldn't clear saved setup", body: 'This browser refused. Your setup is unchanged.', tone: 'warn' });
+      return;
+    }
+    g.forget();
+    onForgotten();
+    toast({ title: 'Saved setup forgotten', body: 'Keys, calibration, speech and volume are back to defaults.' });
+  };
+  const close = () => { setSheet(null); setAskForget(false); onClose(); };
+  const row = (name: string, text: string, id: Exclude<SheetId, null>, label: string) => (
+    <p className="setline"><span className="setline__text"><strong>{name}</strong> <span>{text}</span></span>
+      <Button variant="outline" onClick={() => setSheet(id)}>{label}</Button></p>
+  );
+  return (
+    <>
+      <Sheet title="Settings" open={open} onClose={close}>
+        <section className="dvrows" aria-label="Keys, voice and speech">
+          {row('Keys', keysSummary(bindings.list()), 'keys', 'Customize keys')}
+          {row('Voice', voiceSummary(voice.status, voice.supported), 'voice', 'Set up voice')}
+          {row('Speech', speechSummary({ supported: announcer.supported, style: announcer.style, enabled }), 'speech', 'Change speech')}
+        </section>
+        <hr className="setsep" />
+        <p className="dvfoot"><Button variant="link" onClick={() => setSheet('diag')}>Diagnostics</Button>
+          {setup.available && !askForget && <Button ref={(el) => focusOnce(el, focusForget)} variant="link" className="dvfoot__quiet" onClick={() => { setAskForget(true); focusCancel.current = true; }}>Forget saved setup</Button>}
+          <span className="hint">Hardware is unverified until recorded in docs/validation-log.md.</span></p>
+        {askForget && (
+          <div className="forget" role="group" aria-label="Forget saved setup">
+            <p>Forget the keys, calibration, speech and volume saved in this browser?</p>
+            <Button variant="danger" size="sm" onClick={forget}>Forget</Button>
+            <Button variant="ghost" size="sm" ref={(el) => focusOnce(el, focusCancel)} onClick={() => { setAskForget(false); focusForget.current = true; }}>Cancel</Button>
+          </div>
+        )}
+        <Disclosure summary="About this build">
+          <p className="hint" data-testid="about-build">
+            Wheels, pedals, speech and sounds are unverified until recorded in docs/validation-log.md. GT7 uses the
+            gt7-telemetry-collector v0.3.0 stream (gt7.inputs.v1), not yet verified with a live PS5, and GT7 steering is
+            unavailable. Session results stay in this tab's memory only and are gone on reload. Device setup is saved in this browser.
+          </p>
+        </Disclosure>
+      </Sheet>
+      <Sheet title="Keys" wide open={open && sheet === 'keys'} onClose={() => { bindings.cancelLearn(); setSheet(null); }}>
+        <KeysPanel bindings={bindings} />
+      </Sheet>
+      <Sheet title="Voice commands" open={open && sheet === 'voice'} onClose={() => setSheet(null)}>
+        <VoicePanel voice={voice} />
+      </Sheet>
+      <Sheet title="Speech" open={open && sheet === 'speech'} onClose={() => setSheet(null)}>
+        <SpeechPanel announcer={announcer} />
+      </Sheet>
+      <Sheet title="Diagnostics" wide open={open && sheet === 'diag'} onClose={() => setSheet(null)}>
+        <Diagnostics g={g} hz={hz} />
+      </Sheet>
+    </>
+  );
+}

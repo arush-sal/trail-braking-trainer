@@ -90,7 +90,7 @@ Per-requirement status: `docs/requirements.md`. Hardware evidence:
 | Separate pedal and wheel devices | Supported by per-control device mapping. Unverified. |
 | GT7 brake and throttle via the collector | Run `gt7-collector --ps5=<ps5-ip> --rtps=none --ws-listen=127.0.0.1:8765 --ws-origin=<page origin>` (v0.3.0+), then connect from the GT7 panel. Unverified with a live PS5 from this app. |
 | GT7 steering | **Unavailable.** Evidence is inconclusive (`docs/research/gt7-steering-evidence.md`). The trainer never substitutes wheel angle or yaw. |
-| Spoken output | Uses local speech voices by default. Network voices (which may send spoken text, including your results, to the browser vendor) are used only after you explicitly allow them in Controls. |
+| Spoken output | Uses local speech voices by default. Network voices (which may send spoken text, including your results, to the browser vendor) are used only after you explicitly allow them in Settings, Change speech. The automatic voice is a UK English female voice (en-GB, chosen by name since browsers do not report gender), whatever the browser language; you can pick any other voice. |
 | Voice commands | Only where the browser has SpeechRecognition (not Firefox). The browser may process audio remotely. Keys and buttons always work. |
 | Hidden or background tab | Not supported. Input and audio may be throttled. Keep the tab visible. |
 | HTTPS page to `ws://` collector | Browser-dependent (Chrome/Edge show a local-network permission prompt; Firefox normally allows loopback; Safari likely blocks and needs `wss://`). Untested; see `docs/input-protocol.md`. |

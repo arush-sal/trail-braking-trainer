@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fakeGamepad, mapFakeBrake, openCoreStatus } from './input';
+import { closeSettings, fakeGamepad, mapFakeBrake, openCoreStatus, openSettings } from './input';
 
 // Runs on the e2e-mode bundle and, via `make test-dist`, on the production bundle (no hooks):
 // input comes from a fake Gamepad through the real Gamepad adapter.
@@ -14,7 +14,17 @@ test('app loads, gamepad input reads live, WASM core reports a version, no third
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Brake release, trained by ear.', level: 1 })).toBeVisible();
   await expect(page.getByRole('figure', { name: /^Illustration/ })).toBeVisible(); // no live input yet: no readings
-  await expect(page.getByText('Pre-release: hardware unverified; results stay in this tab only.')).toBeVisible();
+  await expect(page.getByText(/Pre-release:/)).toHaveCount(0); // no banner; the note lives in Settings
+  const settings = await openSettings(page);
+  await settings.getByText('About this build', { exact: true }).click();
+  const about = settings.getByTestId('about-build');
+  await expect(about).toBeVisible();
+  await expect(about).toContainText('unverified until recorded in docs/validation-log.md');
+  await expect(about).toContainText('not yet verified with a live PS5');
+  await expect(about).toContainText('GT7 steering is unavailable');
+  await expect(about).toContainText("tab's memory only");
+  await closeSettings(page);
+  await expect(page.getByTestId('source-pill')).toContainText('unverified');
   await expect(page.getByText(/\bMOCK\b/)).toHaveCount(0);
 
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Device' }).click();

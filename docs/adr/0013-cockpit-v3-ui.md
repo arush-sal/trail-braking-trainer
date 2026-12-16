@@ -43,7 +43,7 @@ OFL licences ship in `public/fonts/`.
 
 **MOCK input removed from the product.** No MOCK source option, no default
 `'mock'` source and no follow/offset/noise/inject-overlap controls; MOCK wording
-is gone from the banner, recovery guidance and panels. The default source is
+is gone from recovery guidance and panels. The default source is
 Gamepad / wheel. The synthetic generator moved to `apps/web/src/testing/`, and
 the WASM overhead benchmark uses a local fixed frame. `tests/mock-collector`
 (the GT7 collector mock server) stays as a test tool.
@@ -67,10 +67,23 @@ the WASM overhead benchmark uses a local fixed frame. `tests/mock-collector`
   packaging refuses such a bundle; `src/testing/markers.test.ts` pins the
   markers to the source so a rename fails a test instead of opening the gate.
 
-**Banner.** One line on every view, "Pre-release: hardware unverified; results
-stay in this tab only.", with a "Full note" disclosure holding the full honesty
-text. Source loss and GT7 no-steering are still stated in the panels and alerts
-where they matter.
+**No banner; Settings.** There is no global pre-release strip. The honesty text
+lives in Settings (header gear, every view) under "About this build", next to
+"Hardware is unverified until recorded in docs/validation-log.md."; the header
+source pill keeps its "unverified" suffix. Source loss, GT7 no-steering,
+provisional steering markers and the History tab-memory note stay where they
+matter. Settings holds the Keys, Voice and Speech rows, Diagnostics and Forget
+saved setup; each opens its sheet on top (nested dialog, Esc closes only the
+top). `App` owns the single gamepad adapter (`useGamepad`) and the Settings
+sheet so it works from any view without touching a running session. Device ends
+with a one-line pointer to Settings. No keyboard shortcut for Settings.
+
+**Default voice.** Speech language defaults to en-GB regardless of browser
+locale. Automatic ranking tiers: en-GB female (name heuristic `UK_FEMALE`,
+since browsers expose no gender), other en-GB, other English, the rest; the
+naturalness score orders voices within a tier and novelty voices rank last.
+Network voices still need consent, so a network-only UK female is skipped
+until it is allowed. An explicit voice choice always wins.
 
 **Overlay and shortcut policy.** `bindings.handleKey` ignores events that are
 already `defaultPrevented` and keys whose target is inside an open dialog,
@@ -240,7 +253,7 @@ Requirements: R-001, R-005, R-018, R-027.
   the volume slider sets its master gain. More options holds the session
   update/output latency readouts plus the existing AudioCheck and SonifyCheck
   audition panels (their own engines, unchanged).
-- **Settings rows and sheets.** Keys, Voice and Speech summaries are generated
+- **Settings rows and sheets** (now in the Settings sheet, opened from the header gear). Keys, Voice and Speech summaries are generated
   from the live bindings, voice status and announcer. Customize keys
   (`KeysPanel`: keycaps, learn key/button; learning is scoped to the sheet and
   cancelled when it closes), Set up voice (`VoicePanel`: notice,

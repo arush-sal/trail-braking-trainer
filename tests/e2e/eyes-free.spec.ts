@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FIREFOX_VOICE_DOM } from './browsers';
-import { driver, setupSession } from './input';
+import { closeSettings, driver, openDeviceSheet, setupSession } from './input';
 
 // Phase 3 "done when": a synthetic input (the e2e test driver, tests/e2e/input.ts) completes a multi-round session eyes-free; overlap alerts
 // immediately and the session continues; commands work from the keyboard without visible controls.
@@ -33,10 +33,10 @@ async function setup(page: Page, drill: string, rounds: number, followOffset = 0
   // spoken summaries are withheld by design until the user consents to network voices. Consent
   // there so the summary assertions run; Chromium keeps the default (local voices only).
   if (page.context().browser()?.browserType().name() !== 'chromium') {
-    await page.getByRole('button', { name: 'Change speech' }).click();
-    await page.getByRole('dialog', { name: 'Speech' }).getByRole('checkbox', { name: /Allow network voices/ }).check();
+    const sheet = await openDeviceSheet(page, 'Change speech', 'Speech');
+    await sheet.getByRole('checkbox', { name: /Allow network voices/ }).check();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await closeSettings(page);
   }
   await go(page, 'Train');
   await setupSession(page, { guided: true, drill: { label: drill }, rounds, rest: 1, countdown: 1 }); // fails on a drill alert

@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { WEBKIT_CSP } from './browsers';
-import { fakeGamepad, mapFakeBrake, openCoreStatus, openDeviceSheet, setupSession } from './input';
+import { fakeGamepad, mapFakeBrake, openCoreStatus, closeSettings, openDeviceSheet, setupSession } from './input';
 import { extname, join, normalize } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -153,6 +153,7 @@ test('Device: Detect brake, Calibrate range and Stop on a fake gamepad; the gaug
     await expect(sheet).toHaveCount(0);
     await expect(page.getByRole('button', { name: btn, exact: true })).toBeFocused();
   }
+  await closeSettings(page); // Settings and each sheet above it opened with no CSP violation
   // More options (restyled tiles, cards, switches, sliders): the preview audio toggles on and off.
   await page.getByText('More options', { exact: true }).click();
   const pitch = page.getByRole('region', { name: 'Audio check' });

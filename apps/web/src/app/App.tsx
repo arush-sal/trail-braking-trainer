@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { InputFrame } from '../input/types';
+import { GamepadHost, WithGamepad } from '../features/device/GamepadHost';
+import { SettingsSheet } from '../features/settings/SettingsSheet';
 import { DeviceView, SOURCE_NAME } from '../features/device/DeviceView';
 import type { DeviceInfo, Mappings } from '../input/gamepad/adapter';
 import { TrainView, keysFor, moreItems } from '../features/train/TrainView';
@@ -11,7 +13,7 @@ import { createSessionBridge, type SessionBridge } from '../wasm/sessionBridge';
 import { createServices } from './services';
 import { ROUTES, usePath, type Path } from './route';
 import { GuideContent, HistoryEmpty, Link, MainContent } from './views';
-import { Button, Chev, Sheet } from '../ui/components';
+import { Button, Sheet } from '../ui/components';
 import { Toaster } from '../ui/toast';
 import type { SessionState, Snapshot } from '../wasm/sessionBridge';
 
@@ -60,6 +62,7 @@ export function App() {
   const [svc] = useState(() => createServices());
   const [source, setSource] = useState<SourceKind>(svc.setup.source); // restored from the saved setup
   const [menuOpen, setMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [snap, setSnap] = useState<Snapshot>(IDLE_SNAP);
   const runState: SessionState = snap.state;
   const [view, setView] = useState<View | null>(null);
@@ -187,7 +190,7 @@ export function App() {
   const pill = <SourcePill source={source} />;
 
   return (
-    <>
+    <GamepadHost active={source === 'gamepad'} onFrame={onFrame} onPads={onPads} saved={svc.setup.saved?.mappings} onMappings={svc.setup.setMappings}>
       <a className="skip" href="#content">Skip to content</a>
       <header className="hdr">
         <div className="hdr__in">
@@ -209,21 +212,16 @@ export function App() {
             </ul>
           </nav>
           <div className="hdr__status">{pill}</div>
+          <button type="button" className="btn btn--outline hdr__gear" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
+            <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+            </svg>
+          </button>
           <Button variant="outline" size="sm" className="hdr__menu" onClick={() => setMenuOpen(true)}>
             <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>Menu
           </Button>
         </div>
-        <details className="notice">
-          <summary className="notice__strip">
-            <span className="notice__text"><strong>Pre-release:</strong> hardware unverified; results stay in this tab only.</span>
-            <span className="notice__more">Full note<Chev /></span>
-          </summary>
-          <p className="notice__full">
-            Wheels, pedals, speech and sounds are unverified until recorded in docs/validation-log.md. GT7 uses the
-            gt7-telemetry-collector v0.3.0 stream (gt7.inputs.v1), not yet verified with a live PS5, and GT7 steering is
-            unavailable. Session results stay in this tab's memory only and are gone on reload.
-          </p>
-        </details>
       </header>
       <Sheet title="Menu" side="left" open={menuOpen} onClose={closeMenu}>
         <nav aria-label="Views (menu)">
@@ -237,18 +235,28 @@ export function App() {
         </nav>
         <div className="navsheet__status">{pill}</div>
       </Sheet>
+      <WithGamepad>
+        {(g) => (
+          <SettingsSheet
+            open={settingsOpen} onClose={() => setSettingsOpen(false)} bindings={svc.bindings} voice={svc.voice} announcer={svc.announcer}
+            setup={svc.setup} g={g} hz={view ? view.hz : null} onForgotten={() => selectSource('gamepad')}
+          />
+        )}
+      </WithGamepad>
       <main id="content">
         <View at="/" path={path} title={<>Brake release, <span className="hl">trained by ear.</span></>}>
           <MainContent values={view ?? NO_VALUES} snap={snap} />
         </View>
 
         <View at="/device" path={path} title="Set up your rig">
+          <WithGamepad>{(g) => (
           <DeviceView
             source={source} onSource={selectSource} values={view ?? NO_VALUES} hz={view ? view.hz : null}
-            onFrame={onFrame} onPads={onPads} getLatestFrame={getLatestFrame}
-            bindings={svc.bindings} voice={svc.voice} announcer={svc.announcer} sonify={svc.sonify} audioState={audioState}
+            onFrame={onFrame} getLatestFrame={getLatestFrame}
+            g={g} onOpenSettings={() => setSettingsOpen(true)} sonify={svc.sonify} audioState={audioState}
             setup={svc.setup}
           />
+          )}</WithGamepad>
         </View>
 
         <View at="/train" path={path} title="Train">
@@ -282,6 +290,6 @@ export function App() {
         </div>
       )}
       <Toaster />
-    </>
+    </GamepadHost>
   );
 }

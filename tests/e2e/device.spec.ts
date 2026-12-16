@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { driver, expectOnlySetupStored, fakeGamepad, openDeviceSheet, setupSession } from './input';
+import { driver, expectOnlySetupStored, fakeGamepad, closeSettings, openDeviceSheet, openSettings, setupSession } from './input';
 
 // Device view (Cockpit v3 Phase C) with the session: Esc in a Device sheet closes only the sheet,
 // and a key learned in the Customize keys sheet drives the session. e2e-mode bundle (test driver).
@@ -11,20 +11,25 @@ const state = (page: Page) => () => page.evaluate(() => window.__tbtTest!.snapsh
 const RUNNING = ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'REST', 'PAUSED'];
 const go = (page: Page, view: string) => page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: view }).click();
 
-test('Esc in a Device sheet closes the sheet and never stops a running session', { tag: '@hooks' }, async ({ page }) => {
+test('Esc in a Settings sheet closes the sheet and never stops a running session', { tag: '@hooks' }, async ({ page }) => {
   test.setTimeout(60_000);
   await page.goto('/train');
   await driver(page, 'start', { follow: true, noise: 0 });
   await setupSession(page, { rounds: 3, rest: 5, countdown: 0, roundLength: 20 });
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 10_000 }).toMatch(/^(ACTIVE|REST)$/);
-  await go(page, 'Device');
+  // Settings works from Train with the session running.
   for (const [btn, title] of [['Customize keys', 'Keys'], ['Set up voice', 'Voice commands']] as const) {
     const sheet = await openDeviceSheet(page, btn, title);
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible(); // Esc closed only the top sheet
+    await expect(page.getByRole('button', { name: btn, exact: true })).toBeFocused();
     expect(RUNNING).toContain(await state(page)()); // a round may end into REST on a slow engine; never stopped
   }
+  await closeSettings(page);
+  await expect(page.getByRole('banner').getByRole('button', { name: 'Settings' })).toBeFocused();
+  expect(RUNNING).toContain(await state(page)());
   // Outside any overlay, Esc is the Stop shortcut again.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('Escape');
@@ -42,7 +47,8 @@ test('a key learned in the Customize keys sheet starts the session', { tag: '@ho
   await expect(sheet.getByText('Bound KeyK.')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
-  await expect(page.getByText(/^G start, K start, Space pause\/resume/)).toBeVisible(); // the Keys row follows
+  await expect(page.getByRole('dialog', { name: 'Settings' }).getByText(/^G start, K start, Space pause\/resume/)).toBeVisible(); // the Keys row follows
+  await closeSettings(page);
   await go(page, 'Train');
   await setupSession(page, { rounds: 1, countdown: 0, roundLength: 20 });
   expect(await state(page)()).toBe('IDLE');
@@ -88,6 +94,7 @@ test('saved setup: calibration and a learned key survive a reload; Forget saved 
   await page.keyboard.press('k');
   await expect(sheet.getByText('Bound KeyK.')).toBeVisible();
   await page.keyboard.press('Escape');
+  await closeSettings(page);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('tbt.setup.v1'))).toContain('KeyK');
   await expectOnlySetupStored(page);
 
@@ -95,14 +102,20 @@ test('saved setup: calibration and a learned key survive a reload; Forget saved 
   await expect(card.getByText('calibrated', { exact: true })).toBeVisible(); // restored once the pad is seen
   await expect(page.getByTestId('norm-brake')).toHaveText(/^\d+%$/);
   await expect(page.getByRole('link', { name: 'Calibrate, done' })).toBeVisible();
-  await expect(page.getByText(/^G start, K start, Space pause\/resume/)).toBeVisible();
+  await openSettings(page);
+  await expect(page.getByRole('dialog', { name: 'Settings' }).getByText(/^G start, K start, Space pause\/resume/)).toBeVisible();
+  await closeSettings(page);
   await expect(page.getByRole('link', { name: 'Check sound', exact: true })).toBeVisible(); // sound is re-confirmed each visit
 
+  await openSettings(page);
   await page.getByRole('button', { name: 'Forget saved setup' }).click();
   await page.getByRole('group', { name: 'Forget saved setup' }).getByRole('button', { name: 'Forget' }).click();
+  await closeSettings(page);
   await expect(card.getByText('unmapped', { exact: true })).toBeVisible();
   await page.reload();
   await expect(card.getByText('unmapped', { exact: true })).toBeVisible();
-  await expect(page.getByText(/^G start, Space pause\/resume/)).toBeVisible();
+  await openSettings(page);
+  await expect(page.getByRole('dialog', { name: 'Settings' }).getByText(/^G start, Space pause\/resume/)).toBeVisible();
+  await closeSettings(page);
   expect(await page.evaluate(() => localStorage.getItem('tbt.setup.v1'))).toBeNull();
 });

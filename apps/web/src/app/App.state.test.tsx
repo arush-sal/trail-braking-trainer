@@ -83,13 +83,18 @@ function tour(end: string) {
   go(end);
 }
 
-/** On Device: open and close every settings sheet (Keys, Voice, Speech, Diagnostics). */
+const openSettings = () => fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+const closeSettings = () => fireEvent.click(within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: 'Close' }));
+/** Open Settings and, in turn, every sheet it holds (Keys, Voice, Speech, Diagnostics); then close Settings. */
 function deviceSheets() {
+  openSettings();
   for (const [open, title] of [['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']]) {
     fireEvent.click(screen.getByRole('button', { name: open! }));
     fireEvent.click(within(screen.getByRole('dialog', { name: title })).getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('dialog', { name: title })).toBeNull();
   }
+  closeSettings();
+  expect(screen.queryByRole('dialog')).toBeNull();
 }
 const changeInput = () => fireEvent.click(screen.getByRole('button', { name: /^(Change input|Done)$/ }));
 
@@ -149,6 +154,7 @@ it('the GT7 socket stays open across navigation and the sheet', async () => {
 it('learned keys survive navigation and the sheets, and the Keys summary follows them', async () => {
   await renderApp();
   go('Device');
+  openSettings();
   fireEvent.click(screen.getByRole('button', { name: 'Customize keys' }));
   const sheet = within(screen.getByRole('dialog', { name: 'Keys' }));
   const learn = sheet.getByRole('button', { name: 'Learn key for Skip round' });
@@ -157,8 +163,10 @@ it('learned keys survive navigation and the sheets, and the Keys summary follows
   fireEvent.keyDown(learn, { code: 'KeyK' });
   expect(sheet.getByText('Bound KeyK.')).toBeTruthy();
   fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
+  closeSettings();
   tour('Device');
   deviceSheets();
+  openSettings();
   expect(screen.getByText(/^G start, Space pause\/resume, Enter complete, S skip, K skip, Esc stop\.$/)).toBeTruthy();
 });
 
@@ -219,4 +227,26 @@ it('applying a suggestion changes only the next session setup, and survives navi
   go('Train');
   await openSession();
   expect((screen.getByLabelText(/^Difficulty/) as HTMLSelectElement).value).toBe('advanced');
+});
+
+it('Settings → Keys opened while on Train leaves the session running and the learn scoped to the sheet', async () => {
+  history.replaceState(null, '', '/train');
+  ctl.snap = { ...ctl.snap, state: 'ACTIVE', round: 1, rounds: 3, roundsDone: 0 };
+  await renderApp();
+  await screen.findByRole('button', { name: 'Pause' });
+  openSettings();
+  fireEvent.click(screen.getByRole('button', { name: 'Customize keys' }));
+  const sheet = within(screen.getByRole('dialog', { name: 'Keys' }));
+  const learn = sheet.getByRole('button', { name: 'Learn key for Skip round' });
+  learn.focus();
+  fireEvent.click(learn);
+  fireEvent.keyDown(learn, { code: 'Escape' });
+  expect(sheet.getByText('Learning cancelled.')).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Keys' })).toBeTruthy(); // Esc cancelled the learn only
+  fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
+  expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
+  closeSettings();
+  expect(location.pathname).toBe('/train');
+  expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy(); // the session bar is still there
+  expect(screen.getByRole('heading', { name: 'Train', level: 1 })).toBeTruthy();
 });

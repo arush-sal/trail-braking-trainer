@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 describe('App', () => {
-  it('shell: skip link, brand, one source pill, short pre-release line with a Full note disclosure', () => {
+  it('shell: skip link, brand, one source pill, a Settings gear and no pre-release banner', () => {
     render(<App />);
     expect(screen.getByRole('heading', { name: 'Brake release, trained by ear.', level: 1 })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Skip to content' }).getAttribute('href')).toBe('#content');
@@ -21,13 +21,12 @@ describe('App', () => {
     expect(head.getByRole('link', { name: /Trail Braking Trainer/ }).getAttribute('href')).toBe('/');
     expect(head.getAllByTestId('source-pill')).toHaveLength(1);
     expect(head.getByTestId('source-pill').textContent).toBe('Gamepad / wheelunverified');
-    expect(head.getByText(/Pre-release:/).closest('summary')!.textContent).toMatch(/^Pre-release: hardware unverified; results stay in this tab only\.\s*Full note$/);
-    const full = head.getByText(/validation-log\.md/);
-    expect(full.closest('details')).toBeTruthy();
-    expect(full.textContent).toMatch(/speech and sounds/);
-    expect(full.textContent).toMatch(/collector v0\.3\.0.*not yet verified with a live PS5/);
-    expect(full.textContent).toMatch(/GT7 steering is unavailable/);
-    expect(full.textContent).toMatch(/tab's memory only/);
+    expect(head.queryByText(/Pre-release:/)).toBeNull();
+    expect(head.queryByText('Full note')).toBeNull();
+    const gear = head.getByRole('button', { name: 'Settings' });
+    expect(gear.getAttribute('title')).toBe('Settings');
+    expect(gear.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(gear.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('has no MOCK input: Gamepad / wheel is the default source, GT7 the alternative', () => {
@@ -64,7 +63,8 @@ describe('App', () => {
     expect(screen.getByText(/Sessions need the training core/)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Core (WASM)' })).toBeTruthy();
     fireEvent.click(nav().getByRole('link', { name: 'Device' }));
-    expect(screen.getByRole('button', { name: 'Customize keys' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open Settings' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Customize keys' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'Check sound' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Sonification check' })).toBeTruthy();
     expect((window as unknown as { __tbtTest?: unknown }).__tbtTest).toBeUndefined(); // e2e build mode only
@@ -145,11 +145,19 @@ describe('App navigation', () => {
     expect(document.title).toMatch(/^Guide/);
   });
 
-  it('the pre-release honesty banner is shown on every view', () => {
+  it('the Settings gear is in the header on every view and opens Settings with the About this build note', () => {
     for (const p of ['/', '/device', '/train', '/history', '/guide']) {
       at(p);
       render(<App />);
-      expect(within(screen.getByRole('banner')).getByText(/Pre-release:/).closest('summary')!.textContent, p).toMatch(/Pre-release: hardware unverified/);
+      expect(screen.queryByText(/Pre-release:/), p).toBeNull();
+      const gear = within(screen.getByRole('banner')).getByRole('button', { name: 'Settings' });
+      gear.focus();
+      fireEvent.click(gear);
+      const d = within(screen.getByRole('dialog', { name: 'Settings' }));
+      for (const b of ['Customize keys', 'Set up voice', 'Change speech', 'Diagnostics']) expect(d.getByRole('button', { name: b }), p).toBeTruthy();
+      expect(d.getByText('About this build').closest('details')!.textContent, p).toMatch(/validation-log\.md.*GT7 steering is\s+unavailable.*tab's memory only.*saved in this browser/s);
+      fireEvent.click(d.getByRole('button', { name: 'Close' }));
+      expect(document.activeElement, p).toBe(gear);
       cleanup();
     }
   });

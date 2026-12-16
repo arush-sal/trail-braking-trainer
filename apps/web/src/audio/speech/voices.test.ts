@@ -38,3 +38,28 @@ describe('rankVoices', () => {
     expect(pickBest([v('X')], 'en-US')?.name).toBe('X');
   });
 });
+
+describe('UK female default (lang en-GB)', () => {
+  const GB = 'en-GB';
+  const gb = (name: string, localService = true) => v(name, GB, localService);
+  const top = (list: VoiceInfo[]) => pickBest(list, GB)?.name;
+  it.each([
+    'Google UK English Female', 'Microsoft Libby Online (Natural) - English (United Kingdom)', 'Microsoft Sonia Online (Natural) - English (United Kingdom)',
+    'Microsoft Maisie Online (Natural) - English (United Kingdom)', 'Microsoft Hazel - English (United Kingdom)', 'Microsoft Susan - English (United Kingdom)',
+    'Microsoft Bella Online (Natural)', 'Microsoft Abbi Online (Natural)', 'Microsoft Olivia Online (Natural)', 'Microsoft Mia Online (Natural)', 'Microsoft Hollie Online (Natural)',
+    'Serena', 'Kate', 'Stephanie', 'Martha', 'Some Voice Female',
+  ])('%s is picked ahead of other en-GB and US voices', (name) => {
+    expect(top([gb('Google UK English Male'), v('Microsoft Aria Online (Natural)', 'en-US'), gb('Daniel (Enhanced)'), gb(name)])).toBe(name);
+  });
+  it('tiers: en-GB female, en-GB other, other English, the rest', () => {
+    expect(names(rankVoices([v('Google Deutsch', 'de-DE', false), v('Samantha', 'en-US'), gb('Daniel'), gb('Serena')], GB))).toEqual(['Serena', 'Daniel', 'Samantha', 'Google Deutsch']);
+  });
+  it('a natural en-GB female beats a robotic en-GB voice; novelty stays last', () => {
+    expect(names(rankVoices([gb('eSpeak British Female'), gb('Zarvox'), gb('Microsoft Sonia Online (Natural)'), v('Plain', 'en-US')], GB))).toEqual([
+      'Microsoft Sonia Online (Natural)', 'eSpeak British Female', 'Plain', 'Zarvox']);
+    expect(top([gb('espeak-ng en-gb'), gb('Libby')])).toBe('Libby');
+  });
+  it('without en-GB voices it falls back to the best English voice', () => {
+    expect(top([v('Plain', 'en-US'), v('Samantha (Enhanced)', 'en-US'), v('Google Deutsch', 'de-DE', false)])).toBe('Samantha (Enhanced)');
+  });
+});

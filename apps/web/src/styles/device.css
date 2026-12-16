@@ -285,3 +285,6 @@
   .view .sheet .btn, .view .sheet .input, .view .sheet .check { min-height: 44px; }
 }
 .dv .sheet [aria-label="Microphone status"] .badge { height: auto; min-height: 28px; padding-block: 4px; white-space: normal; line-height: 1.3; }
+.setsep { border: 0; border-top: 1px solid var(--divider); margin: var(--s4) 0; }
+.dvhint { padding-top: var(--s5); }
+.dvrows .setline:last-child { border-bottom: 0; }

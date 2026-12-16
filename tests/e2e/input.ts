@@ -47,12 +47,27 @@ export async function mapFakeBrake(page: Page) {
   await card.locator('summary', { hasText: 'Advanced' }).click(); // fold it again
 }
 
-/** On Device: open a settings sheet from its row button; returns the dialog. */
+/** Open Settings from the header gear (any view) unless it is already open; returns the dialog. */
+export async function openSettings(page: Page) {
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  if (!(await dialog.isVisible())) await page.getByRole('banner').getByRole('button', { name: 'Settings' }).click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Open a settings sheet (Keys, Voice, Speech, Diagnostics) through Settings; returns its dialog. Settings stays open beneath it. */
 export async function openDeviceSheet(page: Page, button: string, title: string) {
-  await page.getByRole('button', { name: button, exact: true }).click();
+  const settings = await openSettings(page);
+  await settings.getByRole('button', { name: button, exact: true }).click();
   const sheet = page.getByRole('dialog', { name: title });
   await expect(sheet).toBeVisible();
   return sheet;
+}
+
+/** Esc closes only the top sheet: close the sheet above, then Settings. */
+export async function closeSettings(page: Page) {
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
 export type SessionOptions = {

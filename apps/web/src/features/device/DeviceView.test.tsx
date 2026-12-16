@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
 import { DeviceView } from './DeviceView';
+import { useGamepad } from './useGamepad';
+import { SettingsSheet } from '../settings/SettingsSheet';
 import { createServices } from '../../app/services';
 import { fakeCtx } from '../../audio/sonify/fakeCtx';
 import type { InputFrame } from '../../input/types';
@@ -32,12 +34,17 @@ function Harness({ svc, source = 'gamepad', onPads }: { svc: ReturnType<typeof c
   const [f, setF] = useState<InputFrame | null>(null);
   const [audio, setAudio] = useState(svc.sonify.state);
   svc.sonify.onState(setAudio);
+  const [settings, setSettings] = useState(false);
+  const onP = onPads ?? (() => undefined);
+  const g = useGamepad({ active: source === 'gamepad', onFrame: setF, onPads: onP, saved: svc.setup.saved?.mappings, onMappings: svc.setup.setMappings });
   return (
     <>
+      <SettingsSheet open={settings} onClose={() => setSettings(false)} bindings={svc.bindings} voice={svc.voice} announcer={svc.announcer}
+        setup={svc.setup} g={g} hz={60} onForgotten={() => setAudio(svc.sonify.state)} />
       <DeviceView
         source={source} onSource={() => undefined} values={{ brake: val(f, 'brake'), steering: val(f, 'steering'), throttle: val(f, 'throttle') }}
-        hz={60} onFrame={setF} onPads={onPads ?? (() => undefined)} getLatestFrame={() => f}
-        bindings={svc.bindings} voice={svc.voice} announcer={svc.announcer} sonify={svc.sonify} audioState={audio}
+        hz={60} onFrame={setF} g={g} onOpenSettings={() => setSettings(true)} getLatestFrame={() => f}
+        sonify={svc.sonify} audioState={audio}
         setup={svc.setup}
       />
       <Toaster />
@@ -45,6 +52,8 @@ function Harness({ svc, source = 'gamepad', onPads }: { svc: ReturnType<typeof c
   );
 }
 const mk = (storage?: Storage | null) => createServices({ audioCtx: () => fakeCtx().ctx as never, synth: null, storage });
+const press = (b: HTMLElement) => { b.focus(); fireEvent.click(b); }; // a real click focuses the opener
+const openSettings = () => press(screen.getByRole('button', { name: 'Open Settings' }));
 const tick = (ms = 300) => act(() => { vi.advanceTimersByTime(ms); });
 const card = (name: string) => within(screen.getByRole('region', { name }));
 const status = (name: string) => card(name).getByText(/^(unmapped|uncalibrated|calibrated|capturing|device not connected)$/).textContent;
@@ -308,6 +317,7 @@ describe('DeviceView', () => {
     render(<Harness svc={mk()} />);
     tick();
     fireEvent.click(screen.getByRole('button', { name: 'Detect brake' }));
+    openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Forget saved setup' }));
     fireEvent.click(within(screen.getByRole('group', { name: 'Forget saved setup' })).getByRole('button', { name: 'Forget' }));
     pads[0]!.axes[1] = 1; // the control moves after Forget
@@ -324,6 +334,7 @@ describe('DeviceView', () => {
     render(<Harness svc={svc} />);
     tick();
     mapSteering();
+    openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Forget saved setup' }));
     fireEvent.click(within(screen.getByRole('group', { name: 'Forget saved setup' })).getByRole('button', { name: 'Forget' }));
     expect(forget).toHaveBeenCalled();
@@ -400,6 +411,7 @@ describe('DeviceView', () => {
     const saved = JSON.parse(localStorage.getItem('tbt.setup.v1')!);
     expect(saved.mappings.steering.deviceId).toBe(`${fake().id}#0`);
     expect(saved.volume).toBe(0.25);
+    openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Forget saved setup' }));
     const ask = screen.getByRole('group', { name: 'Forget saved setup' });
     expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Cancel' })); // opens on the safe choice
@@ -447,20 +459,44 @@ describe('DeviceView', () => {
 
   it('settings rows: plain summaries from the live services, each opening its sheet', () => {
     render(<Harness svc={mk()} />);
+    expect(screen.queryByRole('button', { name: 'Customize keys' })).toBeNull(); // not on the Device page any more
+    expect(screen.queryByRole('button', { name: 'Forget saved setup' })).toBeNull();
+    expect(screen.getByText('Keys, voice and speech are in Settings')).toBeTruthy();
+    openSettings();
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
     expect(screen.getByText('G start, Space pause/resume, Enter complete, S skip, Esc stop.')).toBeTruthy();
     expect(screen.getByText(/^Voice$/).parentElement!.textContent).toMatch(/Voice commands off\.|Not supported/);
     expect(screen.getByText(/^Speech$/).parentElement!.textContent).toBe('Speech Speech output is not available in this browser.');
     for (const [btn, title] of [['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']]) {
-      fireEvent.click(screen.getByRole('button', { name: btn! }));
+      press(screen.getByRole('button', { name: btn! }));
       expect(screen.getByRole('dialog', { name: title })).toBeTruthy();
+      fireEvent.keyDown(screen.getByRole('dialog', { name: title }), { key: 'Escape' });
       fireEvent.click(within(screen.getByRole('dialog', { name: title })).getByRole('button', { name: 'Close' }));
-      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByRole('dialog', { name: title })).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy(); // only the top sheet closed
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: btn! })); // focus back on its row button
     }
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open Settings' }));
+  });
+
+  it('Settings has an About this build note with the honesty text', () => {
+    render(<Harness svc={mk()} />);
+    openSettings();
+    const about = screen.getByTestId('about-build');
+    expect(about.closest('details')!.querySelector('summary')!.textContent).toBe('About this build');
+    expect(about.textContent).toMatch(/speech and sounds are unverified until recorded in docs\/validation-log\.md/);
+    expect(about.textContent).toMatch(/collector v0\.3\.0.*not yet verified with a live PS5/);
+    expect(about.textContent).toMatch(/GT7 steering is\s+unavailable/);
+    expect(about.textContent).toMatch(/tab's memory only/);
+    expect(about.textContent).toMatch(/saved in this browser/);
   });
 
   it('Diagnostics sheet: raw axes and buttons, normalized, capabilities, copyable report', () => {
     render(<Harness svc={mk()} />);
     tick();
+    openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Diagnostics' }));
     const d = within(screen.getByRole('dialog', { name: 'Diagnostics' }));
     expect(d.getByTestId('raw-axis-0').textContent).toBe('0.250');
@@ -478,6 +514,7 @@ describe('DeviceView', () => {
     const svc = mk();
     render(<Harness svc={svc} />);
     const off = svc.bindings.attach(window);
+    openSettings();
     fireEvent.click(screen.getByRole('button', { name: 'Customize keys' }));
     const sheet = within(screen.getByRole('dialog', { name: 'Keys' }));
     const learn = sheet.getByRole('button', { name: 'Learn key for Start' });

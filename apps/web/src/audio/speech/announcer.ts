@@ -58,7 +58,7 @@ export type AnnouncerOptions = {
   /** undefined = use window.speechSynthesis if present; null = unsupported. */
   synth?: SynthLike | null;
   createUtterance?: (text: string) => UtteranceLike;
-  /** Page language used to rank voices; default navigator.language. */
+  /** Language used to rank voices; default en-GB. */
   lang?: string;
   /** Plays the radio blip (0 ms = not played, e.g. audio locked or muted). */
   earcon?: () => EarconHandle;
@@ -87,7 +87,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   let blip: EarconHandle | null = null; // pending blip, stopped if its summary is interrupted
   const stopBlip = () => { try { blip?.stop(); } catch { /* ignore */ } blip = null; };
   let voiceName: string | null = null;
-  const lang = o.lang ?? ((typeof navigator !== 'undefined' && navigator.language) || 'en-US');
+  const lang = o.lang ?? 'en-GB'; // UK female by default, whatever the browser locale (explicit choices still win)
   const voiceCbs = new Set<() => void>();
   // Picked at utterance time, so a late 'voiceschanged' is picked up automatically unless the user chose a voice.
   // Cached until 'voiceschanged': Firefox on Linux (speech-dispatcher) can expose >10k voices, and
