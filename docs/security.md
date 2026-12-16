@@ -68,7 +68,7 @@ Checked on 2026-11-14 against `apps/web/src` and a production `make build`:
 | Tokens in URLs | None. The token is sent only as a WebSocket subprotocol entry. `checkUrl` rejects URLs that carry credentials (`protocol.test.ts`). Note: the token is visible in devtools (Sec-WebSocket-Protocol header) |
 | Test hooks in production | `make test-e2e` fails if `__tbtTest` appears in `apps/web/dist`. Re-checked: 0 matches |
 | Network TTS voices | Automatic voice choice uses only `localService` voices. Network voices are listed but disabled until the user ticks "Allow network voices" (in memory only, resets on reload) because spoken summaries contain results. With no local voice, summaries stay silent and a notice is shown; countdown/alerts use the browser default (`announcer.test.ts`, `ControlsPanel.test.tsx`) |
-| Voice privacy notice | `ControlsPanel`: notice and acknowledgement before enabling. Remote vs on-device status shown. Keys and buttons always work (`ControlsPanel.test.tsx`) |
+| Voice privacy notice | Set up voice sheet (`VoicePanel` in `ControlsPanel.tsx`): notice and acknowledgement before enabling. Remote vs on-device status shown. Keys and buttons always work (`ControlsPanel.test.tsx`) |
 | Clipboard | "Copy diagnostics report" writes device ids, mappings and the user agent to the clipboard, and only when the user clicks it. Nothing is sent anywhere |
 
 ## Response headers (`apps/web/public/_headers`)
@@ -112,8 +112,8 @@ The unit test `apps/web/src/app/headers.test.ts` checks the directives staticall
 
 | Failure | What the user gets | Audible | Recovery | Tests |
 |---|---|---|---|---|
-| No Gamepad API | Alert in Input devices: use a current browser over HTTPS/localhost, or the GT7 collector | Start is refused aloud ("Cannot start. Brake not available from this source.") | Change browser or source | `DevicesPanel.test.tsx` |
-| No device connected | "No gamepads detected" with steps: press a pedal (gesture gating), reconnect, check the OS | Same spoken refusal | Connect, then Detect/map | `DevicesPanel.test.tsx`, e2e `recovery.spec.ts` |
+| No Gamepad API | Alert in Device > Pick input: use a current browser over HTTPS/localhost, or the GT7 collector | Start is refused aloud ("Cannot start. Brake not available from this source.") | Change browser or source | `DeviceView.test.tsx` |
+| No device connected | "No gamepads detected" with steps: press a pedal (gesture gating), reconnect, check the OS | Same spoken refusal | Connect, then Detect/map | `DeviceView.test.tsx`, e2e `recovery.spec.ts` |
 | Microphone denied | Mic status: allow in site settings or use keys/buttons | "Microphone denied. Use buttons." | Site settings. Keys/buttons always work | `ControlsPanel.test.tsx`, `services.test.ts` |
 | Voice API unsupported | "Not supported in this browser. Use keys and buttons." | - (never enabled) | Keys/buttons | `ControlsPanel.test.tsx` |
 | Speech service unreachable / mic error | Mic status text | "Voice service unreachable. Use buttons." / "Microphone error..." | Keys/buttons. Re-enable | `services.test.ts` (denied case; same transition code) |

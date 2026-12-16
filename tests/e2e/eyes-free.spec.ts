@@ -32,7 +32,12 @@ async function setup(page: Page, drill: string, rounds: number, followOffset = 0
   // Playwright's Firefox (speech-dispatcher) and WebKit builds on Linux report no local voice, so
   // spoken summaries are withheld by design until the user consents to network voices. Consent
   // there so the summary assertions run; Chromium keeps the default (local voices only).
-  if (page.context().browser()?.browserType().name() !== 'chromium') await page.getByRole('checkbox', { name: /Allow network voices/ }).check();
+  if (page.context().browser()?.browserType().name() !== 'chromium') {
+    await page.getByRole('button', { name: 'Change speech' }).click();
+    await page.getByRole('dialog', { name: 'Speech' }).getByRole('checkbox', { name: /Allow network voices/ }).check();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  }
   await go(page, 'Train');
   await setupSession(page, { guided: true, drill: { label: drill }, rounds, rest: 1, countdown: 1 }); // fails on a drill alert
   await page.getByRole('button', { name: 'Enable sound' }).click();

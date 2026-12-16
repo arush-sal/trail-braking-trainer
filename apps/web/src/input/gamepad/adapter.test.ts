@@ -121,6 +121,79 @@ describe('adapter', () => {
     s.a.stop();
   });
 
+  it('range capture: live progress, cancel discards and restores the previous mapping exactly', () => {
+    const s = setup();
+    s.pads.push(pad('P', 0, [0, 0], []));
+    const before = { ...defaultMapping('P#0', 'axis', 1), invert: true, deadzone: 0.05 };
+    s.a.setMapping('brake', before);
+    s.a.start();
+    expect(s.a.captureRange('brake')).toBeNull();
+    s.a.startRangeCapture('brake');
+    s.tick();
+    s.pads[0]!.axes[1] = 0.6;
+    s.tick();
+    expect(s.a.captureRange('brake')).toEqual({ min: 0, max: 0.6 });
+    expect(s.a.cancelRangeCapture('brake')).toBe(true);
+    expect(s.a.isCapturing('brake')).toBe(false);
+    expect(s.a.getMappings().brake).toEqual(before);
+    expect(s.a.stopRangeCapture('brake')).toBe(false); // nothing left to apply
+    expect(s.a.getMappings().brake).toEqual(before);
+    expect(s.a.cancelRangeCapture('brake')).toBe(false);
+    s.a.stop();
+  });
+
+  it('disconnect mid-capture discards the capture: no partial range is applied, the mapping is unchanged', () => {
+    const s = setup();
+    s.pads.push(pad('P', 0, [0, 0], []));
+    const before = defaultMapping('P#0', 'axis', 1);
+    s.a.setMapping('brake', before);
+    s.a.start();
+    s.a.startRangeCapture('brake');
+    s.tick();
+    s.pads[0]!.axes[1] = 0.4; // partial travel seen
+    s.tick();
+    s.pads[0] = null;
+    s.target.dispatchEvent(new Event('gamepaddisconnected'));
+    s.tick();
+    expect(s.a.isCapturing('brake')).toBe(false);
+    expect(s.events.map((e) => e.type)).toEqual(['source-lost', 'capture-cancelled']);
+    expect(s.events.at(-1)).toMatchObject({ axis: 'brake' });
+    s.pads[0] = pad('P', 0, [0, 1]); // back, and moved further
+    s.tick();
+    expect(s.a.stopRangeCapture('brake')).toBe(false);
+    expect(s.a.getMappings().brake).toEqual(before);
+    s.a.stop();
+  });
+
+  it('stopping the source mid-capture (source change) discards every capture', () => {
+    const s = setup();
+    s.pads.push(pad('P', 0, [0, 0], []));
+    const before = defaultMapping('P#0', 'axis', 1);
+    s.a.setMapping('brake', before);
+    s.a.start();
+    s.a.startRangeCapture('brake');
+    s.tick();
+    s.pads[0]!.axes[1] = 0.5;
+    s.tick();
+    s.a.stop();
+    expect(s.a.isCapturing('brake')).toBe(false);
+    expect(s.a.stopRangeCapture('brake')).toBe(false);
+    expect(s.a.getMappings().brake).toEqual(before);
+  });
+
+  it('remapping a channel to another control mid-capture discards the capture; editing invert keeps it', () => {
+    const s = setup();
+    s.pads.push(pad('P', 0, [0, 0], []));
+    s.a.setMapping('brake', defaultMapping('P#0', 'axis', 1));
+    s.a.start();
+    s.a.startRangeCapture('brake');
+    s.a.setMapping('brake', { ...defaultMapping('P#0', 'axis', 1), invert: true });
+    expect(s.a.isCapturing('brake')).toBe(true);
+    s.a.setMapping('brake', defaultMapping('P#0', 'axis', 0));
+    expect(s.a.isCapturing('brake')).toBe(false);
+    s.a.stop();
+  });
+
   it('identical controllers: surviving one never takes over a mapped channel', () => {
     const s = setup();
     s.pads.push(pad('Same', 0, [0.2]), pad('Same', 1, [0.8]));

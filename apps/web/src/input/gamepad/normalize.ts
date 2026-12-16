@@ -41,7 +41,13 @@ export function normalize(raw: number | null | undefined, m: Mapping, axis: Axis
   return t <= dz ? 0 : (t - dz) / (1 - dz);
 }
 
-export type RangeCapture = { add(raw: number): void; result(): { min: number; max: number } | null };
+export type RangeCapture = {
+  add(raw: number): void;
+  /** The applicable range: null until some movement was seen. */
+  result(): { min: number; max: number } | null;
+  /** Live progress for the UI: null before the first sample. */
+  seen(): { min: number; max: number } | null;
+};
 export function createRangeCapture(): RangeCapture {
   let min = Infinity;
   let max = -Infinity;
@@ -52,6 +58,7 @@ export function createRangeCapture(): RangeCapture {
       max = Math.max(max, raw);
     },
     result: () => (max > min ? { min, max } : null),
+    seen: () => (max >= min ? { min, max } : null),
   };
 }
 export const applyRange = (m: Mapping, r: { min: number; max: number }): Mapping => ({ ...m, ...r, calibrated: true });

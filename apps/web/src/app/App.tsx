@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { InputFrame } from '../input/types';
-import { DevicesPanel } from '../features/devices/DevicesPanel';
-import { AudioCheck } from '../features/audio/AudioCheck';
-import { SonifyCheck } from '../features/audio/SonifyCheck';
-import { ControlsPanel } from '../features/controls/ControlsPanel';
+import { DeviceView, SOURCE_NAME } from '../features/device/DeviceView';
+import type { DeviceInfo, Mappings } from '../input/gamepad/adapter';
 import { TrainView, keysFor, moreItems } from '../features/train/TrainView';
 import { MoreMenu } from '../features/train/MoreMenu';
 import { createSessionRunner, type SessionRunner } from '../features/session/sessionRunner';
@@ -11,8 +9,6 @@ import { WasmStatus } from '../wasm/WasmStatus';
 import { coreBridge } from '../wasm/coreBridge';
 import { createSessionBridge, type SessionBridge } from '../wasm/sessionBridge';
 import { createServices } from './services';
-import { slowInputHelp } from './recovery';
-import { Gt7Panel } from '../input/gt7/Gt7Panel';
 import { ROUTES, usePath, type Path } from './route';
 import { GuideContent, Link, MainContent } from './views';
 import { Button, Chev, Sheet } from '../ui/components';
@@ -30,16 +26,12 @@ const STALE_MS = 250;
 
 // 'test' is only reachable from the e2e-mode test driver (src/testing/driver.ts); it has no UI option.
 type SourceKind = 'gamepad' | 'gt7' | 'test';
-const SOURCE_LABEL: Record<SourceKind, string> = { gamepad: 'Gamepad / wheel', gt7: 'GT7 collector', test: 'Test driver' };
 const RUNNING: SessionState[] = ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'PAUSED', 'REST', 'SOURCE_LOST'];
 
 /** Normalized live values (null = unavailable, rendered n/a, never 0: spec 4.1) and the frame rate. */
 type View = { brake: number | null; steering: number | null; throttle: number | null; hz: number };
-const pct = (v: number | null) => (v === null ? null : Math.round(v * 100));
 const IDLE_SNAP: Snapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
 const NO_VALUES = { brake: null, steering: null, throttle: null };
-const show = (v: number | null, signed = false) =>
-  v === null ? 'n/a' : `${signed && v > 0 ? '+' : ''}${v}%`;
 const APP_NAME = 'Trail Braking Trainer';
 
 /** One page of the app. All views stay mounted (sources, session, audio keep running); inactive ones are hidden. */
@@ -53,31 +45,12 @@ function View({ at, path, title, children }: { at: Path; path: Path; title: stri
   );
 }
 
-function Readout({ view, rate }: { view: View | null; rate?: boolean }) {
-  return (
-    <dl className="readout" aria-live="off">
-      <dt>Brake</dt>
-      <dd>{view ? show(pct(view.brake)) : '--'}</dd>
-      <dt>Steering</dt>
-      <dd>{view ? show(pct(view.steering), true) : '--'}</dd>
-      <dt>Throttle</dt>
-      <dd>{view ? show(pct(view.throttle)) : '--'}</dd>
-      {rate && (
-        <>
-          <dt>Frame rate</dt>
-          <dd data-testid="rate">{view ? `${view.hz} Hz` : '--'}</dd>
-        </>
-      )}
-    </dl>
-  );
-}
-
 /** The single source pill. Real sources stay "unverified"; the e2e test driver is marked "test". */
 export function SourcePill({ source }: { source: SourceKind }) {
   return (
     <span className="badge" data-testid="source-pill">
       <span className="lamp" aria-hidden="true" />
-      {SOURCE_LABEL[source]}
+      {SOURCE_NAME[source]}
       <span className="badge__suffix">{source === 'test' ? 'test' : 'unverified'}</span>
     </span>
   );
@@ -153,6 +126,7 @@ export function App() {
     const f = latest.current;
     return f && performance.now() - f.receivedMonoMs <= STALE_MS ? f : null;
   }, []);
+  const onPads = useCallback((_: readonly DeviceInfo[], maps: Mappings) => svc.setTrainingMappings(maps), [svc]);
   const selectSource = (k: SourceKind) => {
     svc.hook?.driver?.stop(); // e2e only: a real source replaces the test driver
     setSource(k);
@@ -266,26 +240,12 @@ export function App() {
           <MainContent />
         </View>
 
-        <View at="/device" path={path} title="Device">
-          <fieldset className="sources">
-            <legend>Input source</legend>
-            <label>
-              <input type="radio" name="source" checked={source === 'gamepad'} onChange={() => selectSource('gamepad')} />
-              Gamepad / wheel
-            </label>
-            <label>
-              <input type="radio" name="source" checked={source === 'gt7'} onChange={() => selectSource('gt7')} />
-              GT7 collector (gt7.inputs.v1, unverified live)
-            </label>
-          </fieldset>
-
-          <Readout view={view} rate />
-          {view && slowInputHelp(view.hz) && <p role="alert">{slowInputHelp(view.hz)}</p>}
-          {source === 'gamepad' && <DevicesPanel onFrame={onFrame} onPads={(_, maps) => svc.setTrainingMappings(maps)} />}
-          {source === 'gt7' && <Gt7Panel onFrame={onFrame} />}
-          <ControlsPanel bindings={svc.bindings} voice={svc.voice} announcer={svc.announcer} />
-          <AudioCheck getLatestFrame={getLatestFrame} />
-          <SonifyCheck />
+        <View at="/device" path={path} title="Set up your rig">
+          <DeviceView
+            source={source} onSource={selectSource} values={view ?? NO_VALUES} hz={view ? view.hz : null}
+            onFrame={onFrame} onPads={onPads} getLatestFrame={getLatestFrame}
+            bindings={svc.bindings} voice={svc.voice} announcer={svc.announcer} sonify={svc.sonify} audioState={audioState}
+          />
         </View>
 
         <View at="/train" path={path} title="Train">

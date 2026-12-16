@@ -12,7 +12,7 @@ export type PadLike = {
   axes: readonly number[]; buttons: readonly { value: number }[];
 };
 export type AdapterEvent = {
-  type: 'source-lost' | 'source-restored' | 'source-ambiguous' | 'error';
+  type: 'source-lost' | 'source-restored' | 'source-ambiguous' | 'capture-cancelled' | 'error';
   axis?: Axis;
   deviceId?: string; // for source-ambiguous: the gamepad.id that reconnected ambiguously (user must reselect)
   message?: string;
@@ -138,6 +138,12 @@ export function createGamepadAdapter(opts: AdapterOptions) {
         const ev: AdapterEvent = { type: nowLost ? 'source-lost' : 'source-restored', axis, deviceId: m.deviceId, atMs: t };
         keep(eventLog, ev, 100);
         opts.onEvent?.(ev);
+        // A range seen only up to the disconnect is partial: drop it so Stop can never apply it.
+        if (nowLost && captures.delete(axis)) {
+          const c: AdapterEvent = { type: 'capture-cancelled', axis, deviceId: m.deviceId, message: 'device disconnected', atMs: t };
+          keep(eventLog, c, 100);
+          opts.onEvent?.(c);
+        }
       }
     }
     if (!m || raw === undefined || !Number.isFinite(raw)) return { available: false, rawValue: null, rawUnit: unit, normalized: null };
@@ -217,8 +223,10 @@ export function createGamepadAdapter(opts: AdapterOptions) {
       // Interval polls only when rAF is not driving (hidden tab or rAF disabled), so hidden cadence is measured.
       timer = setInterval(() => { if (!raf || hidden()) poll(); }, intervalMs);
     },
+    /** Also discards any range capture in progress (the source changed): nothing partial is applied. */
     stop() {
       running = false;
+      captures.clear();
       doc?.removeEventListener('visibilitychange', onVis);
       target?.removeEventListener('gamepadconnected', onPad);
       target?.removeEventListener('gamepaddisconnected', onPad);
@@ -228,6 +236,9 @@ export function createGamepadAdapter(opts: AdapterOptions) {
       timer = null;
     },
     setMapping(axis: Axis, m: Mapping | null) {
+      const cur = mappings[axis];
+      // A capture belongs to one physical control; moving the channel to another discards it.
+      if (!m || !cur || m.deviceId !== cur.deviceId || m.kind !== cur.kind || m.index !== cur.index) captures.delete(axis);
       if (m) mappings[axis] = m; else delete mappings[axis];
       lost.delete(axis);
     },
@@ -243,6 +254,13 @@ export function createGamepadAdapter(opts: AdapterOptions) {
       mappings[axis] = applyRange(m, r);
       return true;
     },
+    /**
+     * Discards the capture. The mapping is only ever changed by stopRangeCapture, so it stays
+     * exactly as it was before the capture started. Returns whether a capture was running.
+     */
+    cancelRangeCapture: (axis: Axis) => captures.delete(axis),
+    /** Raw min/max seen so far by a running capture (null when none, or before the first sample). */
+    captureRange: (axis: Axis) => captures.get(axis)?.seen() ?? null,
     isCapturing: (axis: Axis) => captures.has(axis),
     /** Sets steering center (or any axis' center) from the current raw value. */
     setCenterFromCurrent(axis: Axis) {

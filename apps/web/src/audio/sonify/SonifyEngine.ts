@@ -14,6 +14,7 @@ const VOICE_SCALE = 0.5; // headroom: several voices may sum
 const ALERT_BUS = 0.6;
 const ROUGH_HZ = 40; // 30-70 Hz AM is perceived as roughness
 const PARTIAL_MAX = 0.5;
+const TEST_TONE: AlertSpec = { wave: 'sine', gain: 0.8, notes: [{ freq: 440, atMs: 0, durMs: 300 }] };
 const EARCON_GAP = 0.03; // s of silence between a sounding alert and the radio blip
 
 type Voice = { osc: OscillatorNode; osc2: OscillatorNode; g2: GainNode; body: GainNode; rough: OscillatorNode; roughD: GainNode; pulse: GainNode; pul: OscillatorNode; pulD: GainNode; level: GainNode };
@@ -123,6 +124,13 @@ export class SonifyEngine {
     if (!this.ctx || !this.bus || this.disposed) return;
     this.play(ALERT_SPECS[a.kind], this.ctx.currentTime);
     this.alertLatency.add(performance.now() - a.atMs);
+  }
+
+  /** Device "Test tone": a short 440 Hz beep on the session context. False while locked. */
+  testTone(): boolean {
+    if (!this.ctx || !this.bus || this.disposed) return false;
+    this.play(TEST_TONE, this.ctx.currentTime);
+    return true;
   }
 
   /**

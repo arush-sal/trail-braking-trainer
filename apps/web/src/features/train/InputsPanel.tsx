@@ -8,7 +8,7 @@ import type { Values } from './live';
 
 const NAME: Record<Axis, string> = { brake: 'Brake', steering: 'Steering', throttle: 'Throttle' };
 const LETTER: Record<Axis, string> = { brake: 'B', steering: 'S', throttle: 'T' };
-const show = (a: Axis, v: number | null) => {
+export const show = (a: Axis, v: number | null) => {
   if (v === null) return 'n/a';
   const r = Math.round(v * 100);
   return `${a === 'steering' && r > 0 ? '+' : ''}${r}%`;
@@ -22,7 +22,7 @@ export function arc(a0: number, a1: number, r = 26, cx = 32, cy = 32) {
   return `M${pt(s)} A${r} ${r} 0 ${e - s > 180 ? 1 : 0} 1 ${pt(e)}`;
 }
 
-function Pedal({ a, v, target }: { a: Axis; v: number | null; target: number | undefined }) {
+export function Pedal({ a, v, target }: { a: Axis; v: number | null; target: number | undefined }) {
   const style = { '--v': (v ?? 0).toFixed(3), '--target': target === undefined ? '-1' : target.toFixed(3) } as CSSProperties;
   return (
     <span className={a === 'throttle' ? 'pedal pedal--t' : 'pedal'} style={style} aria-hidden="true">
@@ -31,7 +31,7 @@ function Pedal({ a, v, target }: { a: Axis; v: number | null; target: number | u
   );
 }
 
-function Dial({ v, target }: { v: number | null; target: number | undefined }) {
+export function Dial({ v, target }: { v: number | null; target: number | undefined }) {
   const deg = (v ?? 0) * 120;
   return (
     <svg className="dial" viewBox="0 -6 64 62" aria-hidden="true">

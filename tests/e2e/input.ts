@@ -36,12 +36,23 @@ export async function fakeGamepad(page: Page, { axes = [0, 0, 0, 0], sweep = fal
   }, [axes, sweep] as const);
 }
 
-/** On Device (Gamepad / wheel source): map Brake to axis 0 of the fake pad and wait for a live reading. */
+/** On Device (Gamepad / wheel source): map Brake to axis 0 of the fake pad (card > Advanced) and wait for a live reading. */
 export async function mapFakeBrake(page: Page) {
-  const brake = page.getByLabel('Brake device');
+  const card = page.getByRole('region', { name: 'Brake', exact: true });
+  await card.locator('summary', { hasText: 'Advanced' }).click();
+  const brake = card.getByLabel('Brake device');
   await expect(brake.locator('option')).toHaveCount(2);
   await brake.selectOption({ index: 1 });
   await expect(page.getByTestId('norm-brake')).toHaveText(/^\d+%$/);
+  await card.locator('summary', { hasText: 'Advanced' }).click(); // fold it again
+}
+
+/** On Device: open a settings sheet from its row button; returns the dialog. */
+export async function openDeviceSheet(page: Page, button: string, title: string) {
+  await page.getByRole('button', { name: button, exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: title });
+  await expect(sheet).toBeVisible();
+  return sheet;
 }
 
 export type SessionOptions = {

@@ -1,29 +1,35 @@
-// Readout behaviour for any source: frames are fed through the same onFrame boundary the real
-// Gamepad panel uses (the panel is replaced by a controllable fake here).
+// Live value behaviour for any source: frames are fed through the same onFrame boundary the real
+// Gamepad source uses (its poll is replaced by a controllable feed here). Device shows them on the
+// Calibrate cards' gauges.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
-import type { InputFrame, Measurement } from '../input/types';
+import type { Measurement } from '../input/types';
 
 const ctl = vi.hoisted(() => ({ periodMs: 10, on: true, steering: false }));
 const m = (v: number): Measurement => ({ available: true, rawValue: v, rawUnit: 'normalized', normalized: v });
 const NONE: Measurement = { available: false, rawValue: null, rawUnit: 'none', normalized: null };
 
-vi.mock('../features/devices/DevicesPanel', async () => {
+vi.mock('../features/device/useGamepad', async (orig) => {
   const { useEffect } = await import('react');
+  const real = await orig<typeof import('../features/device/useGamepad')>();
   return {
-    DevicesPanel: ({ onFrame }: { onFrame: (f: InputFrame) => void }) => {
+    // The real hook (adapter, idle) plus a controllable feed through the same onFrame boundary.
+    useGamepad: (o: Parameters<typeof real.useGamepad>[0]) => {
+      const g = real.useGamepad({ ...o, active: false, getGamepads: () => [] });
+      const { onFrame } = o;
       useEffect(() => {
+        if (!o.active) return;
         let seq = 0;
         const id = setInterval(() => {
           if (!ctl.on) return;
-          onFrame({
+          onFrame?.({
             schemaVersion: 1, source: 'gamepad', sourceId: 'fake', sequence: seq++, receivedMonoMs: performance.now(),
             brake: m(0.4), steering: ctl.steering ? m(0.2) : NONE, throttle: m(0), quality: { gap: false, stale: false, calibrated: false },
           });
         }, ctl.periodMs);
         return () => clearInterval(id);
-      }, [onFrame]);
-      return <h2>Input devices (diagnostics)</h2>;
+      }, [onFrame, o.active]);
+      return g;
     },
   };
 });
@@ -42,7 +48,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const dd = (view: string, term: string) => within(screen.getByRole('region', { name: view })).getByText(term).nextElementSibling?.textContent;
+const card = (axis: string) => within(screen.getByRole('region', { name: 'Set up your rig' })).getByTestId(`norm-${axis}`).textContent;
 const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 
 it('shows live values and the frame rate from the default Gamepad source', async () => {
@@ -50,8 +56,8 @@ it('shows live values and the frame rate from the default Gamepad source', async
   ctl.steering = true;
   render(<App />);
   tick(3000);
-  expect(dd('Device', 'Brake')).toBe('40%');
-  expect(dd('Device', 'Steering')).toBe('+20%');
+  expect(card('brake')).toBe('40%');
+  expect(card('steering')).toBe('+20%');
   expect(screen.getByTestId('rate').textContent).toMatch(/[1-9]\d* Hz/);
 });
 
@@ -59,17 +65,17 @@ it('renders an unavailable channel as n/a, never 0%', async () => {
   const { App } = await import('./App');
   render(<App />);
   tick(500);
-  expect(dd('Device', 'Steering')).toBe('n/a');
+  expect(card('steering')).toBe('n/a');
 });
 
 it('expires stale input: a source that stops turns the readout to n/a', async () => {
   const { App } = await import('./App');
   render(<App />);
   tick(1000);
-  expect(dd('Device', 'Brake')).toMatch(/%$/);
+  expect(card('brake')).toMatch(/%$/);
   ctl.on = false;
   tick(2000); // a full rate window with no frames
-  expect(dd('Device', 'Brake')).toBe('n/a');
+  expect(card('brake')).toBe('n/a');
   expect(screen.getByTestId('rate').textContent).toBe('0 Hz');
 });
 
@@ -84,7 +90,7 @@ it('inactive views stay mounted: the source keeps updating the Train inputs', as
   act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
   tick(1000);
   expect(inputs.querySelector('.irow[data-ch="brake"] .irow__v')!.textContent).toBe('40%');
-  expect(within(screen.getByRole('region', { name: 'Train' })).queryByText('Frame rate')).toBeNull();
+  expect(within(screen.getByRole('region', { name: 'Train' })).queryByTestId('rate')).toBeNull();
 });
 
 it('the Train inputs read n/a, never 0, when the source stops', async () => {

@@ -40,7 +40,7 @@ export function Badge({ tone, className, children }: { tone?: 'ok' | 'warn' | 'e
   return <span className={cx('badge', tone && `badge--${tone}`, className)}>{children}</span>;
 }
 
-export function Switch({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+export function Switch({ label, checked, onChange, disabled }: { label: ReactNode; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   const id = useId();
   return (
     <span className="switch-row">
@@ -50,30 +50,31 @@ export function Switch({ label, checked, onChange, disabled }: { label: string; 
   );
 }
 
-export function Slider({ label, value, min, max, step = 1, onChange, format = String }: {
-  label: string; value: number; min: number; max: number; step?: number; onChange: (v: number) => void; format?: (v: number) => string;
+/** `name` overrides the accessible name when the visible label is shared, e.g. "Brake deadzone" for "Deadzone". */
+export function Slider({ label, value, min, max, step = 1, onChange, format = String, name }: {
+  label: string; value: number; min: number; max: number; step?: number; onChange: (v: number) => void; format?: (v: number) => string; name?: string;
 }) {
   const id = useId();
   const pct = max > min ? ((value - min) / (max - min)) * 100 : 0;
   return (
     <span className="field">
       <span className="slider-head"><label className="label" htmlFor={id}>{label}</label><output htmlFor={id}>{format(value)}</output></span>
-      <input id={id} className="slider" type="range" min={min} max={max} step={step} value={value}
+      <input id={id} className="slider" type="range" min={min} max={max} step={step} value={value} aria-label={name}
         style={{ '--pct': `${pct}%` } as CSSProperties} onChange={(e) => onChange(Number(e.target.value))} />
     </span>
   );
 }
 
-export function Stepper({ label, value, min, max, step = 1, onChange }: { label: string; value: number; min: number; max: number; step?: number; onChange: (v: number) => void }) {
+export function Stepper({ label, value, min, max, step = 1, onChange, name = label }: { label: string; value: number; min: number; max: number; step?: number; onChange: (v: number) => void; name?: string }) {
   const id = useId();
   const set = (v: number) => onChange(Math.min(max, Math.max(min, v)));
   return (
     <span className="field">
       <span className="label" id={id}>{label}</span>
       <span className="stepper" role="group" aria-labelledby={id}>
-        <button type="button" className="stepper__btn" aria-label={`Decrease ${label}`} disabled={value <= min} onClick={() => set(value - step)}>-</button>
+        <button type="button" className="stepper__btn" aria-label={`Decrease ${name}`} disabled={value <= min} onClick={() => set(value - step)}>-</button>
         <output className="stepper__value" aria-live="polite">{value}</output>
-        <button type="button" className="stepper__btn" aria-label={`Increase ${label}`} disabled={value >= max} onClick={() => set(value + step)}>+</button>
+        <button type="button" className="stepper__btn" aria-label={`Increase ${name}`} disabled={value >= max} onClick={() => set(value + step)}>+</button>
       </span>
     </span>
   );
@@ -154,7 +155,7 @@ const lock = (d: 1 | -1) => {
  * Esc closes it (the dialog's cancel), and focus returns to the opener, or to the visible view's
  * heading if the opener is gone. Scroll lock is a reference-counted class on <html> (no injected styles). Closed sheets render nothing, so their content mounts on open.
  */
-export function Sheet({ title, open, onClose, side, children }: { title: string; open: boolean; onClose: () => void; side?: 'left' | 'bottom'; children: ReactNode }) {
+export function Sheet({ title, open, onClose, side, wide, children }: { title: string; open: boolean; onClose: () => void; side?: 'left' | 'bottom'; wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const onCloseRef = useRef(onClose);
@@ -177,7 +178,7 @@ export function Sheet({ title, open, onClose, side, children }: { title: string;
   }, [open]);
   if (!open) return null;
   return (
-    <dialog ref={ref} className={cx('sheet', side && `sheet--${side}`, 'is-open-anim')} aria-labelledby={id}>
+    <dialog ref={ref} className={cx('sheet', side && `sheet--${side}`, wide && 'sheet--wide', 'is-open-anim')} aria-labelledby={id}>
       <div className="sheet__head">
         <h2 className="sheet__title" id={id}>{title}</h2>
         <Button variant="ghost" size="sm" onClick={() => ref.current?.close()}>Close</Button>

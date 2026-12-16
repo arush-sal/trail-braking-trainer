@@ -1,10 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { ControlsPanel } from './ControlsPanel';
+import { KeysPanel, SpeechPanel, VoicePanel } from './ControlsPanel';
+import type { Bindings } from '../../controls/bindings';
+import type { Voice } from '../../controls/voice';
+import type { Announcer } from '../../audio/speech/announcer';
 import { createBindings } from '../../controls/bindings';
 import { createAnnouncer } from '../../audio/speech/announcer';
 
 afterEach(cleanup);
+
+/** The three Device sheets' content, side by side (each opens in its own sheet in the app). */
+const ControlsPanel = ({ bindings, voice, announcer }: { bindings: Bindings; voice: Voice; announcer: Announcer }) => (
+  <><KeysPanel bindings={bindings} /><VoicePanel voice={voice} /><SpeechPanel announcer={announcer} /></>
+);
 
 const mkBindings = () => createBindings({ dispatch: () => ({ ok: true }), allowed: () => true, isTrainingInput: () => false });
 const mkVoice = (over: Record<string, unknown> = {}) => ({
@@ -48,7 +56,7 @@ describe('ControlsPanel', () => {
     render(<ControlsPanel bindings={b} voice={mkVoice() as never} announcer={mkAnnouncer()} />);
     expect(screen.getByText('Enter')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Learn key for Pause' }));
-    expect(screen.getByText(/press a key/i)).toBeTruthy();
+    expect(screen.getByText(/press a key to bind for Pause/i)).toBeTruthy();
     act(() => { b.handleKey({ code: 'Enter', repeat: false, ctrlKey: false, altKey: false, metaKey: false, preventDefault() {} }); });
     expect(screen.getByText(/already bound to Complete round/i)).toBeTruthy();
   });
@@ -66,7 +74,7 @@ describe('ControlsPanel', () => {
     const setEnabled = vi.spyOn(a, 'setEnabled');
     const test = vi.spyOn(a, 'test');
     render(<ControlsPanel bindings={mkBindings()} voice={mkVoice() as never} announcer={a} />);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Round summaries' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Round summaries' }));
     expect(setEnabled).toHaveBeenCalledWith('roundSummary', false);
     fireEvent.click(screen.getByRole('button', { name: /test voice/i }));
     expect(test).toHaveBeenCalled();
@@ -82,13 +90,13 @@ describe('ControlsPanel', () => {
     expect(a.style).toBe('plain');
     expect(plain.checked).toBe(true);
     expect(localStorage.length).toBe(0); // in memory, like the other speech settings
-    const blip = screen.getByRole('checkbox', { name: /radio blip/i }) as HTMLInputElement;
-    expect(blip.checked).toBe(false); // Plain defaults the blip off
+    const blip = screen.getByRole('switch', { name: /radio blip/i });
+    expect(blip.getAttribute('aria-checked')).toBe('false'); // Plain defaults the blip off
     fireEvent.click(eng);
-    expect(blip.checked).toBe(true);
+    expect(blip.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(blip);
     expect(a.radioBlip).toBe(false);
-    expect(blip.checked).toBe(false);
+    expect(blip.getAttribute('aria-checked')).toBe('false');
     expect(screen.getByText(/off by default in plain/i)).toBeTruthy();
   });
   it('notice follows the active recognizer locality, not mere pack availability', () => {

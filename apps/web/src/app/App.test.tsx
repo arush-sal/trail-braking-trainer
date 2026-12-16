@@ -34,18 +34,25 @@ describe('App', () => {
     at('/device');
     render(<App />);
     expect(document.body.textContent).not.toMatch(/\bMOCK\b|mock input/i);
+    expect(screen.getByRole('heading', { name: 'Set up your rig', level: 1 })).toBeTruthy();
+    expect(screen.getByText('Gamepad / wheel', { selector: '.srcsum strong' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Change input' }));
     const radios = within(screen.getByRole('group', { name: 'Input source' })).getAllByRole('radio');
-    expect(radios.map((r) => r.closest('label')!.textContent)).toEqual(['Gamepad / wheel', 'GT7 collector (gt7.inputs.v1, unverified live)']);
+    expect(radios.map((r) => r.closest('label')!.querySelector('.srccard__name')!.textContent)).toEqual(['Gamepad / wheel', 'GT7 collector']);
+    expect(radios.map((r) => document.getElementById(r.getAttribute('aria-labelledby')!)!.textContent)).toEqual(['Gamepad / wheel', 'GT7 collector']);
+    expect(document.getElementById(radios[1]!.getAttribute('aria-describedby')!)!.textContent).toMatch(/gt7\.inputs\.v1, unverified live; no steering/);
     expect((radios[0] as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByRole('heading', { name: /Input devices/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Detect brake' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /mock/i })).toBeNull();
   });
 
   it('switching to GT7 shows its panel and updates the source pill', () => {
     at('/device');
     render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Change input' }));
     fireEvent.click(screen.getByRole('radio', { name: /GT7 collector/ }));
-    expect(screen.queryByRole('heading', { name: /Input devices/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Detect brake' })).toBeNull(); // calibration is gamepad-only
+    expect(screen.getByText('Not sent by GT7.')).toBeTruthy();
     expect(screen.getByRole('region', { name: 'GT7 collector' })).toBeTruthy();
     expect(screen.getByTestId('source-pill').textContent).toBe('GT7 collectorunverified');
   });
@@ -57,7 +64,8 @@ describe('App', () => {
     expect(screen.getByText(/Sessions need the training core/)).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Core (WASM)' })).toBeTruthy();
     fireEvent.click(nav().getByRole('link', { name: 'Device' }));
-    expect(screen.getByRole('heading', { name: 'Controls' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Customize keys' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Check sound' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Sonification check' })).toBeTruthy();
     expect((window as unknown as { __tbtTest?: unknown }).__tbtTest).toBeUndefined(); // e2e build mode only
   });

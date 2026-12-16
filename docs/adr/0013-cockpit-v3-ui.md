@@ -86,7 +86,8 @@ siblings of the views, so neither navigation nor opening/closing a sheet
 unmounts anything. Owners are unchanged:
 - App: input source, latest frame and readout, session runner and bridge, and
   the `test` source selection.
-- DevicesPanel: gamepad adapter and mappings, alive while Gamepad is selected.
+- DevicesPanel: gamepad adapter and mappings, alive while Gamepad is selected
+  (Phase C: replaced by `useGamepad` in the Device view, alive for the page).
 - Gt7Panel: the collector socket, alive while GT7 is selected.
 - SessionPanel: the setup form, and results portalled into History.
 Switching the source still unmounts the other source's panel, as before.
@@ -192,3 +193,68 @@ Requirements: R-001, R-005, R-018, R-027.
   or menu is open. P is reserved (never a command binding, never learnable),
   handled in `controls/bindings` like Esc, and shown as a key chip on the
   button.
+
+## Phase C: Device view, "Set up your rig" (2026-12-16)
+Requirements: R-001, R-005, R-018, R-027.
+
+- **Layout.** `features/device/DeviceView.tsx`: a sticky slim stepper (an `ol`
+  of in-page anchor links; `aria-current="step"` follows the most visible
+  section through IntersectionObserver, `useCurrentStep.ts`), then three
+  sections (Pick input, Calibrate, Check sound) and one-line settings rows that
+  open sheets. Sections, not a wizard: everything stays reachable. The old
+  DevicesPanel and Controls dumps and the Device readout `dl` are gone; their
+  logic moved into the new pieces.
+- **Step checks** (`summaries.ts`, pure): 1 when a live frame carries any value
+  (n/a does not count); 2 for Gamepad when brake is calibrated or every mapped
+  channel is, never mid-capture, and for GT7 (and the test driver) once live
+  brake arrives, since the collector already sends 0-100% values and there is
+  nothing to calibrate; 3 when the session audio is running.
+- **Pick input.** A summary line ("Gamepad / wheel 2 devices, input 60 Hz"; the
+  frame rate stays visible here and the slow-input alert sits under it) and
+  Change input, which reveals the source cards as a native radio group
+  (Gamepad / wheel; GT7 collector "gt7.inputs.v1, unverified live; no
+  steering"). Details holds the device list and the public-info suggestions.
+  Selecting GT7 shows the restyled Gt7Panel, which reports its status for the
+  summary. Gt7Panel still owns the socket and stays mounted while GT7 is the
+  source; switching sources still closes it, as before.
+- **One gamepad adapter for the page.** `useGamepad` creates the adapter once
+  and polls only while Gamepad is the source. Mappings now also survive
+  switching to GT7 and back (previously lost with the panel).
+- **Calibrate cards** (`ChannelCard.tsx`): channel and status badges
+  (unmapped / uncalibrated / calibrated / capturing), the Train pedal or dial
+  gauge with a big value (n/a, never 0), a range bar in raw units (calibrated
+  span, live capture span, current position, all CSSOM custom properties),
+  a one-line hint, Calibrate range (Stop and Cancel while capturing), Detect
+  (toggles to Stop detecting), Set center for steering, Invert, and Advanced
+  (native device and kind selects, index stepper, deadzone range). Throttle is
+  marked optional. For GT7 the cards show values only.
+- **Range capture discard (adapter).** `cancelRangeCapture` drops the capture;
+  the mapping is only ever changed by `stopRangeCapture`, so it stays exactly
+  as before. A mapped device disconnecting mid-capture, `stop()` (source
+  change) and remapping the channel to another control all discard the
+  capture, so a partial range is never applied; a disconnect logs a
+  `capture-cancelled` event and shows a toast. `captureRange` exposes the live
+  min/max for the range bar.
+- **Check sound.** Enable sound unlocks the same `SonifyEngine` Train uses
+  (`services.sonify`); Test tone plays a new 300 ms 440 Hz `testTone()` on it;
+  the volume slider sets its master gain. More options holds the session
+  update/output latency readouts plus the existing AudioCheck and SonifyCheck
+  audition panels (their own engines, unchanged).
+- **Settings rows and sheets.** Keys, Voice and Speech summaries are generated
+  from the live bindings, voice status and announcer. Customize keys
+  (`KeysPanel`: keycaps, learn key/button; learning is scoped to the sheet and
+  cancelled when it closes), Set up voice (`VoicePanel`: notice,
+  acknowledgement, Enable, Check on-device speech; consent unchanged), Change
+  speech (`SpeechPanel`: categories, style, radio blip, rate, voice, network
+  consent, Test voice; behaviour unchanged, switches instead of checkboxes) and
+  Diagnostics (an accordion of raw values, normalized and polling, visibility,
+  source events, capabilities, Copy diagnostics report).
+- **Responsive.** Cards 3-up, 2-up below 1100 px, 1-up below 600 px; at 390 px
+  one column, 44 px targets, and the stepper stays on one line.
+- **Evidence.** Unit: `adapter.test.ts`, `engine.test.ts`, `summaries.test.ts`,
+  `useCurrentStep.test.tsx`, `DeviceView.test.tsx`, `ControlsPanel.test.tsx`,
+  `App.state.test.tsx` (mappings across GT7 and back, GT7 socket and learned
+  keys across navigation and all four Device sheets). E2E: `csp.spec` (Detect,
+  Calibrate, Stop on a fake gamepad, the gauge moves, four sheets, no
+  violations) and `device.spec` (Esc in a sheet never stops the session; a key
+  learned in the sheet starts it). No hardware claim changes.

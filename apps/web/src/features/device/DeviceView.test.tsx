@@ -1,0 +1,257 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
+import { DeviceView } from './DeviceView';
+import { createServices } from '../../app/services';
+import { fakeCtx } from '../../audio/sonify/fakeCtx';
+import type { InputFrame } from '../../input/types';
+import type { DeviceInfo, Mappings } from '../../input/gamepad/adapter';
+import { clearToasts, Toaster } from '../../ui/toast';
+
+type Pad = { id: string; index: number; connected: boolean; mapping: string; timestamp: number; axes: number[]; buttons: { value: number }[] };
+let pads: Pad[] = [];
+const fake = (): Pad => ({ id: 'Fake Wheel (Vendor: 1 Product: 2)', index: 0, connected: true, mapping: '', timestamp: 5, axes: [0.25, -1], buttons: [{ value: 0 }, { value: 0.5 }] });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  pads = [fake()];
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
+});
+afterEach(() => {
+  cleanup();
+  clearToasts();
+  vi.useRealTimers();
+  delete (navigator as unknown as { getGamepads?: unknown }).getGamepads;
+});
+
+const val = (f: InputFrame | null, a: 'brake' | 'steering' | 'throttle') => (f && f[a].available ? f[a].normalized : null);
+
+function Harness({ svc, source = 'gamepad', onPads }: { svc: ReturnType<typeof createServices>; source?: 'gamepad' | 'gt7'; onPads?: (p: readonly DeviceInfo[], m: Mappings) => void }) {
+  const [f, setF] = useState<InputFrame | null>(null);
+  const [audio, setAudio] = useState(svc.sonify.state);
+  svc.sonify.onState(setAudio);
+  return (
+    <>
+      <DeviceView
+        source={source} onSource={() => undefined} values={{ brake: val(f, 'brake'), steering: val(f, 'steering'), throttle: val(f, 'throttle') }}
+        hz={60} onFrame={setF} onPads={onPads ?? (() => undefined)} getLatestFrame={() => f}
+        bindings={svc.bindings} voice={svc.voice} announcer={svc.announcer} sonify={svc.sonify} audioState={audio}
+      />
+      <Toaster />
+    </>
+  );
+}
+const mk = () => createServices({ audioCtx: () => fakeCtx().ctx as never, synth: null });
+const tick = (ms = 300) => act(() => { vi.advanceTimersByTime(ms); });
+const card = (name: string) => within(screen.getByRole('region', { name }));
+const status = (name: string) => card(name).getByText(/^(unmapped|uncalibrated|calibrated|capturing)$/).textContent;
+const mapSteering = () => {
+  fireEvent.change(screen.getByLabelText('Steering device'), { target: { value: `${fake().id}#0` } });
+  tick();
+};
+
+describe('DeviceView', () => {
+  it('header stepper: three in-page step links, the first current, no checks until done', () => {
+    render(<Harness svc={mk()} />);
+    const steps = within(screen.getByRole('navigation', { name: 'Setup steps' })).getAllByRole('link');
+    expect(steps.map((a) => a.textContent)).toEqual(['1Pick input', '2Calibrate', '3Check sound']);
+    expect(steps.map((a) => a.getAttribute('aria-label'))).toEqual(['Pick input', 'Calibrate', 'Check sound']);
+    expect(steps.map((a) => a.getAttribute('href'))).toEqual(['#dv-s1', '#dv-s2', '#dv-s3']);
+    expect(steps[0]!.getAttribute('aria-current')).toBe('step');
+    expect(steps.filter((a) => a.classList.contains('is-done'))).toHaveLength(0);
+  });
+
+  it('summary line, frame rate and the connected devices under Details', () => {
+    render(<Harness svc={mk()} />);
+    tick();
+    expect(screen.getByText(/1 device/).closest('p')!.textContent).toBe('Gamepad / wheel 1 device, input 60 Hz');
+    expect(screen.getByTestId('rate').textContent).toBe('60 Hz');
+    expect(screen.getByText('Fake Wheel (Vendor: 1 Product: 2)', { selector: '.dev__name' })).toBeTruthy();
+    expect(screen.getByText('2 axes, 2 buttons')).toBeTruthy();
+  });
+
+  it('no devices: says how to make the device appear', () => {
+    pads = [];
+    render(<Harness svc={mk()} />);
+    tick();
+    const p = screen.getByText(/No gamepads detected/);
+    expect(p.textContent).toMatch(/press a pedal or button/i);
+    expect(p.textContent).toMatch(/reconnect/i);
+  });
+
+  it('no Gamepad API: explains it and offers the GT7 source', () => {
+    delete (navigator as unknown as { getGamepads?: unknown }).getGamepads;
+    render(<Harness svc={mk()} />);
+    const a = screen.getByRole('alert');
+    expect(a.textContent).toMatch(/does not provide the Gamepad API/);
+    expect(a.textContent).toMatch(/train with the GT7 collector source/);
+  });
+
+  it('cards: unmapped reads n/a (never 0) with Not mapped plus Detect; mapping gives a live value; Invert flips it', () => {
+    render(<Harness svc={mk()} />);
+    tick();
+    for (const n of ['Brake', 'Steering', 'Throttle']) {
+      expect(status(n)).toBe('unmapped');
+      expect(card(n).getByText(/^Not mapped/)).toBeTruthy();
+      expect(card(n).getByRole('button', { name: `Detect ${n.toLowerCase()}` })).toBeTruthy();
+      expect(card(n).queryByRole('button', { name: /Calibrate/ })).toBeNull();
+    }
+    expect(screen.getByTestId('norm-steering').textContent).toBe('n/a');
+    expect(card('Throttle').getByText(/Optional/)).toBeTruthy();
+    mapSteering();
+    expect(screen.getByTestId('norm-steering').textContent).toBe('+25%');
+    expect(status('Steering')).toBe('uncalibrated');
+    fireEvent.click(screen.getByRole('switch', { name: 'Invert steering' }));
+    tick();
+    expect(screen.getByTestId('norm-steering').textContent).toBe('-25%');
+  });
+
+  it('Detect maps the moved control; Calibrate range shows capture progress, Stop applies it', () => {
+    render(<Harness svc={mk()} />);
+    tick();
+    fireEvent.click(screen.getByRole('button', { name: 'Detect brake' }));
+    expect(card('Brake').getByText('Move the brake now...')).toBeTruthy();
+    pads[0]!.axes[1] = 1; // move axis 1 from -1 to 1
+    tick();
+    expect((screen.getByLabelText('Brake device') as HTMLSelectElement).value).toBe(`${fake().id}#0`);
+    expect(screen.getByTestId('norm-brake').textContent).toBe('100%');
+    fireEvent.click(screen.getByRole('button', { name: 'Calibrate brake range' }));
+    tick();
+    expect(status('Brake')).toBe('capturing');
+    expect(card('Brake').getByText('Press fully, release, then Stop.')).toBeTruthy();
+    pads[0]!.axes[1] = 0.2;
+    tick();
+    const bar = screen.getByRole('region', { name: 'Brake' }).querySelector<HTMLElement>('.rbar')!;
+    expect(bar.style.getPropertyValue('--clo')).toBe('0.6000'); // seen 0.2..1 on the -1..1 axis
+    expect(bar.style.getPropertyValue('--chi')).toBe('1.0000');
+    fireEvent.click(screen.getByRole('button', { name: 'Stop and save brake range' }));
+    tick();
+    expect(status('Brake')).toBe('calibrated');
+    expect(screen.getByText('Brake calibrated')).toBeTruthy();
+    expect(screen.getByTestId('norm-brake').textContent).toBe('0%'); // 0.2 is the new minimum
+  });
+
+  it('Cancel discards the capture and keeps the previous calibration', () => {
+    render(<Harness svc={mk()} />);
+    tick();
+    mapSteering();
+    fireEvent.click(screen.getByRole('button', { name: 'Calibrate steering range' }));
+    pads[0]!.axes[0] = 0.9;
+    tick();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel steering capture' }));
+    tick();
+    expect(status('Steering')).toBe('uncalibrated');
+    expect(card('Steering').getByText(/Range -1\.00 to 1\.00/)).toBeTruthy();
+  });
+
+  it('GT7 source: cards show values without calibration controls; steering is not sent', () => {
+    render(<Harness svc={mk()} source="gt7" />);
+    expect(screen.queryByRole('button', { name: /Detect/ })).toBeNull();
+    expect(card('Steering').getByText('Not sent by GT7.')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'GT7 collector' })).toBeTruthy();
+    expect(screen.getByText('not connected', { exact: false }).closest('p')!.textContent).toMatch(/^GT7 collector not connected/);
+  });
+
+  it('G923: shows the public-info suggestion with its source; applies only on click', () => {
+    pads = [{ ...fake(), id: 'G923 (STANDARD GAMEPAD Vendor: 046d Product: c266)' }];
+    render(<Harness svc={mk()} />);
+    tick();
+    expect(screen.getByText(/public info, unverified locally/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Source' }).getAttribute('href')).toMatch(/^https:\/\//);
+    fireEvent.change(screen.getByLabelText('Brake device'), { target: { value: `${pads[0]!.id}#0` } });
+    tick();
+    expect(screen.getByRole('switch', { name: 'Invert brake' }).getAttribute('aria-checked')).toBe('false'); // never auto-applied
+    fireEvent.click(screen.getByRole('button', { name: /Apply suggestion/ }));
+    tick();
+    expect(screen.getByRole('switch', { name: 'Invert brake' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('Fanatec DD base shows the confirm-manually note without an apply button', () => {
+    pads = [{ ...fake(), id: '0eb7-0020-Fanatec Wheel' }];
+    render(<Harness svc={mk()} />);
+    tick();
+    expect(screen.getByText(/confirm manually/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Apply suggestion/ })).toBeNull();
+  });
+
+  it('feeds every poll button values and current mappings to onPads (command bindings)', () => {
+    const seen: { pads: readonly DeviceInfo[]; mapped: number }[] = [];
+    render(<Harness svc={mk()} onPads={(p, m) => seen.push({ pads: p, mapped: Object.keys(m).length })} />);
+    tick(100);
+    expect(seen.length).toBeGreaterThan(3);
+    expect(seen.at(-1)!.pads).toEqual([expect.objectContaining({ key: `${fake().id}#0`, buttons: [0, 0.5] })]);
+    expect(seen.at(-1)!.mapped).toBe(0);
+  });
+
+  it('Enable sound unlocks the SAME session engine Train uses; Test tone plays on it; step 3 checks', async () => {
+    const svc = mk();
+    const unlock = vi.spyOn(svc.sonify, 'unlock');
+    const tone = vi.spyOn(svc.sonify, 'testTone');
+    render(<Harness svc={svc} />);
+    const snd = within(document.querySelector<HTMLElement>('.snd')!); // the audition checks under More options have their own
+    expect(snd.getByRole('button', { name: 'Test tone' }).getAttribute('aria-disabled')).toBe('true');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Enable sound' })); });
+    expect(unlock).toHaveBeenCalledTimes(1);
+    expect(svc.sonify.state).toBe('running');
+    expect(screen.queryByRole('button', { name: 'Enable sound' })).toBeNull();
+    expect(screen.getByText('Sound on')).toBeTruthy();
+    fireEvent.click(snd.getByRole('button', { name: 'Test tone' }));
+    expect(tone).toHaveBeenCalledTimes(1);
+    expect(tone.mock.results[0]!.value).toBe(true);
+    const step3 = within(screen.getByRole('navigation', { name: 'Setup steps' })).getByRole('link', { name: /Check sound/ });
+    expect(step3.classList.contains('is-done')).toBe(true);
+    expect(step3.getAttribute('aria-label')).toBe('Check sound, done');
+  });
+
+  it('settings rows: plain summaries from the live services, each opening its sheet', () => {
+    render(<Harness svc={mk()} />);
+    expect(screen.getByText('G start, Space pause/resume, Enter complete, S skip, Esc stop.')).toBeTruthy();
+    expect(screen.getByText(/^Voice$/).parentElement!.textContent).toMatch(/Voice commands off\.|Not supported/);
+    expect(screen.getByText(/^Speech$/).parentElement!.textContent).toBe('Speech Speech output is not available in this browser.');
+    for (const [btn, title] of [['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']]) {
+      fireEvent.click(screen.getByRole('button', { name: btn! }));
+      expect(screen.getByRole('dialog', { name: title })).toBeTruthy();
+      fireEvent.click(within(screen.getByRole('dialog', { name: title })).getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+  });
+
+  it('Diagnostics sheet: raw axes and buttons, normalized, capabilities, copyable report', () => {
+    render(<Harness svc={mk()} />);
+    tick();
+    fireEvent.click(screen.getByRole('button', { name: 'Diagnostics' }));
+    const d = within(screen.getByRole('dialog', { name: 'Diagnostics' }));
+    expect(d.getByTestId('raw-axis-0').textContent).toBe('0.250');
+    expect(d.getByTestId('raw-button-1').textContent).toBe('0.500');
+    expect(d.getByText('Gamepad API')).toBeTruthy();
+    expect(d.getByText('Frame rate').nextElementSibling!.textContent).toBe('60 Hz');
+    fireEvent.click(d.getByRole('button', { name: 'Copy diagnostics report' }));
+    const report = JSON.parse(d.getByTestId('report').textContent!);
+    expect(report).toHaveProperty('userAgent');
+    expect(report).toHaveProperty('capabilities');
+    expect(report).toHaveProperty('visibilityLog');
+  });
+
+  it('learning a key inside the Customize keys sheet binds it there; Esc cancels learning without closing the sheet', () => {
+    const svc = mk();
+    render(<Harness svc={svc} />);
+    const off = svc.bindings.attach(window);
+    fireEvent.click(screen.getByRole('button', { name: 'Customize keys' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Keys' }));
+    const learn = sheet.getByRole('button', { name: 'Learn key for Start' });
+    learn.focus();
+    fireEvent.click(learn);
+    fireEvent.keyDown(document.activeElement!, { code: 'Escape' });
+    expect(sheet.getByText('Learning cancelled.')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Keys' })).toBeTruthy();
+    const again = sheet.getByRole('button', { name: 'Learn key for Start' });
+    again.focus();
+    fireEvent.click(again);
+    fireEvent.keyDown(document.activeElement!, { code: 'KeyH' });
+    expect(sheet.getByText('Bound KeyH.')).toBeTruthy();
+    expect(svc.bindings.list().keys).toContainEqual({ code: 'KeyH', action: 'start' });
+    fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
+    expect(screen.getByText('G start, H start, Space pause/resume, Enter complete, S skip, Esc stop.')).toBeTruthy();
+    off();
+  });
+});

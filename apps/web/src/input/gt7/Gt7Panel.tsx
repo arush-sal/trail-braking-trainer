@@ -10,9 +10,11 @@ type Props = {
   /** Called once per accepted sample; epoch changes on every (re)connect - never merge across epochs. */
   onFrame?: (frame: InputFrame, epoch: number) => void;
   createClient?: (o: Gt7ClientOptions) => Gt7Client;
+  /** Connection status, for the Device "Pick input" summary line. */
+  onStatus?: (s: Gt7Status | 'idle') => void;
 };
 
-export function Gt7Panel({ onFrame, createClient = createGt7Client }: Props) {
+export function Gt7Panel({ onFrame, createClient = createGt7Client, onStatus }: Props) {
   const [url, setUrl] = useState(DEFAULT_URL);
   const [token, setToken] = useState(''); // in memory only; offered as a subprotocol, never persisted or put in the URL
   const [status, setStatus] = useState<Gt7Status | 'idle'>('idle');
@@ -30,6 +32,9 @@ export function Gt7Panel({ onFrame, createClient = createGt7Client }: Props) {
   useEffect(() => {
     onFrameRef.current = onFrame;
   });
+  const onStatusRef = useRef(onStatus);
+  useEffect(() => { onStatusRef.current = onStatus; });
+  useEffect(() => { onStatusRef.current?.(status); }, [status]);
 
   // Sample-rate data goes to refs; the UI refreshes at 4 Hz (spec 4.1: no re-render per sample).
   useEffect(() => {
@@ -100,56 +105,39 @@ export function Gt7Panel({ onFrame, createClient = createGt7Client }: Props) {
   const c = view.counters;
   const caps = hello?.capabilities;
   return (
-    <section aria-label="GT7 collector">
-      <h2>GT7 collector ({PROTOCOL})</h2>
-      <p>
-        Needs gt7-telemetry-collector v0.3.0 or later running on this computer, for example:{' '}
-        <code data-testid="run-cmd">{`gt7-collector --ps5=<ps5-ip> --rtps=none --ws-listen=127.0.0.1:8765 --ws-origin=${origin()}`}</code>. Not yet
-        verified with a live PS5 from this app. Steering is never available from GT7.
+    <section className="srcp gt7p" aria-label="GT7 collector">
+      <p className="hint">
+        Needs gt7-telemetry-collector v0.3.0 or later on this computer ({PROTOCOL}). Not yet verified with a live PS5 from this app. Steering is never available from GT7.
       </p>
-      <label>
-        Collector URL <input value={url} onChange={(e) => setUrl(e.target.value)} />
-      </label>
-      <label>
-        Token (optional) <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
-      </label>
-      <button onClick={() => void connect()}>Connect</button>
-      <button onClick={disconnect}>Disconnect</button>
-      <p>
-        Status: <strong>{status}</strong>
-        {status === 'waiting' && ' (collector connected, no GT7 packets yet: check --ps5 and that GT7 is running)'}
-        {hello && ` (collector ${hello.collectorVersion}, ${PROTOCOL}, session ${hello.sessionId.slice(0, 8)})`}
-      </p>
-      {lna && <p data-testid="lna">Local network permission: {lna}</p>}
+      <pre className="code" aria-label="Collector command"><code data-testid="run-cmd">{`gt7-collector --ps5=<ps5-ip> --rtps=none --ws-listen=127.0.0.1:8765 --ws-origin=${origin()}`}</code></pre>
+      <div className="gt7">
+        <label className="field"><span className="label">Collector URL</span><input className="input" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} /></label>
+        <label className="field"><span className="label">Token (optional)</span><input className="input" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} /></label>
+        <div className="gt7__btns">
+          <button type="button" className="btn btn--primary" onClick={() => void connect()}>Connect</button>
+          <button type="button" className="btn btn--outline" onClick={disconnect}>Disconnect</button>
+          <p className="hint">
+            Status: <strong>{status}</strong>
+            {status === 'waiting' && ' (collector connected, no GT7 packets yet: check --ps5 and that GT7 is running)'}
+            {hello && ` (collector ${hello.collectorVersion}, ${PROTOCOL}, session ${hello.sessionId.slice(0, 8)})`}
+          </p>
+        </div>
+      </div>
+      {lna && <p className="hint" data-testid="lna">Local network permission: {lna}</p>}
       {warnings.map((w) => (
-        <p key={w}>{w}</p>
+        <p key={w} className="hint">{w}</p>
       ))}
       {error && <p role="alert">{error}</p>}
-      {caps && (
-        <table>
-          <thead>
-            <tr>
-              <th>Channel</th>
-              <th>Available</th>
-              <th>Unit / note</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(['brake', 'steering', 'throttle'] as const).map((k) => (
-              <tr key={k}>
-                <td>{k}</td>
-                <td>{caps[k].available ? 'yes' : 'no'}</td>
-                <td>{caps[k].available ? `${caps[k].unit} 0-100` : caps[k].reason ?? 'unavailable'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <p>
-        B <span data-testid="brake">{pct(f?.brake.normalized)}</span> | S <span data-testid="steering">{pct(f?.steering.normalized)}</span> | T{' '}
-        <span data-testid="throttle">{pct(f?.throttle.normalized)}</span>
-      </p>
-      <p data-testid="counters">
+      <ul className="gt7ch" aria-label="GT7 channels">
+        {(['brake', 'steering', 'throttle'] as const).map((k) => (
+          <li key={k}>
+            <span className={`ch ch--${k[0]}`} aria-hidden="true">{k[0]!.toUpperCase()}</span>{k[0]!.toUpperCase() + k.slice(1)}{' '}
+            <span className="num" data-testid={k}>{pct(f?.[k].normalized)}</span>
+            {caps && <span className="muted"> {caps[k].available ? `${caps[k].unit} 0-100` : caps[k].reason ?? 'unavailable'}</span>}
+          </li>
+        ))}
+      </ul>
+      <p className="hint tnum" data-testid="counters">
         frames {c?.frames ?? 0} | gaps {c?.gaps ?? 0} (missing {c?.missing ?? 0}) | source gaps {c?.sourceGaps ?? 0} | dups {c?.duplicates ?? 0} | out-of-order {c?.outOfOrder ?? 0} | reconnects {c?.reconnects ?? 0}
       </p>
     </section>

@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { WEBKIT_CSP } from './browsers';
-import { fakeGamepad, mapFakeBrake, openCoreStatus, setupSession } from './input';
+import { fakeGamepad, mapFakeBrake, openCoreStatus, openDeviceSheet, setupSession } from './input';
 import { extname, join, normalize } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -105,6 +105,40 @@ test('a gamepad session runs to the results graphs under the CSP without violati
   const results = page.getByRole('region', { name: 'Session results' });
   await expect(results).toBeVisible({ timeout: 20_000 });
   await expect(results.locator('path.actual').first()).toBeVisible(); // React inline styles (CSSOM) are allowed by style-src 'self'
+  expect(await violations(page)).toEqual([]);
+});
+
+test('Device: Detect brake, Calibrate range and Stop on a fake gamepad; the gauge moves; every settings sheet opens without CSP violations', async ({ page, browserName }) => {
+  test.skip(browserName === 'webkit', WEBKIT_CSP);
+  await fakeGamepad(page, { sweep: true }); // axis 0 sweeps -1..1 (2 s sine): Detect sees it move
+  await serveDist(page);
+  await page.goto('/device');
+  await expect(page.getByRole('heading', { name: 'Set up your rig', level: 1 })).toBeVisible();
+  const card = page.getByRole('region', { name: 'Brake', exact: true });
+  await expect(card.getByText('unmapped', { exact: true })).toBeVisible();
+  await card.getByRole('button', { name: 'Detect brake' }).click();
+  await expect(card.getByText('uncalibrated', { exact: true })).toBeVisible({ timeout: 5000 }); // mapped to the moved axis
+  await card.getByRole('button', { name: 'Calibrate brake range' }).click();
+  await expect(card.getByText('capturing', { exact: true })).toBeVisible();
+  await expect(card.locator('.rbar__seen')).toBeVisible(); // capture progress on the range bar
+  await page.waitForTimeout(2200); // one full sweep
+  await card.getByRole('button', { name: 'Stop and save brake range' }).click();
+  await expect(card.getByText('calibrated', { exact: true })).toBeVisible();
+  // The gauge moves: the value and its CSSOM fill change while the axis sweeps.
+  const value = page.getByTestId('norm-brake');
+  const fill = () => card.locator('.pedal').evaluate((el) => getComputedStyle(el).getPropertyValue('--v'));
+  const a = [await value.textContent(), await fill()];
+  await expect.poll(async () => [await value.textContent(), await fill()]).not.toEqual(a);
+  await expect(value).toHaveText(/^\d+%$/);
+  await expect(page.getByRole('link', { name: /Pick input, done/ })).toBeVisible(); // live input
+  await expect(page.getByRole('link', { name: /Calibrate, done/ })).toBeVisible();
+  for (const [btn, title] of [['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']] as const) {
+    const sheet = await openDeviceSheet(page, btn, title);
+    if (title === 'Diagnostics') await expect(sheet.getByTestId('raw-axis-0')).toHaveText(/^-?\d\.\d{3}$/);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByRole('button', { name: btn, exact: true })).toBeFocused();
+  }
   expect(await violations(page)).toEqual([]);
 });
 

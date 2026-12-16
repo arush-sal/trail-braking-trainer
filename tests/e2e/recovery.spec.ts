@@ -20,7 +20,7 @@ test('core.wasm fails to load: actionable alert, then Retry recovers without a r
   // Input diagnostics still work without the core.
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Device' }).click();
   await mapFakeBrake(page);
-  await expect(page.getByRole('region', { name: 'Device' }).locator('dl.readout dd').first()).toHaveText('50%');
+  await expect(page.getByRole('region', { name: 'Set up your rig' }).getByTestId('norm-brake')).toHaveText('50%');
   await expect(page.getByTestId('rate')).toHaveText(/^[1-9]\d* Hz$/);
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
 
@@ -41,6 +41,7 @@ test('app script fails to load (offline static resources): the boot message stay
 
 test('no gamepad connected: the source explains how to connect, and start is refused aloud with the reason', { tag: '@hooks' }, async ({ page, browserName }) => {
   await page.goto('/device');
+  await page.getByRole('button', { name: 'Change input' }).click();
   await expect(page.getByRole('radio', { name: /Gamepad/ })).toBeChecked(); // the default source
   await expect(page.getByText(/No gamepads detected/)).toBeVisible();
   await expect(page.getByText(/press a pedal or button/)).toBeVisible();
@@ -48,7 +49,7 @@ test('no gamepad connected: the source explains how to connect, and start is ref
   await expect(page.getByRole('button', { name: 'Change session' })).toBeVisible({ timeout: 15_000 }); // core ready
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('g');
-  const why = /Brake is not available from the current source.*map that control under Input devices on the Device page/;
+  const why = /Brake is not available from the current source.*map that control under Calibrate on the Device page/;
   // A real rejection: the 6 s note under the commands plus a toast.
   await expect(page.getByRole('region', { name: 'Session', exact: true }).getByText(why)).toBeVisible();
   await expect(page.getByRole('list', { name: 'Messages' }).getByText(why)).toBeVisible();

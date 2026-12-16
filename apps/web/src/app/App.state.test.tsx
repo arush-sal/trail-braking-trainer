@@ -81,6 +81,16 @@ function tour(end: string) {
   go(end);
 }
 
+/** On Device: open and close every settings sheet (Keys, Voice, Speech, Diagnostics). */
+function deviceSheets() {
+  for (const [open, title] of [['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']]) {
+    fireEvent.click(screen.getByRole('button', { name: open! }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: title })).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  }
+}
+const changeInput = () => fireEvent.click(screen.getByRole('button', { name: /^(Change input|Done)$/ }));
+
 async function renderApp() {
   const { App } = await import('./App');
   render(<App />);
@@ -89,8 +99,10 @@ async function renderApp() {
 it('input source and the header source pill survive navigation and the sheet', async () => {
   await renderApp();
   go('Device');
+  changeInput();
   fireEvent.click(screen.getByRole('radio', { name: /GT7 collector/ }));
   tour('Device');
+  deviceSheets();
   expect((screen.getByRole('radio', { name: /GT7 collector/ }) as HTMLInputElement).checked).toBe(true);
   expect(within(screen.getByRole('banner')).getByText(/GT7 collector/)).toBeTruthy();
 });
@@ -103,23 +115,49 @@ it('gamepad adapter mappings survive navigation and the sheet', async () => {
   const key = brake.options[1]!.value;
   fireEvent.change(brake, { target: { value: key } });
   await waitFor(() => expect(brake.value).toBe(key)); // the panel refreshes from the adapter at 10 Hz
-  fireEvent.click(await screen.findByRole('checkbox', { name: 'Brake invert' }));
-  await waitFor(() => expect((screen.getByRole('checkbox', { name: 'Brake invert' }) as HTMLInputElement).checked).toBe(true));
+  fireEvent.click(await screen.findByRole('switch', { name: 'Invert brake' }));
+  await waitFor(() => expect(screen.getByRole('switch', { name: 'Invert brake' }).getAttribute('aria-checked')).toBe('true'));
   tour('Device');
+  deviceSheets();
   expect((screen.getByLabelText('Brake device') as HTMLSelectElement).value).toBe(key);
-  expect((screen.getByRole('checkbox', { name: 'Brake invert' }) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByRole('switch', { name: 'Invert brake' }).getAttribute('aria-checked')).toBe('true');
+  // Switching to GT7 and back keeps the mapping too (one adapter for the page's lifetime).
+  changeInput();
+  fireEvent.click(screen.getByRole('radio', { name: /GT7 collector/ }));
+  expect(screen.queryByLabelText('Brake device')).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: /Gamepad/ }));
+  expect((screen.getByLabelText('Brake device') as HTMLSelectElement).value).toBe(key);
+  expect(screen.getByRole('switch', { name: 'Invert brake' }).getAttribute('aria-checked')).toBe('true');
 });
 
 it('the GT7 socket stays open across navigation and the sheet', async () => {
   await renderApp();
   go('Device');
+  changeInput();
   fireEvent.click(screen.getByRole('radio', { name: /GT7 collector/ }));
   fireEvent.change(screen.getByLabelText('Collector URL'), { target: { value: 'ws://127.0.0.1:9999/v1/inputs' } });
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect' })); });
   await waitFor(() => expect(ctl.sockets).toHaveLength(1));
   tour('Device');
+  deviceSheets();
   expect(ctl.sockets).toEqual([{ url: 'ws://127.0.0.1:9999/v1/inputs', closed: false }]);
   expect((screen.getByLabelText('Collector URL') as HTMLInputElement).value).toBe('ws://127.0.0.1:9999/v1/inputs');
+});
+
+it('learned keys survive navigation and the sheets, and the Keys summary follows them', async () => {
+  await renderApp();
+  go('Device');
+  fireEvent.click(screen.getByRole('button', { name: 'Customize keys' }));
+  const sheet = within(screen.getByRole('dialog', { name: 'Keys' }));
+  const learn = sheet.getByRole('button', { name: 'Learn key for Skip round' });
+  learn.focus(); // learn is scoped to the overlay it started in
+  fireEvent.click(learn);
+  fireEvent.keyDown(learn, { code: 'KeyK' });
+  expect(sheet.getByText('Bound KeyK.')).toBeTruthy();
+  fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
+  tour('Device');
+  deviceSheets();
+  expect(screen.getByText(/^G start, Space pause\/resume, Enter complete, S skip, K skip, Esc stop\.$/)).toBeTruthy();
 });
 
 const openSession = async () => fireEvent.click(await screen.findByRole('button', { name: /^Change session/ }, { timeout: 3000 }));

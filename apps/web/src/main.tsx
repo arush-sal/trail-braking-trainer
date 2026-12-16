@@ -5,6 +5,7 @@ import './styles/tokens.css';
 import './styles/components.css';
 import './styles/app.css';
 import './styles/train.css';
+import './styles/device.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -104,6 +104,17 @@ describe('SonifyEngine', () => {
     expect(oscs[0]!.started[0]).toBeGreaterThanOrEqual(f.raw.currentTime + last(ALERT_SPECS['round-end']) / 1000);
     expect(ms2).toBeGreaterThan(last(ALERT_SPECS['round-end']) + last(EARCON_SPEC));
   });
+  it('test tone: a short 440 Hz beep on the alert bus of the session context; a no-op while locked', async () => {
+    expect(new SonifyEngine(() => fakeCtx().ctx).testTone()).toBe(false);
+    const { f, e, bus } = await setup();
+    const before = f.nodes.length;
+    expect(e.testTone()).toBe(true);
+    const oscs = f.nodes.slice(before).filter((n) => n.kind === 'osc');
+    expect(oscs).toHaveLength(1);
+    expect(oscs[0]!.frequency.value).toBe(440);
+    expect(oscs[0]!.reaches(bus)).toBe(true);
+    expect(e.alertLatency.summary().count).toBe(0);
+  });
   it('radio blip is a no-op (0 ms) before unlock or after dispose', async () => {
     expect(new SonifyEngine(() => fakeCtx().ctx).earcon().ms).toBe(0);
     const { e } = await setup();

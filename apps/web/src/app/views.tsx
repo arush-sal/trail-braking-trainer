@@ -114,7 +114,7 @@ export function GuideContent() {
         <ul>
           <li>On <Link to="/device">Device</Link>, choose a source and check the live readout responds across the full pedal travel.</li>
           <li>On <Link to="/train">Train</Link>, choose Guided, pick a preset, enable session audio and start. Dual tone plays target and input together; Deviation pulses faster the further you are from the target.</li>
-          <li>Keyboard and voice shortcuts (listed under Controls on Device) work from any page, so you can run a session without looking at the screen. While a link or button has focus, Enter and Space activate it instead.</li>
+          <li>Keyboard and voice shortcuts (listed under Keys on Device) work from any page, so you can run a session without looking at the screen. While a link or button has focus, Enter and Space activate it instead.</li>
           <li>Review each session on <Link to="/history">History</Link>; results are kept in this tab only.</li>
         </ul>
       </section>

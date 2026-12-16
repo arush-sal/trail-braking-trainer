@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_KEYS } from '../../controls/bindings';
+import { defaultMapping } from '../../input/gamepad/normalize';
+import { cardStatus, keysSummary, speechSummary, stepsDone, voiceSummary } from './summaries';
+
+const keys = (m: Record<string, string>) => Object.entries(m).map(([code, action]) => ({ code, action })) as never;
+
+describe('keysSummary', () => {
+  it('reads the live default bindings in command order', () => {
+    expect(keysSummary({ keys: keys(DEFAULT_KEYS), buttons: [] })).toBe('G start, Space pause/resume, Enter complete, S skip, Esc stop.');
+  });
+  it('follows learned and cleared keys, digits, and counts gamepad buttons', () => {
+    expect(keysSummary({ keys: keys({ Digit1: 'start', KeyX: 'stop' }), buttons: [{ deviceId: 'w', index: 3, action: 'skip' }] }))
+      .toBe('1 start, X stop. 1 wheel button.');
+    expect(keysSummary({ keys: [], buttons: [] })).toBe('No keys set.');
+  });
+});
+
+describe('voiceSummary', () => {
+  it('is one short line per microphone state', () => {
+    expect(voiceSummary('idle', true)).toBe('Voice commands off.');
+    expect(voiceSummary('listening', true)).toBe('Voice commands on, listening.');
+    expect(voiceSummary('denied', true)).toBe('Microphone blocked; keys and buttons still work.');
+    expect(voiceSummary('idle', false)).toBe('Not supported in this browser.');
+  });
+});
+
+describe('speechSummary', () => {
+  const all = { instructions: true, countdown: true, roundSummary: true, sessionSummary: true };
+  it('names the style and the spoken categories', () => {
+    expect(speechSummary({ supported: true, style: 'engineer', enabled: all })).toBe('Engineer voice; instructions, countdown and summaries on.');
+    expect(speechSummary({ supported: true, style: 'plain', enabled: { ...all, countdown: false, sessionSummary: false } }))
+      .toBe('Plain voice; instructions and round summaries on.');
+    expect(speechSummary({ supported: true, style: 'engineer', enabled: { instructions: false, countdown: false, roundSummary: false, sessionSummary: false } }))
+      .toBe('Engineer voice; only alerts are spoken.');
+    expect(speechSummary({ supported: false, style: 'engineer', enabled: all })).toBe('Speech output is not available in this browser.');
+  });
+});
+
+describe('stepsDone', () => {
+  const live = { brake: 0, steering: null, throttle: null };
+  const none = { brake: null, steering: null, throttle: null };
+  const cal = { ...defaultMapping('p#0', 'axis', 0), calibrated: true };
+  const raw = defaultMapping('p#0', 'axis', 1);
+  it('1: a source is picked AND live frames carry a value (0 counts, n/a does not)', () => {
+    expect(stepsDone({ source: 'gamepad', values: live, mappings: {}, capturing: false, audio: 'locked' })[0]).toBe(true);
+    expect(stepsDone({ source: 'gamepad', values: none, mappings: {}, capturing: false, audio: 'locked' })[0]).toBe(false);
+  });
+  it('2: brake calibrated, or every mapped channel calibrated; never while capturing', () => {
+    const d = (mappings: object, capturing = false) => stepsDone({ source: 'gamepad', values: live, mappings, capturing, audio: 'locked' })[1];
+    expect(d({})).toBe(false);
+    expect(d({ brake: raw })).toBe(false);
+    expect(d({ brake: cal, steering: raw })).toBe(true);
+    expect(d({ steering: cal, throttle: cal })).toBe(true);
+    expect(d({ steering: cal, throttle: raw })).toBe(false);
+    expect(d({ brake: cal }, true)).toBe(false);
+  });
+  it('2 for GT7: the collector sends calibrated values, so done once live brake arrives', () => {
+    expect(stepsDone({ source: 'gt7', values: live, mappings: {}, capturing: false, audio: 'locked' })[1]).toBe(true);
+    expect(stepsDone({ source: 'gt7', values: none, mappings: {}, capturing: false, audio: 'locked' })[1]).toBe(false);
+  });
+  it('3: the session audio is running', () => {
+    expect(stepsDone({ source: 'gamepad', values: none, mappings: {}, capturing: false, audio: 'running' })[2]).toBe(true);
+    expect(stepsDone({ source: 'gamepad', values: none, mappings: {}, capturing: false, audio: 'suspended' })[2]).toBe(false);
+  });
+});
+
+describe('cardStatus', () => {
+  it('unmapped / uncalibrated / calibrated / capturing', () => {
+    expect(cardStatus(undefined, false)).toEqual({ label: 'unmapped', tone: undefined });
+    expect(cardStatus(defaultMapping('p#0', 'axis', 0), false)).toEqual({ label: 'uncalibrated', tone: 'warn' });
+    expect(cardStatus({ ...defaultMapping('p#0', 'axis', 0), calibrated: true }, false)).toEqual({ label: 'calibrated', tone: 'ok' });
+    expect(cardStatus({ ...defaultMapping('p#0', 'axis', 0), calibrated: true }, true)).toEqual({ label: 'capturing', tone: 'signal' });
+  });
+});
