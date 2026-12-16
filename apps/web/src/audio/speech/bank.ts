@@ -43,7 +43,7 @@ export const BANK = {
     (a) => `${Head(a)}, ${a.cue}.${sp(a.rest)}`,
   ],
   mega: [() => 'mega, right on the trace', () => 'mega lap, that', () => 'spot on, mega'],
-  clean: [(a) => `clean, about ${a.num} off on average`, (a) => `nice and clean, within about ${a.num}`, (a) => `clean one, about ${a.num} off the trace`],
+  clean: [(a) => `clean, about ${a.num} off on average`, (a) => `nice and clean, about ${a.num} off`, (a) => `clean one, about ${a.num} off the trace`],
   streak: [(a) => `${a.n} clean in a row`, (a) => `${a.n} clean on the bounce`, (a) => `${a.n} clean rounds running`],
   better: [(a) => `better than last round, ${a.from} down to ${a.to}`, (a) => `step up, error down from ${a.from} to ${a.to}`, (a) => `better than last lap, from ${a.from} down to ${a.to}`],
   // Pedals only (coach.ts never gives steering a heavy/light cue).
@@ -112,7 +112,7 @@ export function plainCue(c: Omit<Cue, 'praise'>): string {
     case 'light': return `${A} below target on average.`;
     case 'late': return `${A} started late.`;
     case 'early': return `${A} started early.`;
-    case 'outside': return `${A} ${c.pct} percent within tolerance.`;
+    case 'outside': return `${A} ${c.pct} percent in tolerance.`;
   }
 }
 /** Rounded for the ear: whole points from 2 up, one decimal below that. */

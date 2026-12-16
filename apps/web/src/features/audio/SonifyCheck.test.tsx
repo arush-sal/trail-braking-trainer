@@ -10,7 +10,7 @@ describe('SonifyCheck', () => {
   it('unlocks, fires every alert kind, ducks', () => {
     const e = fake();
     render(<SonifyCheck engine={e as unknown as SonifyEngine} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Enable audio' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enable preview audio' }));
     expect(e.unlock).toHaveBeenCalled();
     for (const k of ['overlap', 'fluctuation', 'source-lost', 'source-invalid', 'round-start', 'round-end', 'session-complete']) {
       fireEvent.click(screen.getByRole('button', { name: k }));

@@ -11,8 +11,10 @@ describe('AudioCheck', () => {
     const engine = { state: 'locked', volume: 0.15, latency: { summary: () => ({ count: 0, p50: 0, p95: 0, max: 0 }) }, audioLatency: () => ({ baseLatencyMs: null, outputLatencyMs: null }), onState: () => () => {}, unlock, setFrame: vi.fn(), setMuted: vi.fn(), setVolume: vi.fn(), playTestTone: vi.fn(), silence: vi.fn() } as unknown as ToneEngine;
     render(<AudioCheck getLatestFrame={() => null} engine={engine} />);
     expect(screen.getByText(/NOT acoustic end-to-end/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Enable audio' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enable preview audio' }));
     expect(unlock).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Play preview tone' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^(Enable audio|Test tone)$/ })).toBeNull();
   });
   it('warns when suspended', () => {
     const engine = { state: 'suspended', volume: 0.15, latency: { summary: () => ({ count: 0, p50: 0, p95: 0, max: 0 }) }, audioLatency: () => ({ baseLatencyMs: null, outputLatencyMs: null }), onState: () => () => {}, unlock: vi.fn(), setFrame: vi.fn(), setMuted: vi.fn(), setVolume: vi.fn(), playTestTone: vi.fn(), silence: vi.fn() } as unknown as ToneEngine;

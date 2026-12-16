@@ -137,7 +137,7 @@ export const SpeechPanel = memo(function SpeechPanel({ announcer }: { announcer:
   const [rate, setRate] = useState(announcer.rate);
   const [style, setStyle] = useState(announcer.style);
   const [blip, setBlip] = useState(announcer.radioBlip);
-  const [voiceName, setVoiceName] = useState('');
+  const [voiceName, setVoiceName] = useState(announcer.selectedVoice ?? ''); // the announcer keeps the choice across sheet open/close
   const [showAll, setShowAll] = useState(false);
   const [net, setNet] = useState(announcer.allowNetwork);
 

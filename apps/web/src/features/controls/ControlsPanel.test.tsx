@@ -121,6 +121,23 @@ describe('ControlsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check on-device speech' }));
     await waitFor(() => expect(voice.refreshOnDevice).toHaveBeenCalledTimes(1));
   });
+  it('the voice picker shows the announcer chosen voice after the sheet reopens, and Automatic clears it', () => {
+    const synth = {
+      speaking: false, speak() {}, cancel() {},
+      getVoices: () => [{ name: 'Plain', lang: 'en-US', localService: true }, { name: 'Other', lang: 'en-US', localService: true }],
+    };
+    const a = createAnnouncer({ synth, lang: 'en-US', createUtterance: (text) => ({ text, rate: 1, voice: null, onstart: null, onend: null, onerror: null }) });
+    const { unmount } = render(<SpeechPanel announcer={a} />);
+    fireEvent.change(screen.getByRole('combobox', { name: /voice/i }), { target: { value: 'Other' } });
+    expect(a.selectedVoice).toBe('Other');
+    unmount(); // the Speech sheet closes (its content unmounts)
+    render(<SpeechPanel announcer={a} />);
+    const select = screen.getByRole('combobox', { name: /voice/i }) as HTMLSelectElement;
+    expect(select.value).toBe('Other');
+    fireEvent.change(select, { target: { value: '' } });
+    expect(a.selectedVoice).toBeNull();
+    expect(select.value).toBe('');
+  });
   it('voice picker lists ranked voices with local/network labels, in memory only', () => {
     const synth = {
       speaking: false, speak() {}, cancel() {},

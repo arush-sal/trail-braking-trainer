@@ -188,7 +188,11 @@ describe('DeviceView', () => {
     const unlock = vi.spyOn(svc.sonify, 'unlock');
     const tone = vi.spyOn(svc.sonify, 'testTone');
     render(<Harness svc={svc} />);
-    const snd = within(document.querySelector<HTMLElement>('.snd')!); // the audition checks under More options have their own
+    const snd = screen; // one Test tone: the audition checks under More options say "Play preview tone"
+    expect(screen.getAllByRole('button', { name: 'Test tone' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Enable sound' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Enable preview audio' })).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Play preview tone' })).toBeTruthy();
     expect(snd.getByRole('button', { name: 'Test tone' }).getAttribute('aria-disabled')).toBe('true');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Enable sound' })); });
     expect(unlock).toHaveBeenCalledTimes(1);

@@ -57,9 +57,9 @@ export function SonifyCheck({ engine: injected }: { engine?: SonifyEngine }) {
     <section aria-label="Sonification check">
       <h2>Sonification check</h2>
       <p>Audition each mode with sample values. Proposed sounds, to be tuned in listening tests.</p>
-      <button type="button" onClick={() => void engine.unlock()}>Enable audio</button>{' '}
+      <button type="button" onClick={() => void engine.unlock()}>Enable preview audio</button>{' '}
       <span>Audio state: <strong>{state}</strong></span>
-      {(state === 'suspended' || state === 'closed') && <p role="alert">Audio is {state}{engine.interrupted ? ' (interrupted by the browser or OS)' : ''}. Tap Enable audio again.</p>}
+      {(state === 'suspended' || state === 'closed') && <p role="alert">Audio is {state}{engine.interrupted ? ' (interrupted by the browser or OS)' : ''}. Tap Enable preview audio again.</p>}
       {bg && <p role="status">Tab is hidden: audio and input updates may be throttled in background tabs (unverified). Keep this tab visible.</p>}
       <p>Output latency (base + output, as reported, not measured): {fmtLatency(engine.audioLatency?.().totalMs ?? null)}</p>
       <p>

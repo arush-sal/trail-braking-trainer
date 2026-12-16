@@ -62,6 +62,14 @@ describe('phrase bank', () => {
     }
   });
 
+  it('never says "within": the numbers are mean errors and spreads, not bounds (Engineer bank and Plain cues)', () => {
+    const args = { n: 3, attempt: 1, cmd: 'skip', facts: 'Brake ramp.', axis: 'brake', pct: 40, cue: 'heavy on the brake', rest: 'Throttle spot on.', obs: 'the brake ran over', advice: 'aim lighter', num: '4', from: '8', to: '4' } as never;
+    const engineer = Object.values(BANK).flatMap((v) => (v as readonly ((a: never) => string)[]).map((f) => f(args)));
+    const kinds = ['mega', 'clean', 'streak', 'better', 'heavy', 'light', 'late', 'early', 'outside'] as const;
+    const plain = kinds.map((kind) => plainCue({ kind, axis: 'brake', n: 3, pct: 40 }));
+    for (const l of [...engineer, ...plain]) expect(l).not.toMatch(/\bwithin\b/i);
+  });
+
   it('Plain cue wording is factual', () => {
     expect(plainCue({ kind: 'heavy', axis: 'brake' })).toBe('Brake above target on average.');
     expect(plainCue({ kind: 'light', axis: 'throttle' })).toBe('Throttle below target on average.');
@@ -71,7 +79,7 @@ describe('phrase bank', () => {
     expect(plainCue({ kind: 'clean' })).toBe('Mean error under 5 points.');
     expect(plainCue({ kind: 'streak', n: 3 })).toBe('3 rounds in a row under 5 points mean error.');
     expect(plainCue({ kind: 'better' })).toBe('Lower error than last round.');
-    expect(plainCue({ kind: 'outside', axis: 'brake', pct: 40 })).toBe('Brake 40 percent within tolerance.');
+    expect(plainCue({ kind: 'outside', axis: 'brake', pct: 40 })).toBe('Brake 40 percent in tolerance.');
   });
 
   it('timing wording is neutral to the action (the first move may be a release)', () => {

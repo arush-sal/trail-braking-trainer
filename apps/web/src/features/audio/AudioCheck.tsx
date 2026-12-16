@@ -43,11 +43,11 @@ export function AudioCheck({ getLatestFrame, engine: injected }: Props) {
     <section aria-label="Audio check">
       <h2>Audio check</h2>
       <p>Prototype: pitch follows the selected input. Not the final sonification.</p>
-      <button type="button" onClick={() => void engine.unlock()}>Enable audio</button>{' '}
-      <button type="button" onClick={() => engine.playTestTone()} disabled={state === 'locked'}>Test tone</button>
+      <button type="button" onClick={() => void engine.unlock()}>Enable preview audio</button>{' '}
+      <button type="button" onClick={() => engine.playTestTone()} disabled={state === 'locked'}>Play preview tone</button>
       <p>Audio state: <strong data-testid="audio-state">{state}</strong></p>
       {(state === 'suspended' || state === 'closed') && (
-        <p role="alert">Audio is {state}. Tap Enable audio again; the browser or OS may have interrupted it.</p>
+        <p role="alert">Audio is {state}. Tap Enable preview audio again; the browser or OS may have interrupted it.</p>
       )}
       <label>Volume{' '}
         <input type="range" min={0} max={MAX_GAIN} step={0.01} value={vol}
