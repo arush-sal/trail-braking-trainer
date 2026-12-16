@@ -94,16 +94,33 @@ while IFS= read -r marker; do
 done <"$root/scripts/test-only-markers.txt"
 rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && echo 'u="data:audio/mpeg;base64,SUQz"' >>"$tmp/t/assets/app.js"
 expect_fail "check-dist rejects a voice clip inlined as a data: URL" "inlines audio" "$root/scripts/check-dist.sh" "$tmp/t"
-# Every clip in the manifest ships under assets/, matched by content: Vite emits identical clips once
-# ("Go" and "Go!" share a take), named after whichever import came first.
+# Every manifest clip resolves, through the URL the built JS references for its file, to a file in the
+# bundle whose sha256 is that line's (ADR 0015). Vite emits identical clips once ("Go" and "Go!" share
+# a take), and minified JS refers to an asset URL directly or through a variable.
 printf 'go-take' >"$tmp/go.mp3"; printf 'go-go-take' >"$tmp/go-go.mp3"
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 printf '{"clips": [{"text": "Go", "file": "go.mp3", "sha256": "%s"}, {"text": "Go!", "file": "go-2.mp3", "sha256": "%s"}, {"text": "Go, go!", "file": "go-go.mp3", "sha256": "%s"}]}\n' \
   "$(sha "$tmp/go.mp3")" "$(sha "$tmp/go.mp3")" "$(sha "$tmp/go-go.mp3")" >"$tmp/vm.json"
-rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && cp "$tmp/go.mp3" "$tmp/t/assets/go-AbC_12-x.mp3" && cp "$tmp/go-go.mp3" "$tmp/t/assets/go-go-Zz9_0-yQ.mp3"
-VOICE_MANIFEST="$tmp/vm.json" "$root/scripts/check-dist.sh" "$tmp/t" >/dev/null && ok "check-dist: every voice clip present (shared content once) passes" || bad "check-dist rejected a bundle with every clip"
-rm "$tmp/t/assets/go-AbC_12-x.mp3"
-expect_fail "check-dist rejects a bundle missing a voice clip" "missing voice clips: go.mp3 go-2.mp3" env VOICE_MANIFEST="$tmp/vm.json" "$root/scripts/check-dist.sh" "$tmp/t"
+voice_bundle() { # js mapping, then the asset files: name=source pairs
+  rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && printf '%s\n' "$1" >>"$tmp/t/assets/app.js"; shift
+  for f in "$@"; do cp "$tmp/${f#*=}" "$tmp/t/assets/${f%%=*}"; done
+}
+GOOD_JS='const a=`/assets/go-AbC_12-x.mp3`;f=Object.assign({"./cori/go.mp3":a,"./cori/go-2.mp3":a,"./cori/go-go.mp3":"/assets/go-go-Zz9_0-yQ.mp3"})'
+cd_check() { VOICE_MANIFEST="$tmp/vm.json" "$root/scripts/check-dist.sh" "$tmp/t"; }
+voice_bundle "$GOOD_JS" go-AbC_12-x.mp3=go.mp3 go-go-Zz9_0-yQ.mp3=go-go.mp3
+cd_check >/dev/null && ok "check-dist: every voice clip resolves to its own content (shared take, variable or literal URL)" || bad "check-dist rejected a bundle with every clip"
+voice_bundle "$GOOD_JS" go-go-Zz9_0-yQ.mp3=go-go.mp3
+expect_fail "check-dist rejects a referenced voice clip missing from the bundle" "go.mp3 (Go): /assets/go-AbC_12-x.mp3 is not in the bundle" cd_check
+voice_bundle "$GOOD_JS" go-AbC_12-x.mp3=go-go.mp3 go-go-Zz9_0-yQ.mp3=go.mp3
+expect_fail "check-dist rejects swapped voice clip payloads" "go-go.mp3 (Go, go!): /assets/go-go-Zz9_0-yQ.mp3 has the wrong content" cd_check
+voice_bundle "${GOOD_JS/go-go-Zz9_0-yQ.mp3/go-AbC_12-x.mp3}" go-AbC_12-x.mp3=go.mp3 go-go-Zz9_0-yQ.mp3=go-go.mp3
+expect_fail "check-dist rejects a voice clip served under another clip's URL" "go-go.mp3 (Go, go!): /assets/go-AbC_12-x.mp3 has the wrong content" cd_check
+voice_bundle "${GOOD_JS/go-go-Zz9_0-yQ.mp3/go-go-NoSuch1.mp3}" go-AbC_12-x.mp3=go.mp3 go-go-Zz9_0-yQ.mp3=go-go.mp3
+expect_fail "check-dist rejects a voice clip URL that points nowhere" "go-go.mp3 (Go, go!): /assets/go-go-NoSuch1.mp3 is not in the bundle" cd_check
+voice_bundle 'const a=`/assets/go-AbC_12-x.mp3`;f=Object.assign({"./cori/go.mp3":a,"./cori/go-2.mp3":a})' go-AbC_12-x.mp3=go.mp3 go-go-Zz9_0-yQ.mp3=go-go.mp3
+expect_fail "check-dist rejects a manifest clip the JS never references" "go-go.mp3 (Go, go!): not referenced by the app JS" cd_check
+voice_bundle "$GOOD_JS;function g(){const a=\`/assets/go-go-Zz9_0-yQ.mp3\`}" go-AbC_12-x.mp3=go.mp3 go-go-Zz9_0-yQ.mp3=go-go.mp3
+expect_fail "check-dist fails closed on an ambiguous URL variable" "go.mp3 (Go): ambiguous URL" cd_check
 rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && echo 'w.__tbtTest=h' >>"$tmp/t/assets/app.js"
 mkdir -p "$tmp/p" && cp "$tmp/a/${name}_web.spdx.json" "$tmp/a/${name}_source.spdx.json" "$tmp/p/"
 expect_fail "package refuses a bundle with test hooks" "test-only code" env DIST="$tmp/t" "$root/scripts/package-release.sh" "$V" "$tmp/p"

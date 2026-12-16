@@ -19,6 +19,8 @@ import hashlib, json, math, os, re, shutil, statistics, subprocess, sys, tempfil
 
 # --- text normalisation for the ASR check (mirrored in apps/web/src/audio/voice/manifest.test.ts) ---
 ONES = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+# Applied to EVERY line, both the expected text and the transcript (never per line): "to" == "two" and
+# "break" == "brake" everywhere. Only exact homophones and spelling variants belong here.
 SAME = {"too": "two", "to": "two", "break": "brake", "checkered": "chequered"}
 TENS = "_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()
 
@@ -70,7 +72,51 @@ def self_test():
     assert speak_text("Brake input lost. Lost!", words) == "Brake input [[lˈɔːst]] . [[lˈɔːst]] !"
     assert speak_text("Lostock almost", words) == "Lostock almost"
     assert speak_text("Go!", words, {"Go!": "Go."}) == "Go." and speak_text("Go, go!", words, {"Go!": "Go."}) == "Go, go!"
+    cache_self_test()
     print("self-test ok")
+
+
+def cache_self_test():
+    """Take cache: keyed by the ASR settings too; a cached transcript is reused only for the exact take
+    bytes and ASR it was made with. Downloads are verified before they replace anything."""
+    global transcribe
+    k = lambda: os.path.basename(take_dir(td, "Go"))
+    with tempfile.TemporaryDirectory() as td:
+        before = k()
+        saved = dict(ASR["decode"]); ASR["decode"]["beam_size"] += 1
+        assert k() != before, "ASR decode settings must change the take cache key"
+        ASR["decode"].clear(); ASR["decode"].update(saved)
+        assert k() == before
+        calls, real = [], transcribe
+        transcribe = lambda asr, path: (calls.append(path), ("go", 0.9, 0.1))[1]
+        try:
+            d = take_dir(td, "Go")
+            with open(os.path.join(d, "00.mp3"), "wb") as f:
+                f.write(b"take-0")
+            save_take(os.path.join(d, "00.mp3"), 400, None)
+            calls.clear()
+            assert load_takes(d, None)[0]["asr"]["text"] == "go" and calls == [], "an intact take reuses its transcript"
+            with open(os.path.join(d, "00.mp3"), "ab") as f:
+                f.write(b"!")
+            load_takes(d, None)
+            assert len(calls) == 1, "a take whose bytes changed is transcribed again"
+            calls.clear()
+            assert load_takes(d, None) and calls == [], "...and its new hash is stored"
+        finally:
+            transcribe = real
+        src = os.path.join(td, "src"); os.makedirs(src)
+        with open(os.path.join(src, "m.bin"), "wb") as f:
+            f.write(b"tampered")
+        dst = os.path.join(td, "dst"); os.makedirs(dst)
+        with open(os.path.join(dst, "m.bin"), "wb") as f:
+            f.write(b"good")
+        good = sha256(os.path.join(dst, "m.bin"))
+        try:
+            fetch(f"file://{src}/", {"m.bin": hashlib.sha256(b"other").hexdigest()}, dst)
+            raise AssertionError("a download with the wrong hash must fail")
+        except SystemExit:
+            pass
+        assert sorted(os.listdir(dst)) == ["m.bin"] and sha256(os.path.join(dst, "m.bin")) == good, "a bad download never replaces the file"
 
 
 MODEL_ID = "en_GB-cori-high"
@@ -114,11 +160,12 @@ def fetch(base, files, cache):
     for name, want in files.items():
         p = os.path.join(cache, name)
         if not os.path.exists(p) or sha256(p) != want:
-            urllib.request.urlretrieve(base + name, p + ".part")
-            os.replace(p + ".part", p)
-        if sha256(p) != want:
-            os.remove(p)
-            sys.exit(f"{name}: sha256 mismatch (want {want})")
+            part = p + ".part"
+            urllib.request.urlretrieve(base + name, part)
+            if sha256(part) != want:  # verify before it replaces anything
+                os.remove(part)
+                sys.exit(f"{name}: sha256 mismatch (want {want})")
+            os.replace(part, p)
     return cache
 
 
@@ -203,9 +250,15 @@ def transcribe(asr, path):
     return text, round(conf, 3), round(nsp, 3)
 
 
+def asr_sig():
+    """What a transcript depends on besides the audio: the ASR model, its revision and decode settings."""
+    return hashlib.sha256(json.dumps([ASR["repo"], ASR["revision"], ASR["sha256"], ASR["decode"]], sort_keys=True).encode()).hexdigest()[:16]
+
+
 def take_dir(cache, text):
-    """Takes are kept per TTS input and render settings, so a re-run only renders what is missing."""
-    key = hashlib.sha256(json.dumps([text, FILES, SYNTH, CLEAN, MP3], sort_keys=True).encode()).hexdigest()[:20]
+    """Takes are kept per TTS input, render settings and ASR settings, so a re-run only renders what
+    is missing and never reuses a transcript made by another ASR configuration."""
+    key = hashlib.sha256(json.dumps([text, FILES, SYNTH, CLEAN, MP3, asr_sig()], sort_keys=True).encode()).hexdigest()[:20]
     d = os.path.join(cache, "takes", key)
     os.makedirs(d, exist_ok=True)
     return d
@@ -213,7 +266,7 @@ def take_dir(cache, text):
 
 def save_take(path, dur_ms, asr):
     heard, conf, nsp = transcribe(asr, path)
-    t = {"take": int(os.path.basename(path)[:-4]), "durationMs": dur_ms, "asrModel": ASR["revision"],
+    t = {"take": int(os.path.basename(path)[:-4]), "durationMs": dur_ms, "sha256": sha256(path), "asrSig": asr_sig(),
          "asr": {"text": heard, "confidence": conf, "noSpeech": nsp}}
     with open(path[:-4] + ".json", "w") as f:
         json.dump(t, f)
@@ -227,7 +280,9 @@ def load_takes(d, asr):
         if not os.path.exists(p):
             break
         t = json.load(open(p[:-4] + ".json"))
-        takes.append(save_take(p, t["durationMs"], asr) if t.get("asrModel") != ASR["revision"] else t | {"path": p})
+        # The transcript belongs to these exact bytes and this ASR; anything else is transcribed again.
+        fresh = t.get("sha256") == sha256(p) and t.get("asrSig") == asr_sig()
+        takes.append(t | {"path": p} if fresh else save_take(p, t["durationMs"], asr))
     return takes
 
 

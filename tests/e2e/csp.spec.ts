@@ -102,7 +102,9 @@ test('a gamepad session runs to the results graphs under the CSP without violati
   // The live chart renders (per-frame SVG attribute writes) and the gauges fill via CSSOM.
   await expect(page.locator('.train path.c-actual.c-b')).toHaveAttribute('d', /^M[\d.]+ [\d.]+L/, { timeout: 10_000 });
   await expect(page.locator('.train .c-playhead-label text')).toHaveText(/^\d+\.\d s$/);
-  expect(clips.length).toBeGreaterThan(0); // preloaded at Enable sound; the Go call plays from one
+  // Preload starts when the AudioContext reports running and fetches asynchronously, so wait for a
+  // finished clip response instead of assuming it beat the chart (CI Firefox ran this in 2.3 s).
+  await expect.poll(() => clips.length, { timeout: 10_000 }).toBeGreaterThan(0);
   expect(clips.every((c) => /^\/assets\/[\w-]+\.mp3$/.test(c))).toBe(true);
   expect(await violations(page)).toEqual([]);
   await page.getByRole('link', { name: 'open History' }).click({ timeout: 20_000 });

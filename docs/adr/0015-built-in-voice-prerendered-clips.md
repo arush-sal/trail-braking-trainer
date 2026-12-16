@@ -60,8 +60,12 @@ sentence. Male voices were dropped; female only.
   manifest records the TTS input (`tts`). "lost" -> `[[lˈɔːst]]` (about half the
   takes then pass), "Chequered" -> "Checkerred" (moves the stress; owner to
   judge by ear). `manifest.test.ts` checks every clip was rendered with the
-  committed overrides. Takes are kept per TTS input and render settings in
-  `tools/voice/.cache/takes/`, so a re-run renders only what is missing.
+  committed overrides. Takes are kept per TTS input, render settings and ASR
+  settings (model, revision, hashes, decode options) in
+  `tools/voice/.cache/takes/`, so a re-run renders only what is missing; each
+  cached take records its own sha256 and is transcribed again if its bytes or
+  the ASR settings differ. Model downloads are verified before they replace
+  anything.
 - **The Go call.** Every take of "Go!" with the exclamation risked sounding like
   "bow" or "boho", including the round-2 take the owner first pinned. Go lines
   are read without it, through whole-line TTS inputs in `pronounce.json`
@@ -86,14 +90,17 @@ sentence. Male voices were dropped; female only.
   every render parameter. `manifest.test.ts` fails when a fixed line has no clip
   with the same text (a phrase changed without `make voice`), when a non-pinned
   clip's stored transcript does not match its text after the same
-  normalisation, when a clip is stale, missing, altered or a stray file, when the total exceeds 2 MB, the
+  normalisation, when a clip is stale, missing, altered or a stray file, when `pins.json`, the files in `tools/voice/pins/` and the manifest's pinned entries disagree (a changed pin fails), when the total exceeds 2 MB, the
   preload set exceeds 256 KB, or a countdown clip is 900 ms or longer.
 - **Delivery:** clips are imported through `import.meta.glob(..., '?url')`, so
   they are content-hashed files under `/assets/` (immutable cache rule). Vite
   never inlines them (`assetsInlineLimit` excludes `.mp3`), and
   `scripts/check-dist.sh` fails a bundle containing `data:audio/` or missing
-  any manifest clip, matched by sha256 under `assets/` (Vite emits identical
-  clips once, as for "Go" and "Go!", which share a take).
+  a bad clip: for every manifest line it resolves the URL the built app JS
+  references for that line's file (literal or through a variable; ambiguous
+  references fail), and requires that file to exist with the line's sha256. A
+  missing clip, a wrong URL or swapped payloads all fail. Vite emits identical
+  clips once ("Go" and "Go!" share a take).
   They are fetched with `fetch()` and decoded with `decodeAudioData`, which
   `connect-src 'self'` already allows: **no CSP or deploy change.** The runtime
   imports only a small text-to-file index (`index.json`), not the manifest.
@@ -150,7 +157,10 @@ sentence. Male voices were dropped; female only.
   https://github.com/SYSTRAN/faster-whisper/blob/master/LICENSE) on CTranslate2
   (MIT, https://github.com/OpenNMT/CTranslate2/blob/master/LICENSE). Model
   `Systran/faster-whisper-small.en` at revision
-  d1d751a5f8271d482d14ca55d9e2deeebbae577f, card licence MIT; a conversion of
+  d1d751a5f8271d482d14ca55d9e2deeebbae577f, card licence MIT (front matter
+  `license: mit`, re-checked 2026-12-17:
+  https://huggingface.co/Systran/faster-whisper-small.en/blob/d1d751a5f8271d482d14ca55d9e2deeebbae577f/README.md);
+  a conversion of
   OpenAI Whisper small.en, whose code and weights OpenAI releases under MIT
   (https://github.com/openai/whisper/blob/main/LICENSE). The Hugging Face card of
   `openai/whisper-small.en` says Apache-2.0; both are permissive, and nothing of

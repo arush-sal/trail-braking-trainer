@@ -17,6 +17,7 @@ const byText = new Map(clips.map((c) => [c.text, c]));
 
 // Mirror of norm() in tools/voice/render.py: case, punctuation and number words do not count.
 const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+// Applied to every line and transcript, never per line (mirror of SAME in render.py): exact homophones and spellings only.
 const SAME: Record<string, string> = { too: 'two', to: 'two', break: 'brake', checkered: 'chequered' };
 const TENS = '_ _ twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
 const words = (n: number) => (n < 20 ? ONES[n]! : TENS[Math.floor(n / 10)]! + (n % 10 ? ` ${ONES[n % 10]}` : ''));
@@ -69,6 +70,22 @@ describe('voice clip manifest', () => {
     expect(clips.filter((c) => c.pinned).map((c) => c.text).sort()).toEqual(['Go', 'Go now!', 'Go!', 'Go, go!']); // owner-picked takes (tools/voice/pins.json)
     // An owner pin still records what the ASR heard, and the Go pins happen to pass it too.
     for (const c of clips.filter((x) => x.pinned)) expect(norm(c.asr.text), c.text).toBe(norm(c.text));
+  });
+  it('owner pins: pins.json, the files in tools/voice/pins/ and the manifest agree (a changed pin fails)', () => {
+    const TOOLS = join(__dirname, '../../../../../tools/voice');
+    const pins = Object.entries(JSON.parse(readFileSync(join(TOOLS, 'pins.json'), 'utf8')) as Record<string, { file: string; sha256: string }>)
+      .filter(([k]) => !k.startsWith('_'));
+    const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+    expect(clips.filter((c) => c.pinned).map((c) => c.text).sort()).toEqual(pins.map(([t]) => t).sort());
+    for (const [text, pin] of pins) {
+      expect(sha(readFileSync(join(TOOLS, pin.file))), pin.file).toBe(pin.sha256);
+      const c = byText.get(text)!;
+      expect([c.pinned, (c as Clip & { source?: string }).source, c.sourceSha256], text).toEqual([true, pin.file, pin.sha256]);
+      // An encoded take ships byte for byte; a WAV pin is encoded, so only its source hash is comparable.
+      if (pin.file.endsWith('.mp3')) expect(sha(readFileSync(join(DIR, c.file))), text).toBe(pin.sha256);
+    }
+    const files = readdirSync(join(TOOLS, 'pins')).sort();
+    expect(files).toEqual([...new Set(pins.map(([, p]) => p.file.replace(/^pins\//, '')))].sort()); // no stray or missing pin files
   });
   it('rendered every line with the committed pronunciation overrides (TTS input only; the text and match key stay the line)', () => {
     const pron = JSON.parse(readFileSync(join(__dirname, '../../../../../tools/voice/pronounce.json'), 'utf8')) as { words: Record<string, string>; lines: Record<string, string> };
