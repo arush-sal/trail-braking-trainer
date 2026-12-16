@@ -19,15 +19,16 @@ if hits="$(grep -rlE 'data:audio/' "$dist")"; then
   echo "$hits" >&2
   exit 1
 fi
-# Every Built-in voice clip in the runtime index ships as a content-hashed file (assets/<name>-<8-char hash>.mp3).
-# VOICE_INDEX overrides the index (scripts/test-release.sh uses a synthetic one).
-index="${VOICE_INDEX:-$root/apps/web/src/audio/voice/cori/index.json}"
-shipped="$(ls "$dist/assets" 2>/dev/null || true)"
-missing=""
-for f in $(grep -oE '"[A-Za-z0-9-]+\.mp3"' "$index" | tr -d '"'); do
-  grep -qxE "${f%.mp3}-[A-Za-z0-9_-]{8}\.mp3" <<<"$shipped" || missing+=" $f"
-done
+# Every Built-in voice clip in the manifest ships under assets/, matched by content (sha256): Vite emits
+# identical clips once, under the first importer's name. VOICE_MANIFEST overrides the manifest
+# (scripts/test-release.sh uses a synthetic one).
+manifest="${VOICE_MANIFEST:-$root/apps/web/src/audio/voice/cori/manifest.json}"
+have="$(find "$dist/assets" -maxdepth 1 -name '*.mp3' -exec sha256sum {} + 2>/dev/null | cut -d' ' -f1 || true)"
+missing="$(node -e '
+  const [m, have] = [JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")), new Set(process.argv[2].split("\n"))];
+  console.log(m.clips.filter((c) => !have.has(c.sha256)).map((c) => c.file).join(" "));
+' "$manifest" "$have")"
 if [ -n "$missing" ]; then
-  echo "bundle $dist is missing voice clips:$missing" >&2
+  echo "bundle $dist is missing voice clips: $missing" >&2
   exit 1
 fi

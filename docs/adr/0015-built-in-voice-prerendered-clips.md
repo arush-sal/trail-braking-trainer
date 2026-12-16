@@ -24,27 +24,76 @@ sentence. Male voices were dropped; female only.
   are never spoken on their own (the "mega" praise) wait for Phase 2 stitching.
 - **Rendering is dev-only** (`make voice`, `tools/voice/render.py`): a venv from
   `tools/voice/requirements.txt` (exact versions, `--require-hashes`):
-  piper-tts 1.9.2, numpy, imageio-ffmpeg (a pinned ffmpeg build). The model is
-  downloaded from `rhasspy/piper-voices` at a pinned revision and checked against
-  pinned sha256s. Settings: length_scale 1.0, noise_scale 0.667, noise_w 0.8.
+  piper-tts 1.9.2, numpy, imageio-ffmpeg (a pinned ffmpeg build) and
+  faster-whisper 1.2.1. The voice is downloaded from `rhasspy/piper-voices` and
+  the ASR model from `Systran/faster-whisper-small.en`, each at a pinned revision
+  and checked against pinned sha256s. Settings: length_scale 1.0, noise_scale 0.667, noise_w 0.8.
   Per sentence: cut 30 ms after the last loud/voiced frame with a 20 ms fade,
   start 5 ms before onset with a 3 ms fade-in; 180 ms between sentences; 70 Hz
   high-pass; one static gain to -16 LUFS capped at -1.5 dBTP. MP3, mono,
-  22,050 Hz (the model's rate), 48 kbps, with a LAME tag so browsers drop the
+  22,050 Hz (the model's rate), 64 kbps, with a LAME tag so browsers drop the
   encoder delay and clips start on time. MP3 because Safari's Opus decoding is
   reliable only from 17.4.
+- **Every shipped take is checked for intelligibility.** Piper samples randomly
+  and some takes are misheard by people (the owner heard one "Go!" as "boho").
+  Each line is rendered 8 times (`VOICE_TAKES`); a local Whisper model
+  (small.en, int8 on CPU, beam 5, temperature 0, no prompt) transcribes each
+  encoded take exactly as it ships. A take passes only when the transcript
+  equals the line after normalisation (case, punctuation, apostrophes, numbers
+  0-99 as words, "can not" = "cannot", "checkered" = "chequered", and exact
+  homophones two/too/to and brake/break, which no listener can tell apart);
+  lines of one or two words (countdown, Go)
+  also need Whisper's no-speech probability below 0.6 (its own default
+  threshold), and countdown takes must be under 900 ms. The passing take closest
+  to the median duration ships (typical delivery). With no passing take,
+  16 more are tried (`VOICE_RETRY_TAKES`); if none passes the build fails and
+  names the line, and nothing is replaced. The manifest records the chosen take,
+  the takes tried and passed, and the transcript with its confidence; every take
+  goes to `tools/voice/.cache/takes.json`.
+- **Pronunciation overrides.** Some failures were real pronunciation problems,
+  not ASR weakness: Cori says "lost" as /lˈɒst/, which the owner and the ASR
+  both hear as "last" (0 of 24 takes passed for each standalone "... lost."
+  line), and "Chequered" as /tʃˈɛkəd/, heard as "check at" or "checked".
+  `tools/voice/pronounce.json` maps whole words to Piper phoneme input
+  (`[[...]]`, eSpeak IPA) or a respelling, applied to the TTS input only; the
+  manifest text, and so the app's match key, stays the original line, and the
+  manifest records the TTS input (`tts`). "lost" -> `[[lˈɔːst]]` (about half the
+  takes then pass), "Chequered" -> "Checkerred" (moves the stress; owner to
+  judge by ear). `manifest.test.ts` checks every clip was rendered with the
+  committed overrides. Takes are kept per TTS input and render settings in
+  `tools/voice/.cache/takes/`, so a re-run renders only what is missing.
+- **The Go call.** Every take of "Go!" with the exclamation risked sounding like
+  "bow" or "boho", including the round-2 take the owner first pinned. Go lines
+  are read without it, through whole-line TTS inputs in `pronounce.json`
+  (`lines`): "Go" and "Go!" as `[[ɡɡˈəʊ]]` (a doubled /ɡ/ onset; Cori's lone
+  "Go" onset was heard as "though" or "bye": "Go." passed 1 of 12 takes, the
+  doubled onset 8 of 12), "Go, go!" as "Go, go", "Go now!" as "Go, now.". Go
+  lines get 16 takes (`VOICE_GO_TAKES`); for the single word the passing take
+  with the highest ASR confidence minus no-speech probability ships, not the
+  median-length one.
+- **Owner-pinned takes.** `tools/voice/pins.json` maps a line to a committed,
+  owner-chosen recording in `tools/voice/pins/` (with its sha256), so re-renders
+  never reselect it. A pinned line skips rendering and selection; a `.wav` is
+  encoded like every other clip, a `.mp3` (a take from the take store) ships
+  byte for byte. The manifest marks it `pinned` with the source sha256 and still
+  stores its transcript. Pinned now: the Go calls, picked by the owner by ear
+  from the numbered best passing takes: "Go!" and "Go" share one take
+  (`pins/go.mp3`), plus "Go, go!" and "Go now!". (Two round-2 takes were pinned
+  earlier, then unpinned by the owner in favour of the renders above.)
 - **Clips are committed; CI never renders and has no Python.** Piper samples
   randomly, so renders differ run to run. `manifest.json` records text, file,
   duration, bytes and sha256 per clip, plus the model id, revision, sha256s and
   every render parameter. `manifest.test.ts` fails when a fixed line has no clip
-  with the same text (a phrase changed without `make voice`), when a clip is
-  stale, missing, altered or a stray file, when the total exceeds 2 MB, the
-  preload set exceeds 192 KB, or a countdown clip is 1 s or longer.
+  with the same text (a phrase changed without `make voice`), when a non-pinned
+  clip's stored transcript does not match its text after the same
+  normalisation, when a clip is stale, missing, altered or a stray file, when the total exceeds 2 MB, the
+  preload set exceeds 256 KB, or a countdown clip is 900 ms or longer.
 - **Delivery:** clips are imported through `import.meta.glob(..., '?url')`, so
   they are content-hashed files under `/assets/` (immutable cache rule). Vite
   never inlines them (`assetsInlineLimit` excludes `.mp3`), and
   `scripts/check-dist.sh` fails a bundle containing `data:audio/` or missing
-  any clip named in the runtime index (`assets/<name>-<hash>.mp3`).
+  any manifest clip, matched by sha256 under `assets/` (Vite emits identical
+  clips once, as for "Go" and "Go!", which share a take).
   They are fetched with `fetch()` and decoded with `decodeAudioData`, which
   `connect-src 'self'` already allows: **no CSP or deploy change.** The runtime
   imports only a small text-to-file index (`index.json`), not the manifest.
@@ -97,6 +146,15 @@ sentence. Male voices were dropped; female only.
   `en_GB-cori-high` lists the dataset (LibriVox recordings) as public domain and
   the model as trained from scratch. Recorded in `NOTICE` and in the manifest.
 - ffmpeg (imageio-ffmpeg's build) is likewise used only at build time.
+- **ASR check, build time only:** faster-whisper (MIT,
+  https://github.com/SYSTRAN/faster-whisper/blob/master/LICENSE) on CTranslate2
+  (MIT, https://github.com/OpenNMT/CTranslate2/blob/master/LICENSE). Model
+  `Systran/faster-whisper-small.en` at revision
+  d1d751a5f8271d482d14ca55d9e2deeebbae577f, card licence MIT; a conversion of
+  OpenAI Whisper small.en, whose code and weights OpenAI releases under MIT
+  (https://github.com/openai/whisper/blob/main/LICENSE). The Hugging Face card of
+  `openai/whisper-small.en` says Apache-2.0; both are permissive, and nothing of
+  Whisper ships (only its pass/fail verdict and transcript in the manifest).
 
 ## Consequences
 - Lines with numbers (round and session summaries, Engineer cues with "about N",

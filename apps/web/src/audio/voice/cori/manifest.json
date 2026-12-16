@@ -29,1032 +29,2258 @@
    "true_peak_db": -1.5
   },
   "mp3": {
-   "bitrate_kbps": 48,
+   "bitrate_kbps": 64,
    "channels": 1
   }
+ },
+ "pronounce": {
+  "words": {
+   "lost": "[[lˈɔːst]] ",
+   "Chequered": "Checkerred"
+  },
+  "lines": {
+   "Go": "[[ɡɡˈəʊ]].",
+   "Go!": "[[ɡɡˈəʊ]].",
+   "Go, go!": "Go, go",
+   "Go now!": "Go, now."
+  }
+ },
+ "selection": {
+  "asr": {
+   "engine": "faster-whisper 1.2.1 (MIT)",
+   "repo": "Systran/faster-whisper-small.en",
+   "revision": "d1d751a5f8271d482d14ca55d9e2deeebbae577f",
+   "license": "MIT (faster-whisper and CTranslate2 code; Systran conversion card; OpenAI Whisper code and weights)",
+   "sha256": {
+    "model.bin": "62b2a45b05ee59acb4a5341b33ee35e041395d378d418a18acfe4c9e768ee37a",
+    "config.json": "666a9605530ac1f61fa8177f3702b4dacec9966749e42610839fcc32661d5fae",
+    "tokenizer.json": "929c5252409436dce1b38a75d1abbcb5e132d170d8e324e4e04ed915fa2d22df",
+    "vocabulary.txt": "ff77588746d3a2595d32ab5b69ffd7b95ce2441ac57533cb66fc3eb575a115cf"
+   },
+   "decode": {
+    "language": "en",
+    "beam_size": 5,
+    "temperature": 0.0,
+    "condition_on_previous_text": false,
+    "vad_filter": false
+   }
+  },
+  "takes": 8,
+  "retryTakes": 16,
+  "pick": "passing take closest to the median duration; single-word Go: highest confidence minus no-speech probability",
+  "goTakes": 16,
+  "countdownMaxMs": 900,
+  "shortLineNoSpeechMax": 0.6
  },
  "clips": [
   {
    "text": "60",
    "file": "60.mp3",
-   "durationMs": 564,
-   "bytes": 3963,
-   "sha256": "94bf0368950b4f8a8dcafd35b95724d25a251232e944bf3adc0c34c45fb10adc"
+   "durationMs": 594,
+   "bytes": 5452,
+   "sha256": "d2295dc855c81ec35a5d1c46b9e4d62b3b8c39d25b7c56edded814f3502ffa39",
+   "take": 4,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "60.",
+    "confidence": 0.661,
+    "noSpeech": 0.183
+   }
   },
   {
    "text": "59",
    "file": "59.mp3",
-   "durationMs": 808,
-   "bytes": 5374,
-   "sha256": "20f245a9a9a16c3e63a58bc7ebab092adb0173d2445b136c4c694d71109fb4a6"
+   "durationMs": 833,
+   "bytes": 7333,
+   "sha256": "7fb8291f37fe39e1563541a060738d35a3166604e4a11e3f453e01c0b4d28bcb",
+   "take": 4,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "59",
+    "confidence": 0.82,
+    "noSpeech": 0.141
+   }
   },
   {
    "text": "58",
    "file": "58.mp3",
-   "durationMs": 644,
-   "bytes": 4434,
-   "sha256": "c5d4ec6d3c64d11e909520a8b2e5efbed6cd7e0bf4a5705efe141b971dbc16d1"
+   "durationMs": 703,
+   "bytes": 6288,
+   "sha256": "d02f43ea824814c0387485dca444bba0ada8916af9d6f1d50d4cd3ec104823e4",
+   "take": 4,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "58",
+    "confidence": 0.838,
+    "noSpeech": 0.23
+   }
   },
   {
    "text": "57",
    "file": "57.mp3",
-   "durationMs": 808,
-   "bytes": 5374,
-   "sha256": "472e8372d85f88388d67ba7c0c274a8d177ad0b5ee2fe2fc8c8f69e156c64f73"
+   "durationMs": 773,
+   "bytes": 6915,
+   "sha256": "cb7f8ce432c6ec762e4a53f099414faf6e6f6fa707f55a2c8d9896fc1095455d",
+   "take": 3,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "57.",
+    "confidence": 0.715,
+    "noSpeech": 0.325
+   }
   },
   {
    "text": "56",
    "file": "56.mp3",
-   "durationMs": 833,
-   "bytes": 5531,
-   "sha256": "aec3a774abbdd8b6c373efb35f60368afa533d74e7c48a67941ef639205fe67d"
+   "durationMs": 778,
+   "bytes": 6915,
+   "sha256": "28d3ef92861cd8d113ce738ae472bdac874753845867adff834eb8df4b7b0234",
+   "take": 0,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "56",
+    "confidence": 0.745,
+    "noSpeech": 0.124
+   }
   },
   {
    "text": "55",
    "file": "55.mp3",
-   "durationMs": 753,
-   "bytes": 5061,
-   "sha256": "48cb64b31532e186e68b4a7759ba392f2c67407707827aae74cc1561af2d9359"
+   "durationMs": 803,
+   "bytes": 7124,
+   "sha256": "e18c72138c896e846c4fdf6258d9e63bd685cc6338c2c139514a901dbee20c41",
+   "take": 1,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "55",
+    "confidence": 0.767,
+    "noSpeech": 0.345
+   }
   },
   {
    "text": "54",
    "file": "54.mp3",
-   "durationMs": 743,
-   "bytes": 5061,
-   "sha256": "d1fb5637fed2445a5435283eb482809343d43839a6b3e0809c01396586c6a125"
+   "durationMs": 748,
+   "bytes": 6706,
+   "sha256": "61dcb72d625f8c2b3b1e518545bd0cdfa4dd68c3fb162fa24774899c3e884616",
+   "take": 4,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "54.",
+    "confidence": 0.625,
+    "noSpeech": 0.449
+   }
   },
   {
    "text": "53",
    "file": "53.mp3",
-   "durationMs": 778,
-   "bytes": 5217,
-   "sha256": "76ee8136a7bc00922ff1e52fadda117ac21fa140f93d130027e42442539c80ca"
+   "durationMs": 788,
+   "bytes": 7124,
+   "sha256": "425532a984dec8da8ff4f2ca0b1cf055f07dc564eac8825f0bbf3324d109cf40",
+   "take": 4,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "53",
+    "confidence": 0.895,
+    "noSpeech": 0.152
+   }
   },
   {
    "text": "52",
    "file": "52.mp3",
-   "durationMs": 683,
-   "bytes": 4747,
-   "sha256": "eb3c5c1b6fee78d43a79e8122720cb7e1cfb2d481197b38977bb009c264365f9"
+   "durationMs": 753,
+   "bytes": 6706,
+   "sha256": "ab3391f7b125b546aca02c6e0e72b1773de95641038618c2dbb673700006ca57",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "52",
+    "confidence": 0.77,
+    "noSpeech": 0.485
+   }
   },
   {
    "text": "51",
    "file": "51.mp3",
    "durationMs": 763,
-   "bytes": 5217,
-   "sha256": "73583b3acd96d7f869b5f348a37d7697687e6c40183545f2e22adc2ae93bc9bf"
+   "bytes": 6915,
+   "sha256": "730e6f7bd953a37a14d27077875f2436cec1884faf6f5342a6bd251e08ce69b8",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "51",
+    "confidence": 0.822,
+    "noSpeech": 0.254
+   }
   },
   {
    "text": "50",
    "file": "50.mp3",
-   "durationMs": 494,
-   "bytes": 3493,
-   "sha256": "df5093ff852956041e22c3c5af97b48659df7a8112b71568460b12e5f0c356b5"
+   "durationMs": 474,
+   "bytes": 4616,
+   "sha256": "46a9aeb76ba61226a9b28d7ba50613904e98ddd70d6d0edf81af87dcb82ef7b2",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "50.",
+    "confidence": 0.68,
+    "noSpeech": 0.388
+   }
   },
   {
    "text": "49",
    "file": "49.mp3",
-   "durationMs": 823,
-   "bytes": 5531,
-   "sha256": "d77b7f5bb65c76d564567d165f1e3b43debf362cadd694f9219f414942a4f96b"
+   "durationMs": 778,
+   "bytes": 6915,
+   "sha256": "ac39c861ff24f42a7a8cef912955f5a9d698fa48279702750bdffb10a8359dd9",
+   "take": 1,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "49",
+    "confidence": 0.779,
+    "noSpeech": 0.188
+   }
   },
   {
    "text": "48",
    "file": "48.mp3",
-   "durationMs": 833,
-   "bytes": 5531,
-   "sha256": "58476cee13e94b7d35decf64534d39c4fe56e9b033cd4f51dfab48aed574210d"
+   "durationMs": 763,
+   "bytes": 6915,
+   "sha256": "624036d151317d8315cc048c7fd7f9c68e30ccb52828afb0bea6ec8ffe990b1a",
+   "take": 2,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "48.",
+    "confidence": 0.63,
+    "noSpeech": 0.379
+   }
   },
   {
    "text": "47",
    "file": "47.mp3",
-   "durationMs": 713,
-   "bytes": 4904,
-   "sha256": "e20811ac413bd05e292331b8e191f114a7bf118fdce9aa64a8f816e9fd127faa"
+   "durationMs": 773,
+   "bytes": 6915,
+   "sha256": "b14a5bedbd243a458ffe1a56fea737af3d34b6bcac57ae615380609c5f125a97",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "47",
+    "confidence": 0.739,
+    "noSpeech": 0.336
+   }
   },
   {
    "text": "46",
    "file": "46.mp3",
-   "durationMs": 793,
-   "bytes": 5374,
-   "sha256": "ac94b034375d65c784afeb0661c3844ad1b2b173e7b745334a50d36efa80d291"
+   "durationMs": 823,
+   "bytes": 7333,
+   "sha256": "55f0f7f145eafa602d933d8de2f5fbf22a860ca8cd334b6ebb75a2e487e23dc6",
+   "take": 1,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "46.",
+    "confidence": 0.679,
+    "noSpeech": 0.227
+   }
   },
   {
    "text": "45",
    "file": "45.mp3",
-   "durationMs": 778,
-   "bytes": 5217,
-   "sha256": "53e6580cca501f11e475ecf02e94afd00729af90ad9d4b68ff4845fb2572c130"
+   "durationMs": 828,
+   "bytes": 7333,
+   "sha256": "0f29e06a40bc8528b7b24103117417d22349220579b78565988562bb2cdc437f",
+   "take": 3,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "45",
+    "confidence": 0.784,
+    "noSpeech": 0.235
+   }
   },
   {
    "text": "44",
    "file": "44.mp3",
-   "durationMs": 703,
-   "bytes": 4747,
-   "sha256": "ccfe431b18d587744998941e45b1eb63ba3866a797a4f311f630e50382a55172"
+   "durationMs": 763,
+   "bytes": 6915,
+   "sha256": "5bfa79ef5a0c72257723783311ea24320c916f28b0b3ef75b74b0dd2da8c375c",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "44.",
+    "confidence": 0.567,
+    "noSpeech": 0.433
+   }
   },
   {
    "text": "43",
    "file": "43.mp3",
-   "durationMs": 773,
-   "bytes": 5217,
-   "sha256": "e78f63c0a7947f36a798dd34fae217507f283921008ff141d12e08d84945c93f"
+   "durationMs": 788,
+   "bytes": 7124,
+   "sha256": "4a982facd4a0e0073a8e475ccc4c70107c905b93d5dd652dfbacc7e19370dcb5",
+   "take": 1,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "43",
+    "confidence": 0.724,
+    "noSpeech": 0.164
+   }
   },
   {
    "text": "42",
    "file": "42.mp3",
-   "durationMs": 753,
-   "bytes": 5061,
-   "sha256": "f6b87fda537adfd42a30cbaf48c8cb99e356a74e206564188620cfd6f33460c9"
+   "durationMs": 723,
+   "bytes": 6497,
+   "sha256": "fd761212a20a458114d60eaa94596cfda46869b5ffa8a2b3b59fd0ec7ed22832",
+   "take": 5,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "42",
+    "confidence": 0.796,
+    "noSpeech": 0.439
+   }
   },
   {
    "text": "41",
    "file": "41.mp3",
-   "durationMs": 733,
-   "bytes": 5061,
-   "sha256": "db4b86ce26fe3ee35c0af32da074071a9dc887a575778083a89897c711eac9e0"
+   "durationMs": 763,
+   "bytes": 6915,
+   "sha256": "5ab2b6904ce790117bc78f7f7cafbb72d194344b3fd5b259d7b0164cf1ed235e",
+   "take": 7,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "41.",
+    "confidence": 0.79,
+    "noSpeech": 0.255
+   }
   },
   {
    "text": "40",
    "file": "40.mp3",
-   "durationMs": 424,
-   "bytes": 3180,
-   "sha256": "4d9fbc0ecc68916779f0fa09bf908ca0b0cab2b36fd4e9c90bf5c9785f65c467"
+   "durationMs": 494,
+   "bytes": 4616,
+   "sha256": "5dd387d58791920588045ce2a277053639b3265380ed1adb3bde2705915cbaed",
+   "take": 5,
+   "takes": 8,
+   "passed": 5,
+   "asr": {
+    "text": "40.",
+    "confidence": 0.726,
+    "noSpeech": 0.35
+   }
   },
   {
    "text": "39",
    "file": "39.mp3",
-   "durationMs": 843,
-   "bytes": 5687,
-   "sha256": "f0b226f746a7a24d09d66f97dced2da080a2a6866155e22cccd7e0baae95c370"
+   "durationMs": 783,
+   "bytes": 6915,
+   "sha256": "d06fd80734e21706e336ee681a35792bb264b2b4aec74d4b42bf25b06fc2e86d",
+   "take": 2,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "39.",
+    "confidence": 0.582,
+    "noSpeech": 0.042
+   }
   },
   {
    "text": "38",
    "file": "38.mp3",
-   "durationMs": 893,
-   "bytes": 6001,
-   "sha256": "6140ae2034d62a19e562243447199650280d728892226781916d9f70124f2b39"
+   "durationMs": 803,
+   "bytes": 7124,
+   "sha256": "0ddc9687d4d42ad4ebfb090370718ed73f0771e359cbe8d8510c829d52eb9a1b",
+   "take": 7,
+   "takes": 8,
+   "passed": 3,
+   "asr": {
+    "text": "38.",
+    "confidence": 0.737,
+    "noSpeech": 0.291
+   }
   },
   {
    "text": "37",
    "file": "37.mp3",
-   "durationMs": 803,
-   "bytes": 5374,
-   "sha256": "8e7e06223e3cfa455d165a170c7cc21b2320541a8a3e62d88c4249100c698499"
+   "durationMs": 793,
+   "bytes": 7124,
+   "sha256": "268d18622d1343f9a3b1826b6dae393102b6ebba336ba9372f1933f1e74f3dc4",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "37",
+    "confidence": 0.867,
+    "noSpeech": 0.18
+   }
   },
   {
    "text": "36",
    "file": "36.mp3",
-   "durationMs": 928,
-   "bytes": 6158,
-   "sha256": "de487fbeb6da0b24c90404e620a387aaa187994d97b9787bf8c54cc064ec9983"
+   "durationMs": 843,
+   "bytes": 7542,
+   "sha256": "a7804e052ec8378bec1c4725c14e49b3e190d6392f72bdf28cec57cafc60c72e",
+   "take": 1,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "36.",
+    "confidence": 0.71,
+    "noSpeech": 0.145
+   }
   },
   {
    "text": "35",
    "file": "35.mp3",
-   "durationMs": 783,
-   "bytes": 5217,
-   "sha256": "af0e3270a0e787f5b70b4f6178efe6543971f5c996d28c3068c97ce28cb5a3fb"
+   "durationMs": 803,
+   "bytes": 7124,
+   "sha256": "92109231a5d43d3dd069ee090b199b0ccfc0d8983c3807dab6b86cb1e384f4a5",
+   "take": 4,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "35",
+    "confidence": 0.773,
+    "noSpeech": 0.116
+   }
   },
   {
    "text": "34",
    "file": "34.mp3",
-   "durationMs": 743,
-   "bytes": 5061,
-   "sha256": "05b79740e7c89fc3c30de1cb63b8247d7a9c72af33dbeea1a6569c041cb2289b"
+   "durationMs": 723,
+   "bytes": 6497,
+   "sha256": "0ae1fbbd15ea21ef3f5962f661d9bc50535ccf5fa17468db1fd1a6310053b9ec",
+   "take": 3,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "34.",
+    "confidence": 0.696,
+    "noSpeech": 0.292
+   }
   },
   {
    "text": "33",
    "file": "33.mp3",
-   "durationMs": 733,
-   "bytes": 5061,
-   "sha256": "9982113e6b0c7bd2a897331093a064020044db341d098db6ad07ce629e7f1408"
+   "durationMs": 743,
+   "bytes": 6706,
+   "sha256": "00a8b9e5630bf87585ac84a2f8db150b116c1547b9a4b5dc269d657b6d453e7f",
+   "take": 1,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "33.",
+    "confidence": 0.706,
+    "noSpeech": 0.27
+   }
   },
   {
    "text": "32",
    "file": "32.mp3",
-   "durationMs": 733,
-   "bytes": 5061,
-   "sha256": "b335bf674215740d49e4d18e8baaf4233b61584718af26da97773b20a40d96f2"
+   "durationMs": 703,
+   "bytes": 6288,
+   "sha256": "c0a37ed6314cb4ffb1025c546dff5ede8b154d29049fc03003524be29c7263e8",
+   "take": 4,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "32",
+    "confidence": 0.772,
+    "noSpeech": 0.203
+   }
   },
   {
    "text": "31",
    "file": "31.mp3",
-   "durationMs": 893,
-   "bytes": 6001,
-   "sha256": "0d7282b5ba24f654593fcd3b8a40110f1811bd85d050cf13a38d382269665cf0"
+   "durationMs": 773,
+   "bytes": 6915,
+   "sha256": "1c7111e6322cf390c9343b77bf79dfb4c94830c782f9007fb839afd266af06ee",
+   "take": 1,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "31",
+    "confidence": 0.834,
+    "noSpeech": 0.187
+   }
   },
   {
    "text": "30",
    "file": "30.mp3",
-   "durationMs": 554,
-   "bytes": 3963,
-   "sha256": "f57b3cda84e36210fe8e1be0a98caf16e9efb328d3f453b9ab25c7e579529119"
+   "durationMs": 494,
+   "bytes": 4616,
+   "sha256": "4f2cbb1cb12602ad5e2fb1593cf89526df1604c4e7df961e5d55500430e1e739",
+   "take": 1,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "30.",
+    "confidence": 0.751,
+    "noSpeech": 0.301
+   }
   },
   {
    "text": "29",
    "file": "29.mp3",
-   "durationMs": 873,
-   "bytes": 5844,
-   "sha256": "e140b8616076683599092d5dc6b926c84075a653db811c8b8b77678a7ceb6ec4"
+   "durationMs": 793,
+   "bytes": 7124,
+   "sha256": "6afebc02e36f9f891730282b2c4f329648e40913479e0fa6b7bb5ae1adeb8421",
+   "take": 4,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "29.",
+    "confidence": 0.659,
+    "noSpeech": 0.257
+   }
   },
   {
    "text": "28",
    "file": "28.mp3",
-   "durationMs": 683,
-   "bytes": 4747,
-   "sha256": "3526b482971ea86f570b20a4354b0f0094739af4896960efb6ed660da1c8e696"
+   "durationMs": 743,
+   "bytes": 6706,
+   "sha256": "feba1301e69aa0d3a3c9e557ea65065f194ba388c730322293d09bd02ec4e190",
+   "take": 3,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "28.",
+    "confidence": 0.793,
+    "noSpeech": 0.463
+   }
   },
   {
    "text": "27",
    "file": "27.mp3",
-   "durationMs": 753,
-   "bytes": 5061,
-   "sha256": "d7278f11992fef3e48d0e14bfcc0d5bdfb53148f128979e58a7ced1197e56288"
+   "durationMs": 773,
+   "bytes": 6915,
+   "sha256": "d01d53e6d7e361a3d540cd0009a47bd1e1d8b69ddadd6ca3ed5d97cb2475a913",
+   "take": 4,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "27.",
+    "confidence": 0.716,
+    "noSpeech": 0.244
+   }
   },
   {
    "text": "26",
    "file": "26.mp3",
-   "durationMs": 893,
-   "bytes": 6001,
-   "sha256": "8de4b482ee9bb0ff3cf9b52f54a94062beb2476c752fcedec9d20fbd69390841"
+   "durationMs": 863,
+   "bytes": 7751,
+   "sha256": "6add893be116108dfac860137e0266460b2700d4f2690c154a4662b55a5a9261",
+   "take": 1,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "26.",
+    "confidence": 0.761,
+    "noSpeech": 0.464
+   }
   },
   {
    "text": "25",
    "file": "25.mp3",
-   "durationMs": 803,
-   "bytes": 5374,
-   "sha256": "3ac2f675ef1047571aed56520bb6457e7d450f2101590bfc7d1a69af9943f4fe"
+   "durationMs": 798,
+   "bytes": 7124,
+   "sha256": "e01e3f4760f0eba30583fe6a5e8239b0d6166ef09be9dad95a10870fdf7f5f98",
+   "take": 2,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "25",
+    "confidence": 0.763,
+    "noSpeech": 0.299
+   }
   },
   {
    "text": "24",
    "file": "24.mp3",
-   "durationMs": 703,
-   "bytes": 4747,
-   "sha256": "34cc771653fd21b26c3270bcada88006df8d5bc017436f0c69a9b4280b7558a0"
+   "durationMs": 713,
+   "bytes": 6497,
+   "sha256": "3868c3ac831bc4739997cf2d5692615fc912253bc7900023a2232ec3e99e8fe3",
+   "take": 3,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "24",
+    "confidence": 0.695,
+    "noSpeech": 0.592
+   }
   },
   {
    "text": "23",
    "file": "23.mp3",
    "durationMs": 733,
-   "bytes": 5061,
-   "sha256": "bd56273cc3a03c66a3b6dafb0a7685a840b81f3e7cd133286db4bf459e2ee724"
+   "bytes": 6706,
+   "sha256": "c22342542d0d5b3ef734a4f724f15ad61d24229338519ed8ce84bd0afa2be6aa",
+   "take": 4,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "23",
+    "confidence": 0.757,
+    "noSpeech": 0.224
+   }
   },
   {
    "text": "22",
    "file": "22.mp3",
-   "durationMs": 733,
-   "bytes": 5061,
-   "sha256": "89ddae64cba96842cb7ec7b0213a88ab24838a7a03aacab851886e7dbfc1fa45"
+   "durationMs": 728,
+   "bytes": 6497,
+   "sha256": "16827295ad1126877c5ce26fd1b7c94bd36d8db5070e3af7346ea1697617cd5b",
+   "take": 1,
+   "takes": 8,
+   "passed": 5,
+   "asr": {
+    "text": "22",
+    "confidence": 0.722,
+    "noSpeech": 0.446
+   }
   },
   {
    "text": "21",
    "file": "21.mp3",
-   "durationMs": 708,
-   "bytes": 4904,
-   "sha256": "e4f9704cba5607382e954c19340f070661a5855b0f36fc49d69e7bba8e066ad5"
+   "durationMs": 753,
+   "bytes": 6706,
+   "sha256": "3049f8f7f03ba7043bbedac08d5132bfd8177bb23a21e780344dfdd7b1015e0e",
+   "take": 7,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "21.",
+    "confidence": 0.723,
+    "noSpeech": 0.386
+   }
   },
   {
    "text": "20",
    "file": "20.mp3",
-   "durationMs": 544,
-   "bytes": 3807,
-   "sha256": "9de433e2154ec75c6563bbf79324644512bd14171dc73cf6021b982337dc7bf2"
+   "durationMs": 534,
+   "bytes": 5034,
+   "sha256": "3e67cb6f1dfb3a2f9bc763855913b02770c1bb38e78a37b58eb0513843d2b7dd",
+   "take": 2,
+   "takes": 8,
+   "passed": 3,
+   "asr": {
+    "text": "20.",
+    "confidence": 0.623,
+    "noSpeech": 0.46
+   }
   },
   {
    "text": "19",
    "file": "19.mp3",
-   "durationMs": 763,
-   "bytes": 5217,
-   "sha256": "29014753207aac9ea40c65f2481e374a09e6e16f8271b4b93db1fb4a67b3ceb8"
+   "durationMs": 713,
+   "bytes": 6497,
+   "sha256": "335565f70543b93b00bf766d49cae6b1d58b7987b8f7204e9294558af3ca6409",
+   "take": 2,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "19.",
+    "confidence": 0.698,
+    "noSpeech": 0.205
+   }
   },
   {
    "text": "18",
    "file": "18.mp3",
-   "durationMs": 594,
-   "bytes": 4120,
-   "sha256": "a9d2a80bc9884794833f26e72c08ef02e2e450e15c60db5c0c8797fb67bb3a5a"
+   "durationMs": 584,
+   "bytes": 5452,
+   "sha256": "fd1f4dab13397f014c0ddd6343c663cdbd59e7a73171f582550375bba93d5a70",
+   "take": 1,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "18.",
+    "confidence": 0.718,
+    "noSpeech": 0.243
+   }
   },
   {
    "text": "17",
    "file": "17.mp3",
-   "durationMs": 703,
-   "bytes": 4747,
-   "sha256": "9e961c2605790e01f3bcf63f006babc39e7909f12c65074ae4d0a983dd9ed4ed"
+   "durationMs": 733,
+   "bytes": 6706,
+   "sha256": "704d19184552d66cfed52369d0e11e3189dea01f4e50ce5cdffdd3e75968dd5c",
+   "take": 5,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "Seventeen",
+    "confidence": 0.622,
+    "noSpeech": 0.135
+   }
   },
   {
    "text": "16",
    "file": "16.mp3",
-   "durationMs": 723,
-   "bytes": 4904,
-   "sha256": "75cc04bc3a33255958ea989412f69c97fa8370bb83098be22184637d4d9f2575"
+   "durationMs": 698,
+   "bytes": 6288,
+   "sha256": "19892c88fb03c499bc80490a4a67cc228396c6993fb3e279c2463430be5af029",
+   "take": 1,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "16.",
+    "confidence": 0.728,
+    "noSpeech": 0.398
+   }
   },
   {
    "text": "15",
    "file": "15.mp3",
-   "durationMs": 544,
-   "bytes": 3807,
-   "sha256": "ca1988bea068401b48686a37664d1ed60948b3c9ab877d0ae74c8e4a51f90c91"
+   "durationMs": 639,
+   "bytes": 5870,
+   "sha256": "de5ac13d3f53fbe0885574cee200bbf8d2b456480756f6264dd050f8ea8de578",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "15.",
+    "confidence": 0.681,
+    "noSpeech": 0.576
+   }
   },
   {
    "text": "14",
    "file": "14.mp3",
-   "durationMs": 654,
-   "bytes": 4590,
-   "sha256": "e4dedc0bf1f4556374ae87b8d4c84030f64c7b96d9c3948e66b6400c177e1fe5"
+   "durationMs": 693,
+   "bytes": 6288,
+   "sha256": "8e9b2dc69321f2a4ea3a5e7d8b88c6bc2a1327ff2a3625a3b81e528b5f9a487e",
+   "take": 2,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "14.",
+    "confidence": 0.751,
+    "noSpeech": 0.221
+   }
   },
   {
    "text": "13",
    "file": "13.mp3",
-   "durationMs": 654,
-   "bytes": 4590,
-   "sha256": "8ea5a236d58380a142b7c2be5c85c0bc7bb0627eb3e5216bf00a90a77414f3fa"
+   "durationMs": 683,
+   "bytes": 6288,
+   "sha256": "1a68a5b168505bdf5eae1660910c6616b8f06071b39af1ff8a1e8afdac985321",
+   "take": 4,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "13",
+    "confidence": 0.778,
+    "noSpeech": 0.264
+   }
   },
   {
    "text": "12",
    "file": "12.mp3",
-   "durationMs": 474,
-   "bytes": 3493,
-   "sha256": "0d5fc6202f57991fef9d6f3dc0ebb82429c18f548b5cc54a36af6be42f7351a9"
+   "durationMs": 519,
+   "bytes": 4825,
+   "sha256": "05ab0c96472493949e87a289e5323c3bcf446fdc5b935061025350f1324676b6",
+   "take": 4,
+   "takes": 8,
+   "passed": 4,
+   "asr": {
+    "text": "12",
+    "confidence": 0.756,
+    "noSpeech": 0.557
+   }
   },
   {
    "text": "11",
    "file": "11.mp3",
-   "durationMs": 514,
-   "bytes": 3650,
-   "sha256": "c7ff14ffa663229dd77d863d4651732bfbf0e7ac79d4fdf9f4c951a8864bb96d"
+   "durationMs": 604,
+   "bytes": 5661,
+   "sha256": "7ebc641cd62fe141ce29264ed49f5acfbb74320f10688bb4556ff01c4f9fc3cc",
+   "take": 2,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "11.",
+    "confidence": 0.663,
+    "noSpeech": 0.076
+   }
   },
   {
    "text": "10",
    "file": "10.mp3",
-   "durationMs": 444,
-   "bytes": 3180,
-   "sha256": "5799ca6d71de7adacd5b0675d6da056e683227ac4d3b0fb128a4bd3df1185dc3"
+   "durationMs": 474,
+   "bytes": 4616,
+   "sha256": "a5c298e9623f39838f7b6aa5ad684654045c83df00521fd0770b0c83e0a1fdbd",
+   "take": 2,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "10.",
+    "confidence": 0.592,
+    "noSpeech": 0.236
+   }
   },
   {
    "text": "9",
    "file": "9.mp3",
-   "durationMs": 564,
-   "bytes": 3963,
-   "sha256": "f0441bb2c28a3be3fed2078e543c4945cd54a48db91078feb7805153f68db448"
+   "durationMs": 514,
+   "bytes": 4825,
+   "sha256": "560238c61ebbde04e22265c35d35dc2a01ea80ffde985a7f80c80403e54293d8",
+   "take": 2,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "9.",
+    "confidence": 0.677,
+    "noSpeech": 0.059
+   }
   },
   {
    "text": "8",
    "file": "8.mp3",
-   "durationMs": 414,
-   "bytes": 3023,
-   "sha256": "61c37dbccbc27c588b26fd585aaf7506763c2871673da09627d3916b7d1bb31c"
+   "durationMs": 384,
+   "bytes": 3780,
+   "sha256": "0bf159375a79ac120933a4902e73083cdbb73f3c3c34ce27f9410fac7f3ce053",
+   "take": 3,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "8.",
+    "confidence": 0.731,
+    "noSpeech": 0.247
+   }
   },
   {
    "text": "7",
    "file": "7.mp3",
-   "durationMs": 464,
-   "bytes": 3336,
-   "sha256": "a1444ecc207025ac6d23fbb3cc4347148a2d5efc4c318a4253fde6f4dddf8a69"
+   "durationMs": 494,
+   "bytes": 4616,
+   "sha256": "cef967c0053ed7d9b0896428337c23e05411562d8c7f222eb5ca8ff7c7218a32",
+   "take": 5,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "7.",
+    "confidence": 0.675,
+    "noSpeech": 0.104
+   }
   },
   {
    "text": "6",
    "file": "6.mp3",
    "durationMs": 514,
-   "bytes": 3650,
-   "sha256": "ed997d8d6aa4eccd6f1a63ceaabe1758428214ec8c076888e991785694d329b1"
+   "bytes": 4825,
+   "sha256": "53d427b16eee08edcd4f75ce4b160026862e2df158f9031662f51a960d26221d",
+   "take": 2,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "Six.",
+    "confidence": 0.569,
+    "noSpeech": 0.225
+   }
   },
   {
    "text": "5",
    "file": "5.mp3",
-   "durationMs": 614,
-   "bytes": 4277,
-   "sha256": "7b0ac77e341837b0abc6966a11252406a4e822670d0e8c022695148bfa95b374"
+   "durationMs": 494,
+   "bytes": 4616,
+   "sha256": "3da8479fd79ee04494e4e5e8b9deb21bb69508375050b102bf4aa6cf35c1ed8b",
+   "take": 1,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "Five.",
+    "confidence": 0.564,
+    "noSpeech": 0.446
+   }
   },
   {
    "text": "4",
    "file": "4.mp3",
-   "durationMs": 474,
-   "bytes": 3493,
-   "sha256": "0638fe9573069b28b65815c276c32426d0c020d84acb0af7bac4e31c71f3eb8c"
+   "durationMs": 414,
+   "bytes": 3989,
+   "sha256": "c38426d9ffcbd8cda7a1078c44e08689088f4e5d9ef643c1e7db590b7d0f038e",
+   "take": 3,
+   "takes": 8,
+   "passed": 5,
+   "asr": {
+    "text": "4.",
+    "confidence": 0.368,
+    "noSpeech": 0.571
+   }
   },
   {
    "text": "3",
    "file": "3.mp3",
-   "durationMs": 474,
-   "bytes": 3493,
-   "sha256": "886d23974da4e49fe97cbab6f16decd746ef015677d803b654e8bf928ce89dd8"
+   "durationMs": 424,
+   "bytes": 4198,
+   "sha256": "78888438aeb12922625ad44402cb803e6f4dc87d188f71dfcf674357d8ca4139",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "3.",
+    "confidence": 0.592,
+    "noSpeech": 0.379
+   }
   },
   {
    "text": "2",
    "file": "2.mp3",
-   "durationMs": 374,
-   "bytes": 2866,
-   "sha256": "55101f0bf8c8a9920e8d9dfd0742bd1fbea7d2982dcf9f3040103f2c8d94ee88"
+   "durationMs": 414,
+   "bytes": 3989,
+   "sha256": "a0b359774983f89bdcdbf6e96904e903c469412935c339bc824c2d4fcbe73d7e",
+   "take": 17,
+   "takes": 24,
+   "passed": 4,
+   "asr": {
+    "text": "too.",
+    "confidence": 0.648,
+    "noSpeech": 0.567
+   }
   },
   {
    "text": "1",
    "file": "1.mp3",
-   "durationMs": 374,
-   "bytes": 2866,
-   "sha256": "7b2064acef757a45dde6fde903889f174c45e840d06c702ab7aa531ab594ee00"
+   "durationMs": 404,
+   "bytes": 3989,
+   "sha256": "6f578c38706c55c4c9709fe15110aa0edba7a29a123e3cb7b9b764e1cdda685f",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "1.",
+    "confidence": 0.654,
+    "noSpeech": 0.422
+   }
   },
   {
    "text": "Go",
    "file": "go.mp3",
-   "durationMs": 314,
-   "bytes": 2553,
-   "sha256": "b10686d40b0ed3ab697a42c1d5a9443f22f385f6ced9751242b880ce12d58958"
+   "durationMs": 544,
+   "bytes": 5034,
+   "sha256": "f233d2eadb4c9ccea8d7648715641c0699d135d025128825ef3c5c5a7628b028",
+   "take": null,
+   "pinned": true,
+   "source": "pins/go.mp3",
+   "sourceSha256": "f233d2eadb4c9ccea8d7648715641c0699d135d025128825ef3c5c5a7628b028",
+   "takes": 0,
+   "note": "same take as Go! (one Piper input, one audio file)",
+   "asr": {
+    "text": "Go!",
+    "confidence": 0.671,
+    "noSpeech": 0.173
+   }
   },
   {
    "text": "Paused.",
    "file": "paused.mp3",
-   "durationMs": 574,
-   "bytes": 3963,
-   "sha256": "439d99d0ee71f8e7b6c20817e73db8205d6d72a3895cf8625ca25229e7316b56"
+   "durationMs": 494,
+   "bytes": 4616,
+   "sha256": "6ba3eb459b7cd7ef0e23ed1c5685152362dfe330e80c2edd491cf46ee1cfee15",
+   "take": 6,
+   "takes": 8,
+   "passed": 1,
+   "asr": {
+    "text": "paused.",
+    "confidence": 0.455,
+    "noSpeech": 0.468
+   }
   },
   {
    "text": "Resumed.",
    "file": "resumed.mp3",
-   "durationMs": 574,
-   "bytes": 3963,
-   "sha256": "c8f1926a8afc9332b945bc8d9cc2285df8be0bfafefffe2abfb8c8c0825dbc09"
+   "durationMs": 634,
+   "bytes": 5870,
+   "sha256": "8cfa9ff83c33a778f69e95e66e39fac9e77b64f0fd452193dddd4a43d824873a",
+   "take": 2,
+   "takes": 8,
+   "passed": 4,
+   "asr": {
+    "text": "Resumed.",
+    "confidence": 0.658,
+    "noSpeech": 0.009
+   }
   },
   {
    "text": "Session stopped.",
    "file": "session-stopped.mp3",
-   "durationMs": 823,
-   "bytes": 5531,
-   "sha256": "51edbc7d6fb702a9bdef55a64d173ff2ac717b3abc81dad7de22edf7c7377e4d"
+   "durationMs": 953,
+   "bytes": 8378,
+   "sha256": "1ec485a1c62d5f6708dc69efbf085d48187ff67e3cb175a71b61347ee3f09ed1",
+   "take": 1,
+   "takes": 8,
+   "passed": 3,
+   "asr": {
+    "text": "Session stopped.",
+    "confidence": 0.827,
+    "noSpeech": 0.018
+   }
   },
   {
    "text": "Input source lost.",
    "file": "input-source-lost.mp3",
-   "durationMs": 1282,
-   "bytes": 8352,
-   "sha256": "eba79d1be5846ba61b9d7894ef9b60fb48dcab45d16273b294eac90bb4ee871f"
+   "durationMs": 1352,
+   "bytes": 11512,
+   "sha256": "969a31deabd9f10dec11a2f4a3549f6139add32b1b9bbe23d7f8f0cff611e434",
+   "take": 4,
+   "takes": 8,
+   "passed": 4,
+   "tts": "Input source [[lˈɔːst]] .",
+   "asr": {
+    "text": "input source lost.",
+    "confidence": 0.871,
+    "noSpeech": 0.062
+   }
   },
   {
    "text": "Input source restored.",
    "file": "input-source-restored.mp3",
-   "durationMs": 1462,
-   "bytes": 9292,
-   "sha256": "5a31ce596933cae7c4e57bbba6ec997d680499da7af357cfe6340347b8a12485"
+   "durationMs": 1342,
+   "bytes": 11512,
+   "sha256": "c8c8e6458c40fb2cbb05bc4a1353b0d30d744492a7ddd5e58823f661c9e1a025",
+   "take": 1,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "Input source restored.",
+    "confidence": 0.791,
+    "noSpeech": 0.043
+   }
   },
   {
    "text": "Brake input lost.",
    "file": "brake-input-lost.mp3",
-   "durationMs": 1192,
-   "bytes": 7725,
-   "sha256": "83b50748f53e58ab299fa53f9c4fdaa971fbbfa847e350d6007679cdcdc0f164"
+   "durationMs": 1302,
+   "bytes": 11094,
+   "sha256": "a2cffdbf5574f001577f9396fc2a609158b9cba53fde76e38d1293cda5de3808",
+   "take": 1,
+   "takes": 8,
+   "passed": 2,
+   "tts": "Brake input [[lˈɔːst]] .",
+   "asr": {
+    "text": "break input lost.",
+    "confidence": 0.499,
+    "noSpeech": 0.141
+   }
   },
   {
    "text": "Brake input restored.",
    "file": "brake-input-restored.mp3",
-   "durationMs": 1382,
-   "bytes": 8822,
-   "sha256": "ffba0069fb8181fe57d7c998d933c7ce983aef04cca9f04de95c9949d291206a"
+   "durationMs": 1262,
+   "bytes": 10885,
+   "sha256": "b15b11d767ddcb73168f4348f302e3625bcc9bd39845e556437e732a4fc10742",
+   "take": 0,
+   "takes": 8,
+   "passed": 5,
+   "asr": {
+    "text": "Break input restored.",
+    "confidence": 0.628,
+    "noSpeech": 0.074
+   }
   },
   {
    "text": "Steering input lost.",
    "file": "steering-input-lost.mp3",
-   "durationMs": 1422,
-   "bytes": 9136,
-   "sha256": "593e63a2b83cead0b00d0b6d6b1618720fc2bb8ba173519cb4c12127af7111a3"
+   "durationMs": 1272,
+   "bytes": 10885,
+   "sha256": "722a6cb7439976ef8a3e3bb2b504ebb7bda8679fd0196c6867e82d63c0e682cc",
+   "take": 5,
+   "takes": 8,
+   "passed": 2,
+   "tts": "Steering input [[lˈɔːst]] .",
+   "asr": {
+    "text": "steering input lost.",
+    "confidence": 0.657,
+    "noSpeech": 0.027
+   }
   },
   {
    "text": "Steering input restored.",
    "file": "steering-input-restored.mp3",
-   "durationMs": 1452,
-   "bytes": 9292,
-   "sha256": "dd9a0392161bb411ac843352b38fffad2f5e8cd3987da7ea9b97db7213d3d627"
+   "durationMs": 1482,
+   "bytes": 12557,
+   "sha256": "a404a4728a7a71d91db5626ed172d566ca3be4d9d6da8b0df4428e90bb4770a7",
+   "take": 0,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "steering input restored.",
+    "confidence": 0.671,
+    "noSpeech": 0.009
+   }
   },
   {
    "text": "Throttle input lost.",
    "file": "throttle-input-lost.mp3",
-   "durationMs": 1322,
-   "bytes": 8509,
-   "sha256": "a3680ddf95e2847da4d00da3e1d456cec4be76dd9d9da474b9e856586938309a"
+   "durationMs": 1332,
+   "bytes": 11303,
+   "sha256": "a0504cdb523b64a0500172c4602e9a8d92f5ca3f878623b58015cdc74e46fd05",
+   "take": 1,
+   "takes": 8,
+   "passed": 3,
+   "tts": "Throttle input [[lˈɔːst]] .",
+   "asr": {
+    "text": "throttle input lost.",
+    "confidence": 0.778,
+    "noSpeech": 0.12
+   }
   },
   {
    "text": "Throttle input restored.",
    "file": "throttle-input-restored.mp3",
-   "durationMs": 1482,
-   "bytes": 9449,
-   "sha256": "54c4f067d76735916b14af43337904f40e57e17511fbf727049e979f476b9036"
+   "durationMs": 1392,
+   "bytes": 11930,
+   "sha256": "86cfad95f82b116e9197ffb5f54704350d99a8c81b55001fd693b886b09926e9",
+   "take": 0,
+   "takes": 8,
+   "passed": 5,
+   "asr": {
+    "text": "throttle input restored.",
+    "confidence": 0.773,
+    "noSpeech": 0.029
+   }
   },
   {
    "text": "Voice commands off.",
    "file": "voice-commands-off.mp3",
-   "durationMs": 1132,
-   "bytes": 7412,
-   "sha256": "552ccf7bec150207313093c49600516ddb2ff9afd67a26354d86b844c9897a2b"
+   "durationMs": 1232,
+   "bytes": 10676,
+   "sha256": "205020827d76bf04392ba64b0f99f5663f29c86a43c902e31adfd9565044e97a",
+   "take": 1,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "Voice commands off.",
+    "confidence": 0.665,
+    "noSpeech": 0.18
+   }
   },
   {
    "text": "Voice commands on.",
    "file": "voice-commands-on.mp3",
-   "durationMs": 1222,
-   "bytes": 7882,
-   "sha256": "0f4600fbc268906ab94786014f288a13674c7099c0da1eeae552fd9b289da9cc"
+   "durationMs": 1282,
+   "bytes": 11094,
+   "sha256": "fb7bcae693cdb56605a62fb6edd9ed8f2d325f3029625e8e0b51cb57cedab178",
+   "take": 4,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "Voice commands on.",
+    "confidence": 0.861,
+    "noSpeech": 0.037
+   }
   },
   {
    "text": "Microphone denied. Use buttons.",
    "file": "microphone-denied-use-buttons.mp3",
-   "durationMs": 2265,
-   "bytes": 14151,
-   "sha256": "f91c901fa25c3f3b8e6015dc83b143d919500fd2e800b88d8a56abe91bd97d0d"
+   "durationMs": 2395,
+   "bytes": 19872,
+   "sha256": "b028897da99ebaea68580e1f24785ffde32b19ff0a81bf519594c483bbca19b0",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "Microphone denied. Use buttons.",
+    "confidence": 0.697,
+    "noSpeech": 0.003
+   }
   },
   {
    "text": "Voice commands not supported. Use buttons.",
    "file": "voice-commands-not-supported-use-buttons.mp3",
-   "durationMs": 2744,
-   "bytes": 17129,
-   "sha256": "53272642b89fe1a4e8ba5815bedf9a5e80e11113e33c7a754190ace5232e70af"
+   "durationMs": 2924,
+   "bytes": 24051,
+   "sha256": "fe2d376858336126fbcc69feadc0e867a635dbd76c7ef3d06ce759dcee9e9f8a",
+   "take": 6,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "Voice commands not supported, use buttons.",
+    "confidence": 0.841,
+    "noSpeech": 0.008
+   }
   },
   {
    "text": "Microphone error. Use buttons.",
    "file": "microphone-error-use-buttons.mp3",
-   "durationMs": 2235,
-   "bytes": 13994,
-   "sha256": "b4ef4c46849793a23cab40ae6b686e1a6f04ab715a9f265bb7561e13f860bfa9"
+   "durationMs": 2166,
+   "bytes": 17991,
+   "sha256": "4df3be8b65977ddec21c134a95d16ac54844aeff017b39aafdd0f1c0395e9b14",
+   "take": 6,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "microphone error, use buttons.",
+    "confidence": 0.541,
+    "noSpeech": 0.005
+   }
   },
   {
    "text": "Voice service unreachable. Use buttons.",
    "file": "voice-service-unreachable-use-buttons.mp3",
-   "durationMs": 3024,
-   "bytes": 18696,
-   "sha256": "c49fc707318916e8cea652c563229fb8bc6edf0eb545829b4521910ebb6e0b20"
+   "durationMs": 2844,
+   "bytes": 23424,
+   "sha256": "f993011e7f351f2d7a38594698dc377f22299fa727f135a1f7ade12a70bc6780",
+   "take": 3,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "Voice service unreachable. Use buttons.",
+    "confidence": 0.758,
+    "noSpeech": 0.013
+   }
   },
   {
    "text": "Say stop again to confirm.",
    "file": "say-stop-again-to-confirm.mp3",
-   "durationMs": 1462,
-   "bytes": 9292,
-   "sha256": "073e55a0b55fff8560c1a2d2230ca1f58db7f7fd2020f2a4bc9d25c7e41e7847"
+   "durationMs": 1621,
+   "bytes": 13811,
+   "sha256": "617a965ac75cb5d2fd69eb38a6e8c56c39fcaedad724df6b5bbbebbe776f9cb2",
+   "take": 4,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "say stop again to confirm.",
+    "confidence": 0.814,
+    "noSpeech": 0.145
+   }
   },
   {
    "text": "Audio paused. Press enable audio.",
    "file": "audio-paused-press-enable-audio.mp3",
-   "durationMs": 2475,
-   "bytes": 15405,
-   "sha256": "aa97bb7cfe2698a94db942cfb2904098ee5d527554aa420e42eff2a6f0ea4dba"
+   "durationMs": 2694,
+   "bytes": 22379,
+   "sha256": "476b6c8a24c5c77a58d91aa9fd2cf3b546898971c080c546d048a5593d08f808",
+   "take": 5,
+   "takes": 8,
+   "passed": 3,
+   "asr": {
+    "text": "Audio paused. Press Enable Audio.",
+    "confidence": 0.694,
+    "noSpeech": 0.018
+   }
   },
   {
    "text": "Speech test. One, two, three.",
    "file": "speech-test-one-two-three.mp3",
-   "durationMs": 2535,
-   "bytes": 15875,
-   "sha256": "f50787f3dac0546d9970ba672ead93f46909a5641c6ba6b3c310acda2609eb2a"
+   "durationMs": 2784,
+   "bytes": 23006,
+   "sha256": "7ec25566562b57542ad7035b4250cdae5a33bef2b62fd47db7576d6087f69ad5",
+   "take": 3,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "Speech test 1 2 3",
+    "confidence": 0.5,
+    "noSpeech": 0.068
+   }
   },
   {
    "text": "Cannot start now.",
    "file": "cannot-start-now.mp3",
-   "durationMs": 1192,
-   "bytes": 7725,
-   "sha256": "6c536752f62b4a84575f2f878ec46ac2e65bf698e43f78d1502b0988d0058831"
+   "durationMs": 1232,
+   "bytes": 10676,
+   "sha256": "223a23472f87a45b8dea9d5489572ae14617b0a78f3d5962045bd62b93ee8596",
+   "take": 3,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "cannot start now.",
+    "confidence": 0.86,
+    "noSpeech": 0.168
+   }
   },
   {
    "text": "Cannot start right now.",
    "file": "cannot-start-right-now.mp3",
-   "durationMs": 1492,
-   "bytes": 9606,
-   "sha256": "104ab97beac2d67ba9d0c76836e7ea51a6b0488d7f96017c70570ef5cf0e5995"
+   "durationMs": 1452,
+   "bytes": 12348,
+   "sha256": "6bbefe097c761ff388cdb8bfc3d3e8df6335fea7583421c765403dd08c63295b",
+   "take": 4,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "cannot start right now.",
+    "confidence": 0.744,
+    "noSpeech": 0.213
+   }
   },
   {
    "text": "Cannot start at this point.",
    "file": "cannot-start-at-this-point.mp3",
-   "durationMs": 1681,
-   "bytes": 10703,
-   "sha256": "a2beb7422e8dd2f2b17aaf0e98d6f5b81cc6b78c02d68397508f7bca56ea8436"
+   "durationMs": 1591,
+   "bytes": 13393,
+   "sha256": "70e715f24fb0292fc73e639c4262942a53fd75feeac7d65ee7beecd10c8379d9",
+   "take": 3,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "cannot start at this point.",
+    "confidence": 0.933,
+    "noSpeech": 0.066
+   }
   },
   {
    "text": "Cannot start. No live input.",
    "file": "cannot-start-no-live-input.mp3",
-   "durationMs": 1826,
-   "bytes": 11487,
-   "sha256": "0cae3eaaaa68eff54b6b03bb1606c8b73134b5766eed2ce4f663382d219477f9"
+   "durationMs": 2066,
+   "bytes": 17364,
+   "sha256": "ecd5aeb201923a8d35fbc5d765724d1df05b2ad2ee06176d3e28ab9898ce6e53",
+   "take": 2,
+   "takes": 8,
+   "passed": 1,
+   "asr": {
+    "text": "cannot start no live input.",
+    "confidence": 0.627,
+    "noSpeech": 0.082
+   }
   },
   {
    "text": "Cannot start. Brake not available from this source.",
    "file": "cannot-start-brake-not-available-from-this-sourc.mp3",
-   "durationMs": 3213,
-   "bytes": 19950,
-   "sha256": "2aa03d2fb044616b9ebe69dd583b2604666366f459e64d0d92afc902e1ece88d"
+   "durationMs": 2959,
+   "bytes": 24469,
+   "sha256": "7967c999300393b1cc0f78d8155d1770aa81d2ea0e8b4a6b0d514585908d02ce",
+   "take": 10,
+   "takes": 24,
+   "passed": 12,
+   "asr": {
+    "text": "cannot start, break not available from this source.",
+    "confidence": 0.791,
+    "noSpeech": 0.025
+   }
   },
   {
    "text": "Cannot start. Steering not available from this source.",
    "file": "cannot-start-steering-not-available-from-this-so.mp3",
-   "durationMs": 3343,
-   "bytes": 20577,
-   "sha256": "ed8feaf792371361dcf45db291dc1ddbb05b6a0200384b80757bb8bc44d4f9a2"
+   "durationMs": 3223,
+   "bytes": 26559,
+   "sha256": "a58c0b7aa48244c296998fa7c40c29fb2ea2e2c370788ac5f6143b42f11d8d87",
+   "take": 5,
+   "takes": 8,
+   "passed": 4,
+   "asr": {
+    "text": "cannot start, steering not available from this source.",
+    "confidence": 0.805,
+    "noSpeech": 0.072
+   }
   },
   {
    "text": "Cannot start. Throttle not available from this source.",
    "file": "cannot-start-throttle-not-available-from-this-so.mp3",
-   "durationMs": 3064,
-   "bytes": 19010,
-   "sha256": "d84043eace283fc877aa3366e77e931558bda5ff29de70c2592d94cb2f29f467"
+   "durationMs": 3163,
+   "bytes": 26141,
+   "sha256": "d02c12bef6a82713ef09711f97af48263e3a8ee13ce607a6cdb2278b97cc132b",
+   "take": 1,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "cannot start, throttle not available from this source.",
+    "confidence": 0.88,
+    "noSpeech": 0.046
+   }
   },
   {
    "text": "Cannot pause now.",
    "file": "cannot-pause-now.mp3",
-   "durationMs": 973,
-   "bytes": 6471,
-   "sha256": "def6695a22314d5496e8d1cf9b6914d6253287c59a6dae104f52531170010418"
+   "durationMs": 1053,
+   "bytes": 9214,
+   "sha256": "6bad08c8020ee4ea72c1c576bd002d0f738fd41133bcd330f594ad38f04e610e",
+   "take": 3,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "cannot pause now.",
+    "confidence": 0.661,
+    "noSpeech": 0.115
+   }
   },
   {
    "text": "Cannot pause right now.",
    "file": "cannot-pause-right-now.mp3",
-   "durationMs": 1392,
-   "bytes": 8979,
-   "sha256": "95a123eff40a0a05308aaf12d08b230d3d33601eb55d2664ff0648acf87a2715"
+   "durationMs": 1332,
+   "bytes": 11303,
+   "sha256": "972daca37b1c6698b926dac0e2c1cdbf61bf86a82729e4906f57d02437f49bb8",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "cannot pause right now.",
+    "confidence": 0.711,
+    "noSpeech": 0.129
+   }
   },
   {
    "text": "Cannot pause at this point.",
    "file": "cannot-pause-at-this-point.mp3",
-   "durationMs": 1512,
-   "bytes": 9606,
-   "sha256": "44e2ec075c475944b59fc32769ded0a420ff9b1a4997e3d23936fbce551bc06d"
+   "durationMs": 1462,
+   "bytes": 12348,
+   "sha256": "121dbe523dc90c042947d4cdcbc3f4a8e56c34aa9ddcfee753b4443fa8616128",
+   "take": 1,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "cannot pause at this point.",
+    "confidence": 0.941,
+    "noSpeech": 0.057
+   }
   },
   {
    "text": "Cannot pause. No live input.",
    "file": "cannot-pause-no-live-input.mp3",
-   "durationMs": 1951,
-   "bytes": 12270,
-   "sha256": "affc9cba736afe7eb84710ff3919a7169734795da5e8875aa0fc85bfa0e72142"
+   "durationMs": 2106,
+   "bytes": 17573,
+   "sha256": "5b2ad942184e1a568bba9ca5b68e34265c5a0443e86bb374f484629260fd9940",
+   "take": 3,
+   "takes": 8,
+   "passed": 4,
+   "asr": {
+    "text": "cannot pause, no live input.",
+    "confidence": 0.753,
+    "noSpeech": 0.033
+   }
   },
   {
    "text": "Cannot pause. Brake not available from this source.",
    "file": "cannot-pause-brake-not-available-from-this-sourc.mp3",
-   "durationMs": 2914,
-   "bytes": 18070,
-   "sha256": "2945c6bbbf6e51b66577e96138f26822d4f16d2286d8a39040abe0a3c44c20a6"
+   "durationMs": 3074,
+   "bytes": 25305,
+   "sha256": "6faa8afa69a54bf0b37f745256a96c73e83e86572e3ef87c175927d39257d33d",
+   "take": 11,
+   "takes": 24,
+   "passed": 11,
+   "asr": {
+    "text": "cannot pause, break not available from this source.",
+    "confidence": 0.828,
+    "noSpeech": 0.034
+   }
   },
   {
    "text": "Cannot pause. Steering not available from this source.",
    "file": "cannot-pause-steering-not-available-from-this-so.mp3",
-   "durationMs": 3138,
-   "bytes": 19480,
-   "sha256": "bf0a7d1a000c4c30d40922f7ce6bce0fdab69dd931afa55ff325e31c43436309"
+   "durationMs": 3253,
+   "bytes": 26768,
+   "sha256": "157cf81e95433bb11010c47cd853a37b3547e8f0ea777a55d89dfb7a01f1258f",
+   "take": 0,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "cannot pause, steering not available from this source.",
+    "confidence": 0.888,
+    "noSpeech": 0.081
+   }
   },
   {
    "text": "Cannot pause. Throttle not available from this source.",
    "file": "cannot-pause-throttle-not-available-from-this-so.mp3",
-   "durationMs": 3273,
-   "bytes": 20264,
-   "sha256": "29dbda234c0818d1d99bfa4ec1dc2c12718955731455793fdb8ea9677b0e9f82"
+   "durationMs": 3183,
+   "bytes": 26141,
+   "sha256": "ba63ca38a37f6507568ba23eb0c552a2617441e28977e0637c8cc9327f7b9bc7",
+   "take": 1,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "cannot pause, throttle not available from this source.",
+    "confidence": 0.841,
+    "noSpeech": 0.163
+   }
   },
   {
    "text": "Cannot resume now.",
    "file": "cannot-resume-now.mp3",
    "durationMs": 1113,
-   "bytes": 7255,
-   "sha256": "f2a86f1954f326675e899c3817e74ad24bf1509354b8c4506bb9bde54ad3e62a"
+   "bytes": 9632,
+   "sha256": "59cb45a7ef631884844376fa48f0ebc287d8429d1f6272ba9f3505251697a49b",
+   "take": 1,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "cannot resume now.",
+    "confidence": 0.698,
+    "noSpeech": 0.17
+   }
   },
   {
    "text": "Cannot resume right now.",
    "file": "cannot-resume-right-now.mp3",
-   "durationMs": 1312,
-   "bytes": 8509,
-   "sha256": "571c7c11555d66a423b97d0189db159bd8e197435dbc4880b2e3e23abdda436d"
+   "durationMs": 1362,
+   "bytes": 11721,
+   "sha256": "dbfc692c199807f24c845afe0237f4a963dd403f053896baa9df5abc5c77ac98",
+   "take": 2,
+   "takes": 8,
+   "passed": 4,
+   "asr": {
+    "text": "cannot resume right now.",
+    "confidence": 0.748,
+    "noSpeech": 0.346
+   }
   },
   {
    "text": "Cannot resume at this point.",
    "file": "cannot-resume-at-this-point.mp3",
-   "durationMs": 1457,
-   "bytes": 9292,
-   "sha256": "44f8f59456a02545445cc3e3706909cc351d1b2e29eebbd0c42bb29a0b66d8eb"
+   "durationMs": 1442,
+   "bytes": 12348,
+   "sha256": "c0363522ea544f27feb4daf4314449aa3358d5ca0b8bf9b8bea8dc35340e2a10",
+   "take": 5,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "cannot resume at this point.",
+    "confidence": 0.917,
+    "noSpeech": 0.167
+   }
   },
   {
    "text": "Cannot resume. No live input.",
    "file": "cannot-resume-no-live-input.mp3",
-   "durationMs": 1896,
-   "bytes": 11957,
-   "sha256": "4e99417dba9bdadb54fecd089f21516ac179eaa74caed004d4e7533022c8f513"
+   "durationMs": 2056,
+   "bytes": 17155,
+   "sha256": "316cf2c17e9aea9d20c470a4fdc098480e3af19a0743e5ec204105550c59afe5",
+   "take": 5,
+   "takes": 8,
+   "passed": 3,
+   "asr": {
+    "text": "cannot resume, no live input.",
+    "confidence": 0.745,
+    "noSpeech": 0.137
+   }
   },
   {
    "text": "Cannot resume. Brake not available from this source.",
    "file": "cannot-resume-brake-not-available-from-this-sour.mp3",
-   "durationMs": 3014,
-   "bytes": 18696,
-   "sha256": "fb6874740a2d612df1bec3b2189b8eb72307f3e952d68a4c5cbdbb6a448418db"
+   "durationMs": 2989,
+   "bytes": 24678,
+   "sha256": "9aaa745c4ba4b230b64561ba449594a964c0ab26babc48267ceb6d5e84ea3b5d",
+   "take": 5,
+   "takes": 24,
+   "passed": 15,
+   "asr": {
+    "text": "cannot resume, break not available from this source.",
+    "confidence": 0.797,
+    "noSpeech": 0.009
+   }
   },
   {
    "text": "Cannot resume. Steering not available from this source.",
    "file": "cannot-resume-steering-not-available-from-this-s.mp3",
-   "durationMs": 3113,
-   "bytes": 19323,
-   "sha256": "6dde07743397b549c3e3183425a0d811387158fa9ba0496947ed6113349ce684"
+   "durationMs": 3193,
+   "bytes": 26350,
+   "sha256": "76d252f35bd4708cff00095dd6ba1f92ede45198cbc0fa79f867bf43ff195b6e",
+   "take": 3,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "cannot resume, steering not available from this source.",
+    "confidence": 0.851,
+    "noSpeech": 0.224
+   }
   },
   {
    "text": "Cannot resume. Throttle not available from this source.",
    "file": "cannot-resume-throttle-not-available-from-this-s.mp3",
-   "durationMs": 3173,
-   "bytes": 19637,
-   "sha256": "cada9901d3008eadf889c28ee6fd91fa3cf9a74f8db3a917d92976de0a33454c"
+   "durationMs": 3034,
+   "bytes": 25096,
+   "sha256": "d81d0d406554a768bf96ec26bff084e3a5e44977e496e11634db7bff5ab0c49d",
+   "take": 3,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "cannot resume, throttle not available from this source.",
+    "confidence": 0.788,
+    "noSpeech": 0.035
+   }
   },
   {
    "text": "Cannot complete now.",
    "file": "cannot-complete-now.mp3",
-   "durationMs": 1262,
-   "bytes": 8195,
-   "sha256": "a818c8bb2e4e3263e482074f1e59b6f3a159ede748cb518580aed219af8dcabf"
+   "durationMs": 1302,
+   "bytes": 11094,
+   "sha256": "b8d65d16983c2ad774421715b00e1f31eb11022f75bc0923ccd64cbbff19e2b0",
+   "take": 1,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "cannot complete now.",
+    "confidence": 0.805,
+    "noSpeech": 0.181
+   }
   },
   {
    "text": "Cannot complete right now.",
    "file": "cannot-complete-right-now.mp3",
-   "durationMs": 1591,
-   "bytes": 10076,
-   "sha256": "871fa3b91f03e8c91251856555959d3a1df989e29da861d1208c0614e04b3eaf"
+   "durationMs": 1611,
+   "bytes": 13602,
+   "sha256": "a3447e2b3de1fb8bd829c04afba3ed75d0e8ee9295a3eeaa1f4132cd0488e083",
+   "take": 2,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "cannot complete right now.",
+    "confidence": 0.856,
+    "noSpeech": 0.175
+   }
   },
   {
    "text": "Cannot complete at this point.",
    "file": "cannot-complete-at-this-point.mp3",
-   "durationMs": 1591,
-   "bytes": 10076,
-   "sha256": "d8b80e795594c47d24ea57645a636a732ed65c583402ae31bbe842d1635cc102"
+   "durationMs": 1552,
+   "bytes": 13184,
+   "sha256": "394db75704a2a20791ab398f68275205a16393261c558821397dcc919f03606d",
+   "take": 3,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "cannot complete at this point.",
+    "confidence": 0.889,
+    "noSpeech": 0.092
+   }
   },
   {
    "text": "Cannot complete. No live input.",
    "file": "cannot-complete-no-live-input.mp3",
-   "durationMs": 1826,
-   "bytes": 11487,
-   "sha256": "3e6edd199f2b55e392e6d374aa0ffd9b5edcd5f8b70e2b6833f360279ad9869b"
+   "durationMs": 2016,
+   "bytes": 16946,
+   "sha256": "d0e84551d26a764ab2779f8223afe8a8dadb51998b452e3b742d4dea4c2a433e",
+   "take": 1,
+   "takes": 8,
+   "passed": 2,
+   "asr": {
+    "text": "cannot complete, no live input.",
+    "confidence": 0.71,
+    "noSpeech": 0.036
+   }
   },
   {
    "text": "Cannot complete. Brake not available from this source.",
    "file": "cannot-complete-brake-not-available-from-this-so.mp3",
-   "durationMs": 2819,
-   "bytes": 17443,
-   "sha256": "39fc5946b7046c1c429cb05367dfa3e45ec17aa914ba37475af68d13cd0c10a5"
+   "durationMs": 2964,
+   "bytes": 24469,
+   "sha256": "7f36053ddf79fd7a7b3904baf5dd3b7fba106dff6726c91e79e15adce3aed777",
+   "take": 8,
+   "takes": 24,
+   "passed": 15,
+   "asr": {
+    "text": "cannot complete, break not available from this source.",
+    "confidence": 0.79,
+    "noSpeech": 0.031
+   }
   },
   {
    "text": "Cannot complete. Steering not available from this source.",
    "file": "cannot-complete-steering-not-available-from-this.mp3",
-   "durationMs": 3143,
-   "bytes": 19480,
-   "sha256": "a3a1d38e9b7a94ba851e08fd03bbbbcdec4741dbf383151201b2f4e0db690ee0"
+   "durationMs": 3123,
+   "bytes": 25723,
+   "sha256": "ad513785d6fd22eecc56593fee41c2e3ca5216dcaff2700505115bac56ccddbb",
+   "take": 3,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "cannot complete, steering not available from this source.",
+    "confidence": 0.861,
+    "noSpeech": 0.186
+   }
   },
   {
    "text": "Cannot complete. Throttle not available from this source.",
    "file": "cannot-complete-throttle-not-available-from-this.mp3",
-   "durationMs": 3074,
-   "bytes": 19010,
-   "sha256": "b6cdeb895d602d87c6ff10faa4f509b83b6686766733ecf2b3a8b694d8fefb37"
+   "durationMs": 3044,
+   "bytes": 25096,
+   "sha256": "59a7ea0defc01ec1dedc88f54788a2a0a1a5a27fd38a7cb5b5c04cc39e64c2b4",
+   "take": 1,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "cannot complete, throttle not available from this source.",
+    "confidence": 0.854,
+    "noSpeech": 0.05
+   }
   },
   {
    "text": "Cannot skip now.",
    "file": "cannot-skip-now.mp3",
-   "durationMs": 1073,
-   "bytes": 7098,
-   "sha256": "daa05f2ae36319d92161212fd210475c7c37e051a65df628c0a88cd90f1869ac"
+   "durationMs": 1113,
+   "bytes": 9632,
+   "sha256": "a9bce1f0b2d991c7af3aa8899cb1fb74a08309a2ac6a0ea737c84fa4c90bc042",
+   "take": 2,
+   "takes": 8,
+   "passed": 4,
+   "asr": {
+    "text": "Cannot skip now.",
+    "confidence": 0.681,
+    "noSpeech": 0.142
+   }
   },
   {
    "text": "Cannot skip right now.",
    "file": "cannot-skip-right-now.mp3",
-   "durationMs": 1232,
-   "bytes": 8038,
-   "sha256": "daa10a0320e946c51c6e1fcec11d986903c53a5adfd6ff7c65160b14bdd9f72b"
+   "durationMs": 1372,
+   "bytes": 11721,
+   "sha256": "740d65ec22ef22c8ae6bb0999391d006903662c9468b7335d8fc541c4a0a22ea",
+   "take": 7,
+   "takes": 8,
+   "passed": 3,
+   "asr": {
+    "text": "Cannot skip right now.",
+    "confidence": 0.833,
+    "noSpeech": 0.039
+   }
   },
   {
    "text": "Cannot skip at this point.",
    "file": "cannot-skip-at-this-point.mp3",
-   "durationMs": 1362,
-   "bytes": 8822,
-   "sha256": "ab2508559c7e601e8ff115b62709608cc8e57cc17e0b1382c05c378e051ebefc"
+   "durationMs": 1417,
+   "bytes": 12139,
+   "sha256": "7ea45e97fcccaf25a3539b449d61dd36351c624aaa5c121ca91fb9b85c97d1fd",
+   "take": 0,
+   "takes": 8,
+   "passed": 4,
+   "asr": {
+    "text": "cannot skip at this point.",
+    "confidence": 0.911,
+    "noSpeech": 0.031
+   }
   },
   {
    "text": "Cannot skip. No live input.",
    "file": "cannot-skip-no-live-input.mp3",
    "durationMs": 1846,
-   "bytes": 11643,
-   "sha256": "3781e5b143be5fd70ee35b0d4217bd171857378a17c71792ba56627759edc3db"
+   "bytes": 15483,
+   "sha256": "4cb8c6c388dcef37c932cbd6ef1b70f57b5f99471a666d29699ce089d4a2b041",
+   "take": 2,
+   "takes": 8,
+   "passed": 1,
+   "asr": {
+    "text": "cannot skip no live input.",
+    "confidence": 0.642,
+    "noSpeech": 0.05
+   }
   },
   {
    "text": "Cannot skip. Brake not available from this source.",
    "file": "cannot-skip-brake-not-available-from-this-source.mp3",
-   "durationMs": 2734,
-   "bytes": 16972,
-   "sha256": "d53d998e8f3b0d19c04af2fd5b817893ee245552fcc6dd0a5c5921d008a694c9"
+   "durationMs": 2874,
+   "bytes": 23842,
+   "sha256": "555c90dcd78b0d1948a4899491a585077f3b82dde092ff833869d45f8951f0c8",
+   "take": 9,
+   "takes": 24,
+   "passed": 15,
+   "asr": {
+    "text": "cannot skip, break not available from this source.",
+    "confidence": 0.778,
+    "noSpeech": 0.078
+   }
   },
   {
    "text": "Cannot skip. Steering not available from this source.",
    "file": "cannot-skip-steering-not-available-from-this-sou.mp3",
-   "durationMs": 3029,
-   "bytes": 18696,
-   "sha256": "fb1ab8bf1b99d11bd61e997c5e1d9541b0ebd734cb990c2d81e9f88c40672745"
+   "durationMs": 3024,
+   "bytes": 24887,
+   "sha256": "28ecc7a3b6e38d69af755fb824b597b09d83ee38bb1b07ee4071628f4f61359d",
+   "take": 1,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "cannot skip, steering not available from this source.",
+    "confidence": 0.884,
+    "noSpeech": 0.047
+   }
   },
   {
    "text": "Cannot skip. Throttle not available from this source.",
    "file": "cannot-skip-throttle-not-available-from-this-sou.mp3",
-   "durationMs": 2934,
-   "bytes": 18226,
-   "sha256": "f983cade346021a65014b12c8dc9c9062a21085ace27d5183e9df114b02e7500"
+   "durationMs": 2949,
+   "bytes": 24260,
+   "sha256": "2db4386159aac06a036dbad6e48ec79eb483f761f74680b9e8b041e0f59785a7",
+   "take": 1,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "cannot skip, throttle not available from this source.",
+    "confidence": 0.746,
+    "noSpeech": 0.02
+   }
   },
   {
    "text": "Cannot stop now.",
    "file": "cannot-stop-now.mp3",
-   "durationMs": 1142,
-   "bytes": 7412,
-   "sha256": "988539c83cc49ac8598a05b7e0e0a1b0fab87a3b26660b883d0e2ff0b5b36d8e"
+   "durationMs": 1063,
+   "bytes": 9214,
+   "sha256": "1a62e2a1363ebf8383a140167581b07f049906ea27a9979dd84461141ce8735c",
+   "take": 4,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "cannot stop now.",
+    "confidence": 0.841,
+    "noSpeech": 0.059
+   }
   },
   {
    "text": "Cannot stop right now.",
    "file": "cannot-stop-right-now.mp3",
-   "durationMs": 1352,
-   "bytes": 8665,
-   "sha256": "4386aec2c4a48fc025383cabac99b0fa1403af9b223ff95825c4c5392ae0c492"
+   "durationMs": 1282,
+   "bytes": 11094,
+   "sha256": "aeae7cdf4575299cc32219bacc6db19e951b42738c059de83169c8b9f4f5639d",
+   "take": 0,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "cannot stop right now.",
+    "confidence": 0.709,
+    "noSpeech": 0.123
+   }
   },
   {
    "text": "Cannot stop at this point.",
    "file": "cannot-stop-at-this-point.mp3",
-   "durationMs": 1442,
-   "bytes": 9292,
-   "sha256": "bfa5c126a887fda7dbc418e6d6b43e669b7f96fa73c3e224a46b3f4fc2aa24d5"
+   "durationMs": 1412,
+   "bytes": 12139,
+   "sha256": "772ba42902a355f3d956849b56f872a2efe97675366f0442ae3eed50b425f188",
+   "take": 3,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "cannot stop at this point.",
+    "confidence": 0.919,
+    "noSpeech": 0.05
+   }
   },
   {
    "text": "Cannot stop. No live input.",
    "file": "cannot-stop-no-live-input.mp3",
-   "durationMs": 1921,
-   "bytes": 12114,
-   "sha256": "feb3b31dabe7a065db9e106d51a8ba2f67a67fd8099a1ba41a374396f582af6c"
+   "durationMs": 2011,
+   "bytes": 16737,
+   "sha256": "55c97aaa51eb715d9d93c76c6bd0ee3135ae59d91a72234559f6acf3a3bbe5b2",
+   "take": 2,
+   "takes": 8,
+   "passed": 3,
+   "asr": {
+    "text": "cannot stop, no live input.",
+    "confidence": 0.532,
+    "noSpeech": 0.051
+   }
   },
   {
    "text": "Cannot stop. Brake not available from this source.",
    "file": "cannot-stop-brake-not-available-from-this-source.mp3",
-   "durationMs": 2974,
-   "bytes": 18383,
-   "sha256": "eb1ad79c8246d76e3bf84c38ef353e784bfbc50ce9ed18d17a6ed3cf119f0607"
+   "durationMs": 2979,
+   "bytes": 24678,
+   "sha256": "79e3b5798a6b8069386eb8ce55b69f7062b88a71a090d382bb5ebf8e61a0a37e",
+   "take": 8,
+   "takes": 24,
+   "passed": 13,
+   "asr": {
+    "text": "cannot stop, break not available from this source.",
+    "confidence": 0.784,
+    "noSpeech": 0.033
+   }
   },
   {
    "text": "Cannot stop. Steering not available from this source.",
    "file": "cannot-stop-steering-not-available-from-this-sou.mp3",
-   "durationMs": 3014,
-   "bytes": 18696,
-   "sha256": "4602112a955b8e7c0554ec585a6bbbf042b99504d9a99951c55c840a8f8d1123"
+   "durationMs": 3074,
+   "bytes": 25305,
+   "sha256": "8a9eb32387d1c07d1eab0f8697b76a9655f9274dcf0952aa2efe37127e290cc9",
+   "take": 0,
+   "takes": 8,
+   "passed": 4,
+   "asr": {
+    "text": "cannot stop, steering not available from this source.",
+    "confidence": 0.899,
+    "noSpeech": 0.039
+   }
   },
   {
    "text": "Cannot stop. Throttle not available from this source.",
    "file": "cannot-stop-throttle-not-available-from-this-sou.mp3",
-   "durationMs": 2944,
-   "bytes": 18226,
-   "sha256": "ed26abeb92b5fb2e46350f37ae36d9126156832ec231684b8db12603f6c702c3"
+   "durationMs": 3024,
+   "bytes": 24887,
+   "sha256": "3dbe786803119288c3a75d109d50e5e15d7c8f835cb81ee3ac6a181342562fdb",
+   "take": 7,
+   "takes": 8,
+   "passed": 5,
+   "asr": {
+    "text": "cannot stop throttle not available from this source",
+    "confidence": 0.816,
+    "noSpeech": 0.032
+   }
   },
   {
    "text": "Go!",
    "file": "go-2.mp3",
-   "durationMs": 464,
-   "bytes": 3336,
-   "sha256": "09280de0bd149ce289c48e4a8b883efe70c3f3b16b1c75c02a85e541a2444107"
+   "durationMs": 544,
+   "bytes": 5034,
+   "sha256": "f233d2eadb4c9ccea8d7648715641c0699d135d025128825ef3c5c5a7628b028",
+   "take": null,
+   "pinned": true,
+   "source": "pins/go.mp3",
+   "sourceSha256": "f233d2eadb4c9ccea8d7648715641c0699d135d025128825ef3c5c5a7628b028",
+   "takes": 0,
+   "note": "owner-picked 2026-12-17 from cmp3, option 3 (take 12; Piper input [[ɡɡˈəʊ]]); options 3 and 4 were acceptable, 3 has the higher ASR confidence minus no-speech (0.498 vs 0.497)",
+   "asr": {
+    "text": "Go!",
+    "confidence": 0.671,
+    "noSpeech": 0.173
+   }
   },
   {
    "text": "Go, go!",
    "file": "go-go.mp3",
-   "durationMs": 624,
-   "bytes": 4277,
-   "sha256": "7991b18f1694325d3b7ebe324382628f458e27c4112d6a60eba4c91d9eee3649"
+   "durationMs": 983,
+   "bytes": 8587,
+   "sha256": "d71860d05db74a28015fac82f3637434456d0f5c9b1481825272df7c0ebeecf4",
+   "take": null,
+   "pinned": true,
+   "source": "pins/go-go.mp3",
+   "sourceSha256": "d71860d05db74a28015fac82f3637434456d0f5c9b1481825272df7c0ebeecf4",
+   "takes": 0,
+   "note": "owner-picked 2026-12-17 from cmp3, option 4 (take 9; Piper input 'Go, go')",
+   "asr": {
+    "text": "Go! Go!",
+    "confidence": 0.694,
+    "noSpeech": 0.079
+   }
   },
   {
    "text": "Go now!",
    "file": "go-now.mp3",
-   "durationMs": 614,
-   "bytes": 4277,
-   "sha256": "fb9af4eb4f0f8d2346b202acde64054d1f0579ce9fb41bb6b68f733bc752084f"
+   "durationMs": 773,
+   "bytes": 6915,
+   "sha256": "eb82dda51f06c80c4783cdf3bd74aeb0483a1e360844b8b79ec36da176bb5d11",
+   "take": null,
+   "pinned": true,
+   "source": "pins/go-now.mp3",
+   "sourceSha256": "eb82dda51f06c80c4783cdf3bd74aeb0483a1e360844b8b79ec36da176bb5d11",
+   "takes": 0,
+   "note": "owner-picked 2026-12-17 from cmp3, option 4 (take 10; Piper input 'Go, now.')",
+   "asr": {
+    "text": "go now.",
+    "confidence": 0.629,
+    "noSpeech": 0.33
+   }
   },
   {
    "text": "Session complete.",
    "file": "session-complete.mp3",
-   "durationMs": 1073,
-   "bytes": 7098,
-   "sha256": "2b467dd6767e398f3b03e423dc812522c584733d805fee244e1769bb6e52f490"
+   "durationMs": 983,
+   "bytes": 8587,
+   "sha256": "ee8b738e98b93784488b81eade66cecfd312be7426f5336d50b5bfc45dcb4970",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "Session complete.",
+    "confidence": 0.746,
+    "noSpeech": 0.041
+   }
   },
   {
    "text": "That's the session.",
    "file": "that-s-the-session.mp3",
-   "durationMs": 903,
-   "bytes": 6001,
-   "sha256": "9df77ef2002e56f26bc95cd0943012c5208d2d589ccd45584bf8c2d3b88cadf5"
+   "durationMs": 973,
+   "bytes": 8587,
+   "sha256": "d0072294c3090cd7245402468e85d0ecca1aa7621aeee1567523b3f627452a9d",
+   "take": 7,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "That's the session!",
+    "confidence": 0.817,
+    "noSpeech": 0.02
+   }
   },
   {
    "text": "Chequered flag. Session complete.",
    "file": "chequered-flag-session-complete.mp3",
-   "durationMs": 1906,
-   "bytes": 11957,
-   "sha256": "91a101d5bb992ffece39c5d8f8e81962262a927956e1a3ee811b2224b206fee1"
+   "durationMs": 2136,
+   "bytes": 17782,
+   "sha256": "4b93c0e43a36af4a31639e45a030ca50a21c634eeb4ad49ab12005b72e9cbf1b",
+   "take": 1,
+   "takes": 8,
+   "passed": 2,
+   "tts": "Checkerred flag. Session complete.",
+   "asr": {
+    "text": "Checkered flag, session complete.",
+    "confidence": 0.602,
+    "noSpeech": 0.011
+   }
   },
   {
    "text": "And that's the session done.",
    "file": "and-that-s-the-session-done.mp3",
-   "durationMs": 1342,
-   "bytes": 8665,
-   "sha256": "9aa6b3389e4b6ef40accab6f2f793cb99ef3b595d4317a13ebc6abec8ac5df4f"
+   "durationMs": 1402,
+   "bytes": 11930,
+   "sha256": "85d2276924c7ec46d77f0c0829f0162d0bee60b7c161b77a00dc00a19e89d8c1",
+   "take": 4,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "And that's the session done.",
+    "confidence": 0.861,
+    "noSpeech": 0.005
+   }
   },
   {
    "text": "Input source lost. Check the device.",
    "file": "input-source-lost-check-the-device.mp3",
-   "durationMs": 2455,
-   "bytes": 15248,
-   "sha256": "db65716cc091225fae7c27d62c118a17061bd175c4124e14b1e16b9f1d2c22f3"
+   "durationMs": 2020,
+   "bytes": 16946,
+   "sha256": "a61f5fa323113a81c0db4cf7a93dc517cc2afe1cbfd9c3aad14e0553867324a4",
+   "take": 5,
+   "takes": 8,
+   "passed": 1,
+   "tts": "Input source [[lˈɔːst]] . Check the device.",
+   "asr": {
+    "text": "Input source lost, check the device",
+    "confidence": 0.713,
+    "noSpeech": 0.014
+   }
   },
   {
    "text": "Input source lost. Check the connection.",
    "file": "input-source-lost-check-the-connection.mp3",
-   "durationMs": 2435,
-   "bytes": 15248,
-   "sha256": "14b22451c32592df32ef08a509a39f16679615857114804757011a8c0f925863"
+   "durationMs": 2130,
+   "bytes": 17782,
+   "sha256": "683b634870250a0f16fa0fe83497c9b4bbd784e2652b21818c6ec5a096590ef8",
+   "take": 6,
+   "takes": 8,
+   "passed": 5,
+   "tts": "Input source [[lˈɔːst]] . Check the connection.",
+   "asr": {
+    "text": "Input source lost. Check the connection.",
+    "confidence": 0.749,
+    "noSpeech": 0.01
+   }
   },
   {
    "text": "Input source restored. Back with you.",
    "file": "input-source-restored-back-with-you.mp3",
-   "durationMs": 2335,
-   "bytes": 14621,
-   "sha256": "05b2029cb3e194b61d4626c3fb4be0f6a3ab3b7f018200935f50e98f2b650c92"
+   "durationMs": 2425,
+   "bytes": 20081,
+   "sha256": "cd9053927123f3bf7906034455f4b6d362be4a795c6b815f7ff35c17f7b54d86",
+   "take": 3,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "input source restored. Back with you.",
+    "confidence": 0.75,
+    "noSpeech": 0.091
+   }
   },
   {
    "text": "Input source restored. Carry on.",
    "file": "input-source-restored-carry-on.mp3",
-   "durationMs": 2136,
-   "bytes": 13367,
-   "sha256": "2536a7452dbc5eefe9047aa526883f6707c538da43afa68f784a9a7d7750fae9"
+   "durationMs": 2275,
+   "bytes": 19036,
+   "sha256": "90ed6a8348e27dc8fb9eae3658dd03d2eac07cbc2dcdf8ae813f32bbf7f17d57",
+   "take": 0,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "Input source restored. Carry on.",
+    "confidence": 0.794,
+    "noSpeech": 0.047
+   }
   },
   {
    "text": "Session stopped. Standing down.",
    "file": "session-stopped-standing-down.mp3",
-   "durationMs": 2106,
-   "bytes": 13211,
-   "sha256": "1eefd25dac080d6fc44cd873a298ff7460d5d53f30fbcd13f1785f8ea2591087"
+   "durationMs": 2196,
+   "bytes": 18409,
+   "sha256": "aa7c7f4101387866a9bb1e8c537b3d72ac25a23aa380992d66dd6882a75602ec",
+   "take": 0,
+   "takes": 8,
+   "passed": 4,
+   "asr": {
+    "text": "Session stopped, standing down.",
+    "confidence": 0.871,
+    "noSpeech": 0.018
+   }
   },
   {
    "text": "Session stopped. That's it for now.",
    "file": "session-stopped-that-s-it-for-now.mp3",
-   "durationMs": 1926,
-   "bytes": 12114,
-   "sha256": "1187fe1d953042dd8b0e10fe34652b5accedf9d068093aad9421bffd8e1f8f59"
+   "durationMs": 2116,
+   "bytes": 17573,
+   "sha256": "844ee21d1f20ed602974acd62fa222d8a4a2ae2d4316f9a4e9868222fedcf008",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "Session stopped. That's it for now.",
+    "confidence": 0.892,
+    "noSpeech": 0.004
+   }
   },
   {
    "text": "Paused. Take your time.",
    "file": "paused-take-your-time.mp3",
    "durationMs": 1562,
-   "bytes": 9919,
-   "sha256": "2dbb21c3de76cab114981fc055ac9508736b089748fd8f506b94b8dfd93858e4"
+   "bytes": 13184,
+   "sha256": "43e7892758dc3399be94c2f3f06cf7945ef3b796ab75a87d1c63c15a75286e99",
+   "take": 2,
+   "takes": 8,
+   "passed": 2,
+   "asr": {
+    "text": "paused, take your time.",
+    "confidence": 0.632,
+    "noSpeech": 0.043
+   }
   },
   {
    "text": "Paused. Holding here.",
    "file": "paused-holding-here.mp3",
-   "durationMs": 1632,
-   "bytes": 10390,
-   "sha256": "adfe748eed6f7b55a544ad0bf8e09e7fee78b9669001fdf18c9164ff075e300c"
+   "durationMs": 1577,
+   "bytes": 13393,
+   "sha256": "a108d973f8dd0c145390c8fca402858254c261f7802cea04d207fd7e822e49b7",
+   "take": 6,
+   "takes": 8,
+   "passed": 3,
+   "asr": {
+    "text": "paused, holding here.",
+    "confidence": 0.745,
+    "noSpeech": 0.082
+   }
   },
   {
    "text": "Resumed. Back to it.",
    "file": "resumed-back-to-it.mp3",
-   "durationMs": 1497,
-   "bytes": 9606,
-   "sha256": "ec6502c1faa4979be7dd5053cef1fcabb2c289084a3585f602dd3f84b4f12b2d"
+   "durationMs": 1527,
+   "bytes": 12975,
+   "sha256": "8cf840a500f22827a7dd8d0223599355c144fb5710fe52bf48319484f133bedd",
+   "take": 4,
+   "takes": 8,
+   "passed": 4,
+   "asr": {
+    "text": "resumed, back to it.",
+    "confidence": 0.764,
+    "noSpeech": 0.013
+   }
   },
   {
    "text": "Resumed. Here we go.",
    "file": "resumed-here-we-go.mp3",
-   "durationMs": 1587,
-   "bytes": 10076,
-   "sha256": "d2f1eec8e6a82e7696cfb7bbadbc0052e5e5cc969b4a1d739cb0f15aa1729c0b"
+   "durationMs": 1707,
+   "bytes": 14438,
+   "sha256": "ded74dc6ce00e41df62a99131aff9200ecbadf8a7c51087a092e41a966114c71",
+   "take": 5,
+   "takes": 8,
+   "passed": 3,
+   "asr": {
+    "text": "Resumed, here we go.",
+    "confidence": 0.624,
+    "noSpeech": 0.008
+   }
   },
   {
    "text": "Good session.",
    "file": "good-session.mp3",
-   "durationMs": 703,
-   "bytes": 4747,
-   "sha256": "4439c99c4c8c1ef8722591f1a5f303717e63c440fa8dd2f834f70d68b5ea6354"
+   "durationMs": 773,
+   "bytes": 6915,
+   "sha256": "f607d58103cdd360ab99b16dfc1e39cd0bb156ab6fab45de60f2402af0d6a7ed",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "Good session.",
+    "confidence": 0.636,
+    "noSpeech": 0.216
+   }
   },
   {
    "text": "Strong session.",
    "file": "strong-session.mp3",
-   "durationMs": 923,
-   "bytes": 6158,
-   "sha256": "bd83fc261fcb2dddca2a605b6d30cd26c56e231d4057c3d0bdccced2a4ab9fe2"
+   "durationMs": 963,
+   "bytes": 8378,
+   "sha256": "4f115e54b9fe588b4fcbb00a1bf85c1523c05ccca85f69deca14b29ee4f451cb",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "strong session.",
+    "confidence": 0.766,
+    "noSpeech": 0.248
+   }
   },
   {
    "text": "Tidy session, that.",
    "file": "tidy-session-that.mp3",
-   "durationMs": 1871,
-   "bytes": 11800,
-   "sha256": "4a831d1837d96b0e9ddf1402cbcec37c868d8f4f2e5d83035661cad2f883df2f"
+   "durationMs": 1561,
+   "bytes": 13184,
+   "sha256": "c06017c317af90877982d9b5eeef25811a5cfb8f6536c790f4acc95ae4990f15",
+   "take": 1,
+   "takes": 8,
+   "passed": 3,
+   "asr": {
+    "text": "tidy session that",
+    "confidence": 0.602,
+    "noSpeech": 0.362
+   }
   },
   {
    "text": "Clean every round.",
    "file": "clean-every-round.mp3",
-   "durationMs": 1103,
-   "bytes": 7255,
-   "sha256": "4f2c4431b76da430df38430f1bc044cd82b01fbb67db95dbc1e5eb0232f35fd8"
+   "durationMs": 1142,
+   "bytes": 9841,
+   "sha256": "442722fd7d5a53e45491e1e76bb3174833f8e28aec297a4dc871393caf3e43c5",
+   "take": 2,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "clean every round.",
+    "confidence": 0.808,
+    "noSpeech": 0.042
+   }
   },
   {
    "text": "Clean all session.",
    "file": "clean-all-session.mp3",
-   "durationMs": 1053,
-   "bytes": 6941,
-   "sha256": "c01d9adb0e33c75c84986c9b35b60a825352c1a8ad99c09c75f4bbb810baa956"
+   "durationMs": 1043,
+   "bytes": 9005,
+   "sha256": "dcf3b26be071349243cc83d99aa1de90ab89cb8cfc9e2666524801d9de242290",
+   "take": 6,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "clean all session.",
+    "confidence": 0.687,
+    "noSpeech": 0.173
+   }
   },
   {
    "text": "Every round clean.",
    "file": "every-round-clean.mp3",
-   "durationMs": 1272,
-   "bytes": 8195,
-   "sha256": "a4ddd8e177f52a2580d6624083c9b248f48f5122374db7f80c198d719ab66cf8"
+   "durationMs": 1192,
+   "bytes": 10259,
+   "sha256": "bff770971b58883ae397d994f9fd7dc3569873246f40e1b16985c575f68d76a5",
+   "take": 1,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "every round clean.",
+    "confidence": 0.791,
+    "noSpeech": 0.081
+   }
   }
  ]
 }

@@ -1,0 +1,31 @@
+{
+ "_comment": "Owner-pinned takes (ADR 0015): these lines ship an owner-chosen recording instead of an ASR-selected take, so re-renders never reselect them. A .wav is encoded like every other clip; a .mp3 is an already-encoded take from the take store and ships byte for byte (no second encode). The transcript is still stored in the manifest.",
+ "Go!": {
+  "file": "pins/go.mp3",
+  "sha256": "f233d2eadb4c9ccea8d7648715641c0699d135d025128825ef3c5c5a7628b028",
+  "durationMs": 544,
+  "picked": "owner",
+  "note": "owner-picked 2026-12-17 from cmp3, option 3 (take 12; Piper input [[ɡɡˈəʊ]]); options 3 and 4 were acceptable, 3 has the higher ASR confidence minus no-speech (0.498 vs 0.497)"
+ },
+ "Go": {
+  "file": "pins/go.mp3",
+  "sha256": "f233d2eadb4c9ccea8d7648715641c0699d135d025128825ef3c5c5a7628b028",
+  "durationMs": 544,
+  "picked": "owner",
+  "note": "same take as Go! (one Piper input, one audio file)"
+ },
+ "Go, go!": {
+  "file": "pins/go-go.mp3",
+  "sha256": "d71860d05db74a28015fac82f3637434456d0f5c9b1481825272df7c0ebeecf4",
+  "durationMs": 983,
+  "picked": "owner",
+  "note": "owner-picked 2026-12-17 from cmp3, option 4 (take 9; Piper input 'Go, go')"
+ },
+ "Go now!": {
+  "file": "pins/go-now.mp3",
+  "sha256": "eb82dda51f06c80c4783cdf3bd74aeb0483a1e360844b8b79ec36da176bb5d11",
+  "durationMs": 773,
+  "picked": "owner",
+  "note": "owner-picked 2026-12-17 from cmp3, option 4 (take 10; Piper input 'Go, now.')"
+ }
+}

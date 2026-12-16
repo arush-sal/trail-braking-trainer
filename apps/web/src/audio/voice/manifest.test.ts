@@ -10,8 +10,20 @@ import index from './cori/index.json';
 
 const DIR = join(__dirname, 'cori');
 const MAX_TOTAL = 2 * 1024 * 1024;
-const MAX_PRELOAD = 192 * 1024; // every critical alert wording, Engineer and Plain (owner decision; ~160 KB, renders vary)
-const byText = new Map(manifest.clips.map((c) => [c.text, c]));
+const MAX_PRELOAD = 256 * 1024; // every critical alert wording, Engineer and Plain (owner decision), at 64 kbps
+type Clip = (typeof manifest.clips)[number] & { pinned?: boolean; sourceSha256?: string; passed?: number; tts?: string };
+const clips = manifest.clips as Clip[];
+const byText = new Map(clips.map((c) => [c.text, c]));
+
+// Mirror of norm() in tools/voice/render.py: case, punctuation and number words do not count.
+const ONES = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+const SAME: Record<string, string> = { too: 'two', to: 'two', break: 'brake', checkered: 'chequered' };
+const TENS = '_ _ twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+const words = (n: number) => (n < 20 ? ONES[n]! : TENS[Math.floor(n / 10)]! + (n % 10 ? ` ${ONES[n % 10]}` : ''));
+const norm = (t: string) =>
+  t.toLowerCase().replaceAll('\u2019', "'").replace(/\d+/g, (d) => (Number(d) < 100 ? ` ${words(Number(d))} ` : d))
+    .replaceAll("'", '').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean).join(' ').replace(/\bcan not\b/g, 'cannot')
+    .split(' ').map((w) => SAME[w] ?? w).join(' ');
 
 describe('voice clip manifest', () => {
   it('has exactly one clip per fixed line, with the same text', () => {
@@ -31,12 +43,51 @@ describe('voice clip manifest', () => {
   it('stays within the size budget; the preload set is small; countdown clips fit their 1 s beat', () => {
     expect(manifest.clips.reduce((s, c) => s + c.bytes, 0)).toBeLessThan(MAX_TOTAL);
     expect(PRELOAD_LINES.reduce((s, t) => s + byText.get(t)!.bytes, 0)).toBeLessThan(MAX_PRELOAD);
-    for (const c of manifest.clips) if (/^\d+$/.test(c.text)) expect(c.durationMs, c.text).toBeLessThan(1000);
+    for (const c of clips) if (/^\d+$/.test(c.text)) expect(c.durationMs, c.text).toBeLessThan(900);
+  });
+  it('normalises like render.py', () => {
+    expect([norm('3'), norm('Three.')]).toEqual(['three', 'three']);
+    expect([norm('57'), norm('Fifty-seven')]).toEqual(['fifty seven', 'fifty seven']);
+    expect([norm('Go!'), norm('Go, go!'), norm("That\u2019s it."), norm('Can not pause now')]).toEqual(['go', 'go go', 'thats it', 'cannot pause now']);
+    expect(norm('Input source last.')).not.toBe(norm('Input source lost.'));
+    // Exact homophones and spelling variants only: a listener cannot tell them apart either.
+    expect([norm('Too.'), norm('to'), norm('break input lost'), norm('Checkered flag')]).toEqual(['two', 'two', 'brake input lost', 'chequered flag']);
+    expect(norm('Checked flag')).not.toBe(norm('Chequered flag.'));
+  });
+  it('every shipped take was heard as its text by the build-time ASR check (owner-pinned takes excepted, transcript still kept)', () => {
+    for (const c of clips) {
+      expect(c.asr?.text, c.text).toEqual(expect.any(String));
+      expect(c.asr.confidence, c.text).toBeGreaterThan(0);
+      if (c.pinned) {
+        expect(c.sourceSha256, c.text).toMatch(/^[0-9a-f]{64}$/);
+        continue;
+      }
+      expect(norm(c.asr.text), `${c.text} heard as "${c.asr.text}"`).toBe(norm(c.text));
+      expect(c.take, c.text).toBeLessThan(c.takes);
+      expect(c.passed, c.text).toBeGreaterThan(0);
+    }
+    expect(clips.filter((c) => c.pinned).map((c) => c.text).sort()).toEqual(['Go', 'Go now!', 'Go!', 'Go, go!']); // owner-picked takes (tools/voice/pins.json)
+    // An owner pin still records what the ASR heard, and the Go pins happen to pass it too.
+    for (const c of clips.filter((x) => x.pinned)) expect(norm(c.asr.text), c.text).toBe(norm(c.text));
+  });
+  it('rendered every line with the committed pronunciation overrides (TTS input only; the text and match key stay the line)', () => {
+    const pron = JSON.parse(readFileSync(join(__dirname, '../../../../../tools/voice/pronounce.json'), 'utf8')) as { words: Record<string, string>; lines: Record<string, string> };
+    const words = Object.entries(pron.words);
+    expect(words.map(([k]) => k)).toContain('lost');
+    expect(manifest.pronounce).toEqual({ words: pron.words, lines: pron.lines });
+    const esc = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const speak = (t: string) => words.reduce((s, [w, sub]) => s.replace(new RegExp(`\\b${esc(w)}\\b`, 'gi'), () => sub), pron.lines[t] ?? t);
+    expect(speak('Input source lost.')).toBe('Input source [[lˈɔːst]] .');
+    for (const t of ['Go!', 'Go, go!', 'Go now!']) expect(speak(t), t).not.toContain('!'); // Piper reads Go lines without the exclamation
+    for (const c of clips.filter((x) => !x.pinned)) expect(c.tts ?? c.text, c.text).toBe(speak(c.text));
+    expect(clips.filter((c) => c.tts).length).toBeGreaterThan(0);
   });
   it('records the voice, its licence and the render parameters', () => {
     expect(manifest.voice).toMatchObject({ model: 'en_GB-cori-high', revision: expect.stringMatching(/^[0-9a-f]{40}$/), license: expect.stringMatching(/public domain/i) });
     expect(manifest.voice.sha256['en_GB-cori-high.onnx']).toMatch(/^[0-9a-f]{64}$/);
     expect(manifest.render.synth).toEqual({ length_scale: 1, noise_scale: 0.667, noise_w_scale: 0.8 });
     expect(manifest.render.clean).toMatchObject({ gap_ms: 180, highpass_hz: 70, lufs: -16, true_peak_db: -1.5 });
+    expect(manifest.render.mp3).toEqual({ bitrate_kbps: 64, channels: 1 });
+    expect(manifest.selection.asr).toMatchObject({ repo: 'Systran/faster-whisper-small.en', revision: expect.stringMatching(/^[0-9a-f]{40}$/), license: expect.stringMatching(/MIT/) });
   });
 });

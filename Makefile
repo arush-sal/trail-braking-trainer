@@ -107,7 +107,7 @@ voice: ## Re-render the Built-in voice clips + manifest (dev-only: Python 3.12+,
 	$(VOICE_TMP)/venv/bin/pip install -q --require-hashes -r tools/voice/requirements.txt
 	npx rolldown tools/voice/lines.ts --format esm --file $(VOICE_TMP)/lines.mjs
 	node $(VOICE_TMP)/lines.mjs > $(VOICE_TMP)/lines.json
-	$(VOICE_TMP)/venv/bin/python -I tools/voice/render.py $(VOICE_TMP)/lines.json $(VOICE_OUT) $(VOICE_TMP)/model
+	$(VOICE_TMP)/venv/bin/python -I tools/voice/render.py $(VOICE_TMP)/lines.json $(VOICE_OUT) $(VOICE_TMP)
 	npx vitest run --root apps/web src/audio/voice
 
 perf: build ## Performance measurements (headless Chromium) -> test-results/perf.json; soft budget check

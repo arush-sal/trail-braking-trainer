@@ -18,8 +18,8 @@ expect_fail() { # desc, expected stderr fragment, cmd...
 }
 
 # The voice-clip completeness gate in check-dist.sh reads this index (the real one names ~150 clips).
-export VOICE_INDEX="$tmp/voice-index.json"
-echo '{}' >"$VOICE_INDEX"
+export VOICE_MANIFEST="$tmp/voice-manifest.json"
+echo '{"clips": []}' >"$VOICE_MANIFEST"
 mkdir -p "$tmp/dist/assets"
 echo '<html></html>' >"$tmp/dist/index.html"
 echo 'console.log(1)' >"$tmp/dist/assets/app.js"
@@ -94,12 +94,16 @@ while IFS= read -r marker; do
 done <"$root/scripts/test-only-markers.txt"
 rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && echo 'u="data:audio/mpeg;base64,SUQz"' >>"$tmp/t/assets/app.js"
 expect_fail "check-dist rejects a voice clip inlined as a data: URL" "inlines audio" "$root/scripts/check-dist.sh" "$tmp/t"
-# Every clip in the index ships as a hashed file under assets/ (ADR 0015).
-printf '{\n"Go": "go.mp3",\n"Go, go!": "go-go.mp3"\n}\n' >"$tmp/vi.json"
-rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && touch "$tmp/t/assets/go-AbC_12-x.mp3" "$tmp/t/assets/go-go-Zz9_0-yQ.mp3"
-VOICE_INDEX="$tmp/vi.json" "$root/scripts/check-dist.sh" "$tmp/t" >/dev/null && ok "check-dist: every voice clip present passes" || bad "check-dist rejected a bundle with every clip"
-rm "$tmp/t/assets/go-AbC_12-x.mp3" # go-go-*.mp3 must not count for go.mp3
-expect_fail "check-dist rejects a bundle missing a voice clip" "missing voice clips: go.mp3" env VOICE_INDEX="$tmp/vi.json" "$root/scripts/check-dist.sh" "$tmp/t"
+# Every clip in the manifest ships under assets/, matched by content: Vite emits identical clips once
+# ("Go" and "Go!" share a take), named after whichever import came first.
+printf 'go-take' >"$tmp/go.mp3"; printf 'go-go-take' >"$tmp/go-go.mp3"
+sha() { sha256sum "$1" | cut -d' ' -f1; }
+printf '{"clips": [{"text": "Go", "file": "go.mp3", "sha256": "%s"}, {"text": "Go!", "file": "go-2.mp3", "sha256": "%s"}, {"text": "Go, go!", "file": "go-go.mp3", "sha256": "%s"}]}\n' \
+  "$(sha "$tmp/go.mp3")" "$(sha "$tmp/go.mp3")" "$(sha "$tmp/go-go.mp3")" >"$tmp/vm.json"
+rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && cp "$tmp/go.mp3" "$tmp/t/assets/go-AbC_12-x.mp3" && cp "$tmp/go-go.mp3" "$tmp/t/assets/go-go-Zz9_0-yQ.mp3"
+VOICE_MANIFEST="$tmp/vm.json" "$root/scripts/check-dist.sh" "$tmp/t" >/dev/null && ok "check-dist: every voice clip present (shared content once) passes" || bad "check-dist rejected a bundle with every clip"
+rm "$tmp/t/assets/go-AbC_12-x.mp3"
+expect_fail "check-dist rejects a bundle missing a voice clip" "missing voice clips: go.mp3 go-2.mp3" env VOICE_MANIFEST="$tmp/vm.json" "$root/scripts/check-dist.sh" "$tmp/t"
 rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && echo 'w.__tbtTest=h' >>"$tmp/t/assets/app.js"
 mkdir -p "$tmp/p" && cp "$tmp/a/${name}_web.spdx.json" "$tmp/a/${name}_source.spdx.json" "$tmp/p/"
 expect_fail "package refuses a bundle with test hooks" "test-only code" env DIST="$tmp/t" "$root/scripts/package-release.sh" "$V" "$tmp/p"

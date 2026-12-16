@@ -1,0 +1,13 @@
+{
+ "_comment": "Pronunciation overrides for the Piper TTS input only (ADR 0015). Whole words, any case, replaced by eSpeak IPA in [[...]] or a respelling; the manifest text and the app's match key stay the original line. 'lost': Cori's /lˈɒst/ is heard as 'last' (by the owner and by the ASR check); /lˈɔːst/ is not. The space before the following punctuation keeps it (Piper drops punctuation glued to ]]). 'Chequered': eSpeak's two-syllable /tʃˈɛkəd/ is heard as 'check at' or 'checked'; the respelling 'Checkerred' (eSpeak /tʃɛkˈɜːd/, the only variant tried that was heard as 'checkered') moves the stress: owner to judge by ear. 'lines': whole-line TTS input; the Go calls are read without the exclamation (it made 'Go!' sound like 'bow'/'boho'). Cori's lone 'Go' onset is weak ('though', 'bye'); a doubled /ɡ/ onset passed 8 of 12 takes ('Go.' 1/12, 'Go' 0/12, 'Go!' 2/12). 'Go, go' passed 10/12 ('Go, go.' 7/12); 'Go, now.' 10/12 ('Go now.' 3/12, 'Go now' 0/12).",
+ "words": {
+  "lost": "[[lˈɔːst]] ",
+  "Chequered": "Checkerred"
+ },
+ "lines": {
+  "Go": "[[ɡɡˈəʊ]].",
+  "Go!": "[[ɡɡˈəʊ]].",
+  "Go, go!": "Go, go",
+  "Go now!": "Go, now."
+ }
+}

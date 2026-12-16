@@ -13,3 +13,4 @@ playwright-report/
 dist-release/
 deploy/.cloudflare/
 tools/voice/.cache/
+__pycache__/
