@@ -10,7 +10,7 @@ import { coreBridge } from '../wasm/coreBridge';
 import { createSessionBridge, type SessionBridge } from '../wasm/sessionBridge';
 import { createServices } from './services';
 import { ROUTES, usePath, type Path } from './route';
-import { GuideContent, Link, MainContent } from './views';
+import { GuideContent, HistoryEmpty, Link, MainContent } from './views';
 import { Button, Chev, Sheet } from '../ui/components';
 import { Toaster } from '../ui/toast';
 import type { SessionState, Snapshot } from '../wasm/sessionBridge';
@@ -35,7 +35,7 @@ const NO_VALUES = { brake: null, steering: null, throttle: null };
 const APP_NAME = 'Trail Braking Trainer';
 
 /** One page of the app. All views stay mounted (sources, session, audio keep running); inactive ones are hidden. */
-function View({ at, path, title, children }: { at: Path; path: Path; title: string; children: ReactNode }) {
+function View({ at, path, title, children }: { at: Path; path: Path; title: ReactNode; children: ReactNode }) {
   const id = useId();
   return (
     <section className="view" data-view={at === '/' ? 'main' : at.slice(1)} aria-labelledby={id} hidden={at !== path}>
@@ -236,8 +236,8 @@ export function App() {
         <div className="navsheet__status">{pill}</div>
       </Sheet>
       <main id="content">
-        <View at="/" path={path} title={APP_NAME}>
-          <MainContent />
+        <View at="/" path={path} title={<>Brake release, <span className="hl">trained by ear.</span></>}>
+          <MainContent values={view ?? NO_VALUES} snap={snap} />
         </View>
 
         <View at="/device" path={path} title="Set up your rig">
@@ -257,14 +257,9 @@ export function App() {
           />
         </View>
 
-        <View at="/history" path={path} title="History">
+        <View at="/history" path={path} title="Debrief">
           <div ref={setHistoryEl} />
-          {!hasResults && (
-            <p>
-              No results yet. Finish a round on <Link to="/train">Train</Link> and its graphs and metrics appear here. They
-              are kept in this tab's memory only and are gone when you reload.
-            </p>
-          )}
+          {!hasResults && <HistoryEmpty />}
         </View>
 
         <View at="/guide" path={path} title="Guide">

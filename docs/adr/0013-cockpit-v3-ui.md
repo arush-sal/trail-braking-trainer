@@ -258,3 +258,71 @@ Requirements: R-001, R-005, R-018, R-027.
   Calibrate, Stop on a fake gamepad, the gauge moves, four sheets, no
   violations) and `device.spec` (Esc in a sheet never stops the session; a key
   learned in the sheet starts it). No hardware claim changes.
+
+## Phase D: History "Debrief", Main, Guide and cleanup (2026-12-16)
+Requirements: R-005, R-018, R-026, R-027.
+
+- **Debrief** (`features/results/ResultsView.tsx`, `styles/history.css`; the h1
+  is "Debrief", the nav item stays History). Head: "Review only, not needed
+  while driving." and a session line from the real results (drill name from
+  `results.drill`, or Freeform; attempts; completed). Focal area: a round list
+  (an `ol` of buttons, `aria-current` on the selection; round/attempt, an
+  outcome dot and word, the headline mean error of the first channel that has
+  one, n/a otherwise) drives the per-channel desired-vs-actual charts, now drawn
+  with the Train chart classes. The quiet zoom row (- + left right 0) keeps the
+  keyboard support on the focused chart group; filtered trace, the data tables
+  and the self-paced x-axis choice moved into a closed "Chart tools"
+  disclosure. Four tiles: mean error, within tolerance (steering below it),
+  start and end delay, only for metrics the round has; N/A shows as N/A with its
+  reason under the value (and as a tooltip), never 0; an attempt without metrics
+  says "Not measured: source lost" instead. Suggestions: one card per core
+  recommendation; "Apply to next session" opens an inline confirm
+  (`role=alertdialog`, non-modal, closed by default, focus moves to Confirm, Esc
+  or Cancel return focus); only Confirm calls SessionPanel's existing
+  `applyRecommendation`, so the change reaches the next session's form only.
+  "More detail" (one closed disclosure) holds every metric table with the
+  details switch and low-coverage marks, compare rounds (segmented channel and
+  x-axis, round chips over hidden checkboxes) and trends.
+- **The session line says "completed", not "scored"**, so the existing
+  "no score/grade/overall anywhere" guard stays as strict as before.
+- **Phones.** Below 900 px the round list becomes a chip grid so the chart stays
+  near the top; below 600 px the chart uses a narrower viewBox (360 instead of
+  640 units, chosen by a `matchMedia` hook) so tick labels stay at 12 px, and
+  zoom keys are 44 px.
+- **Entry motion.** The five reveal blocks rise 8 px over 240 ms with a 40 ms
+  stagger, once per results view (the class is removed after the last block's
+  `animationend`); none under reduced motion.
+- **Main** (`app/views.tsx`, `styles/pages.css`). The h1 is the headline "Brake
+  release, trained by ear." (still a direct child of the view, so navigation
+  focus works), one sentence and Open Train. The hero never shows simulated
+  numbers: with live input (any channel available in App's 10 Hz readout) it
+  shows the real readout (Train pedal and dial gauges, n/a never 0) and, only
+  while a timed round has a target, the signed deviation and LED strip; a
+  "Pause live view" toggle freezes it. Without live input it shows a static
+  SVG illustration (no values, badge and caption say Illustration); nothing
+  animates, so it needs no pause control. Then three one-line quick start steps
+  and three "What you train" cards.
+- **Guide.** A 68ch reading column (the view itself, at the 18 px reading size,
+  so the h1 lines up), five numbered sections with one visible sentence each and
+  the rest of the previous text in closed disclosures; the illustration is
+  reused in section 1; the "General guidance only, not coaching advice." note
+  stays.
+- **History empty state.** "No results yet. Run a session on Train." with a link
+  and the tab-memory note (R-027).
+- **Cleanup.** Removed `features/results/results.css`, the Phase A panel rule
+  for view sections (and the Train/Device rules that only undid it), and the
+  unused `.sources`, `.big`, `.toggle`, `.card` and `article` fallbacks. The
+  remaining element fallbacks in `app.css` are still used by the drill editor,
+  audio checks, keys/voice panels and core status; class-less radios and
+  checkboxes are now drawn with tokens (`appearance: none`) instead of
+  `accent-color`, so no default widget remains.
+- **Evidence.** Unit: `results.test.tsx` (round list selection, tiles with N/A,
+  apply/confirm/cancel/Esc, disclosures, entry motion), `views.test.tsx` (Main
+  live vs illustration with no numbers, pause; Guide disclosures; empty state),
+  `App.state.test.tsx` (results and an applied suggestion survive navigation and
+  the sheets; the next session's difficulty changes). E2E: `drills.spec.ts`
+  (graphs and metrics via the round list and More detail; a debrief flow: round
+  2 redraws the chart, apply and confirm, the Change session sheet shows the new
+  difficulty), `csp.spec.ts` (History disclosures, compare overlay, Main live
+  hero and Guide disclosures without violations), `smoke.spec.ts` (Main switches
+  from the illustration to the live readout). No hardware claim changes.

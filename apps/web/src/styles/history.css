@@ -1,0 +1,161 @@
+/* History "Debrief" (ported from design/cockpit-v3/css/history.css, ADR 0013): one focal point
+   (round list + chart), generous spacing, the rest one disclosure deep. Tokens and color-mix() only;
+   the overlay series are the validated categorical palette (dark set). */
+
+.view[data-view="history"] { gap: var(--s4); }
+.hist {
+  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #c98500;
+  --series-5: #d55181; --series-6: #008300; --series-7: #9085e9; --series-8: #e66767;
+  display: grid; gap: var(--s9); min-width: 0;
+}
+.hhead { display: grid; gap: var(--s2); margin-top: calc(-1 * var(--s3)); }
+.hsess { font-size: var(--fs-label); color: var(--muted); }
+.hh2 { font-size: var(--fs-panel); font-weight: 700; line-height: 1.2; }
+.hh3 { font-size: 18px; font-weight: 700; line-height: 1.2; }
+.hh4 { font-size: 15px; font-weight: 700; line-height: 1.2; color: var(--text); }
+
+/* entry reveal: an 8 px rise, 240 ms, 40 ms stagger; once (the class is dropped after the last item). */
+.hist.is-entering [data-reveal] { animation: hist-in 240ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 40ms); }
+@keyframes hist-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .hist.is-entering [data-reveal] { animation: none; } }
+
+/* ---------- focal: round list + chart ---------- */
+.hfocus { display: grid; grid-template-columns: minmax(240px, 280px) minmax(0, 1fr); gap: var(--s9); align-items: start; }
+
+.hlaps { display: grid; gap: var(--s3); min-width: 0; }
+.hlaps__head { display: flex; align-items: baseline; justify-content: space-between; padding-inline: var(--s3); }
+.hlaps__col { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.hlaps__col .ch { width: 16px; height: 16px; font-size: 11px; }
+.hlaps__list { display: grid; gap: 2px; list-style: none; padding: 0; max-height: 560px; overflow-y: auto; }
+.lap {
+  display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: var(--s3);
+  width: 100%; min-height: 48px; padding: 0 var(--s3); border: 0; border-radius: var(--r-control);
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.lap:hover { background: var(--hover); }
+.lap:focus-visible { outline-offset: -2px; }
+.lap[aria-current="true"] { background: var(--raised); box-shadow: inset 3px 0 0 var(--signal); }
+.lap[aria-current="true"] .lap__id { color: var(--signal); }
+.lap__id { font-size: 20px; line-height: 1; }
+.lap--lost .lap__id, .lap--skip .lap__id { color: var(--muted); }
+.lap__out { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; }
+.lap__out .lamp { width: 8px; height: 8px; }
+.lap__out--ok .lamp { background: var(--led-g); }
+.lap__out--skip .lamp { background: var(--led-a); }
+.lap__out--lost { color: var(--led-r); font-weight: 700; }
+.lap__out--lost .lamp { background: var(--led-r); }
+.lap__mae { display: inline-flex; align-items: baseline; gap: 3px; }
+.lap__mae .num { font-size: 20px; }
+.lap__mae small { font-size: 12px; color: var(--muted); }
+
+.hchart { display: grid; gap: var(--s4); min-width: 0; }
+.hchart__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3) var(--s4); }
+.hchart__title .num { font-size: 32px; line-height: 1; }
+.hzoom { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.hkey {
+  display: inline-grid; place-items: center; min-width: 32px; height: 32px; padding: 0 8px;
+  border: 1px solid var(--line); border-bottom-width: 2px; border-radius: var(--r-control);
+  background: var(--sunken); color: var(--muted); font: 600 16px/1 var(--font-num); cursor: pointer;
+}
+.hkey:hover { color: var(--text); border-color: var(--edge); }
+.hkey:active { transform: translateY(1px); border-bottom-width: 1px; }
+.hkey[aria-disabled="true"] { opacity: .4; cursor: not-allowed; transform: none; }
+.hkey__arrow { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.hzoom__level { min-width: 2.5ch; margin-left: var(--s2); font-size: 18px; color: var(--text); }
+.hplot { display: grid; gap: var(--s4); border-radius: var(--r-control); }
+.hplot:focus-visible { outline-offset: 6px; }
+.hpanel { display: grid; gap: var(--s1); }
+.hpanel__name, .hpanel__none { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-label); font-weight: 700; }
+.hpanel__none { font-weight: 400; }
+.hpanel__name .ch, .hpanel__none .ch { width: 18px; height: 18px; font-size: 11px; }
+.chart--hist { width: 100%; height: auto; }
+.chart--hist .c-target { stroke-width: 1.75; }
+.chart--hist .c-actual { stroke-width: 2.25; }
+.cmp-line { stroke-width: 2.25; }
+
+.htools__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s6); }
+.htools .kbd { height: 20px; min-width: 20px; padding: 0 4px; }
+.scroller { max-width: 100%; overflow: auto; border-radius: var(--r-control); }
+.scroller:focus-visible { outline-offset: 2px; }
+.hist-table { max-height: 320px; }
+.hist-table td, .hist-table th { white-space: nowrap; }
+
+/* ---------- tiles: no chrome, a quiet top rule ---------- */
+.htiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s7); margin: 0; }
+.htile { display: grid; align-content: start; gap: 6px; padding-top: var(--s4); border-top: 1px solid var(--divider); }
+.htile dt { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-label); font-weight: 700; color: var(--muted); }
+.htile dd { display: flex; align-items: baseline; gap: 4px; margin: 0; }
+.htile__v { font-size: 48px; line-height: 1; color: var(--text); }
+.htile dd small { font-size: 18px; color: var(--muted); }
+.htile__sub { font-size: 13px; color: var(--muted); }
+.htile.is-na .htile__v { color: var(--muted); font-size: 36px; }
+
+/* ---------- suggestions: one card each ---------- */
+.hsuggs { display: grid; gap: var(--s4); max-width: 820px; }
+.hsugg { display: grid; gap: var(--s4); padding: var(--s6) var(--s7); border: 0; border-radius: var(--r-panel); background: var(--surface); box-shadow: inset 3px 0 0 var(--signal); }
+.hsugg__text { font-size: 17px; line-height: 1.5; }
+.hsugg__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
+.confirm { display: grid; gap: var(--s2); padding: var(--s4) var(--s5); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--raised); }
+.confirm__title { font-weight: 700; }
+.confirm__actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s1); }
+
+/* ---------- More detail ---------- */
+.hmore { border-top: 1px solid var(--divider); padding-top: var(--s4); }
+.hmore > summary { display: flex; align-items: baseline; gap: var(--s4); width: 100%; padding: var(--s2) 0; color: var(--text); }
+.hmore > summary .hh2 { font-size: 20px; }
+.hmore__what { color: var(--muted); font-weight: 400; }
+.hmore > summary .chev { margin-left: auto; align-self: center; }
+.hmore > .disclose__body { gap: var(--s9); padding-top: var(--s6); }
+.hsub { display: grid; gap: var(--s4); align-content: start; min-width: 0; }
+.mtable { width: auto; min-width: 100%; }
+.mtable tbody th[scope="row"] { color: var(--text); font-weight: 400; font-size: var(--fs-label); min-width: 240px; }
+.mtable td { white-space: nowrap; }
+.mtable td.num { font-family: var(--font-num); font-size: 16px; }
+.mtable th.is-sel { color: var(--signal); box-shadow: inset 0 -2px 0 var(--signal); }
+.na { color: var(--muted); font-style: italic; white-space: normal; }
+.lowcov { font: 700 12px var(--font-ui); color: var(--led-a); }
+.md { display: block; color: var(--muted); font: 400 12px var(--font-ui); white-space: normal; }
+
+.cmp__bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s3) var(--s6); }
+.cmp__rounds { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.cmp__rounds legend { padding: 0; margin-bottom: var(--s2); }
+.cmp__chk { position: relative; display: inline-flex; align-items: center; gap: var(--s2); height: 36px; margin: 0; padding: 0 12px 0 10px; border: 1px solid var(--divider); border-radius: var(--r-control); cursor: pointer; font-weight: 400; }
+.cmp__chk input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.cmp__chk:hover { border-color: var(--line); }
+.cmp__chk:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.cmp__chk:has(input:checked) { border-color: var(--line); background: var(--raised); }
+.cmp__sw { width: 10px; height: 10px; border-radius: 2px; opacity: .35; }
+.cmp__chk:has(input:checked) .cmp__sw { opacity: 1; }
+.cmp__chk .num { font-size: 16px; }
+
+.trends { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: var(--s5); }
+.spark { display: grid; gap: var(--s1); margin: 0; }
+.spark__svg { width: 100%; height: auto; overflow: visible; }
+.spark__line { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; }
+.spark__dot { fill: var(--text); }
+
+/* ---------- responsive ---------- */
+@media (max-width: 1100px) {
+  .htiles { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--s6); }
+}
+@media (max-width: 900px) {
+  .hfocus { grid-template-columns: minmax(0, 1fr); gap: var(--s7); }
+  /* the list becomes a compact grid of round chips so the chart stays near the top */
+  .hlaps__head { padding-inline: 0; }
+  .hlaps__list { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--s2); max-height: none; overflow: visible; }
+  .lap { grid-template-columns: auto auto; grid-template-rows: auto auto; gap: 2px var(--s2); min-height: 56px; padding: var(--s2) var(--s3); border: 1px solid var(--divider); }
+  .lap__id { font-size: 18px; }
+  .lap__mae { justify-self: end; }
+  .lap__out { grid-column: 1 / -1; font-size: 12px; }
+  .lap[aria-current="true"] { box-shadow: inset 0 -3px 0 var(--signal); border-color: var(--line); }
+}
+@media (max-width: 600px) {
+  .hist { gap: var(--s7); }
+  .hchart__head { gap: var(--s2) var(--s3); }
+  .hzoom { margin-left: 0; flex-basis: 100%; }
+  .hkey { min-width: 44px; height: 44px; }
+  .htile__v { font-size: 36px; }
+  .hsugg { padding: var(--s4); }
+  .hmore > summary { flex-wrap: wrap; row-gap: 0; }
+  .hmore__what { flex-basis: 100%; order: 3; font-size: var(--fs-label); }
+}

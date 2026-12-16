@@ -6,6 +6,8 @@ import './styles/components.css';
 import './styles/app.css';
 import './styles/train.css';
 import './styles/device.css';
+import './styles/history.css';
+import './styles/pages.css';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

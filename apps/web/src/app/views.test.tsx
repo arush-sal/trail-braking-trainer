@@ -1,0 +1,76 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { GuideContent, HistoryEmpty, MainContent } from './views';
+import type { Snapshot } from '../wasm/sessionBridge';
+
+afterEach(cleanup);
+const IDLE: Snapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
+const NONE = { brake: null, steering: null, throttle: null };
+
+describe('Main', () => {
+  it('headline, one sentence and Open Train', () => {
+    render(<MainContent values={NONE} snap={IDLE} />);
+    expect(screen.getByRole('link', { name: 'Open Train' }).getAttribute('href')).toBe('/train');
+    expect(screen.getByText(/Follow a target by ear/)).toBeTruthy();
+  });
+  it('without live input the hero is a labelled illustration with no numbers that look like readings', () => {
+    render(<MainContent values={NONE} snap={IDLE} />);
+    const fig = screen.getByRole('figure', { name: /illustration/i });
+    expect(fig.textContent).not.toMatch(/\d/);
+    expect(within(fig).getByText('Illustration')).toBeTruthy();
+    expect(screen.queryByText(/live input/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: /pause/i })).toBeNull(); // nothing animates
+  });
+  it('with live input the hero shows the real readout (n/a, never 0, for a missing channel) and can be paused', () => {
+    const { rerender } = render(<MainContent values={{ brake: 0.42, steering: null, throttle: null }} snap={IDLE} />);
+    const fig = screen.getByRole('figure', { name: /live input/i });
+    expect(within(fig).getByText('42%')).toBeTruthy();
+    expect(within(fig).getByText('n/a')).toBeTruthy();
+    expect(screen.queryByText('Illustration')).toBeNull();
+    const pause = within(fig).getByRole('button', { name: /pause/i });
+    fireEvent.click(pause);
+    expect(pause.getAttribute('aria-pressed')).toBe('true');
+    rerender(<MainContent values={{ brake: 0.7, steering: null, throttle: null }} snap={IDLE} />);
+    expect(within(fig).getByText('42%')).toBeTruthy(); // frozen while paused
+    fireEvent.click(pause);
+    expect(within(fig).getByText('70%')).toBeTruthy();
+  });
+  it('shows deviation only from a real target while a timed round runs', () => {
+    const snap: Snapshot = { ...IDLE, state: 'ACTIVE', round: 1, rounds: 3, primary: 'brake', target: { values: { brake: 0.4 } } as Snapshot['target'] };
+    const { rerender } = render(<MainContent values={{ brake: 0.42, steering: null, throttle: null }} snap={IDLE} />);
+    expect(screen.queryByText(/pp/)).toBeNull();
+    rerender(<MainContent values={{ brake: 0.42, steering: null, throttle: null }} snap={snap} />);
+    expect(screen.getByText('+2 pp')).toBeTruthy();
+  });
+  it('three quick start steps linking Device, Train, History and three What you train cards', () => {
+    render(<MainContent values={NONE} snap={IDLE} />);
+    const steps = within(screen.getByRole('list', { name: 'Quick start' })).getAllByRole('listitem');
+    expect(steps.map((s) => within(s).getByRole('link').getAttribute('href'))).toEqual(['/device', '/train', '/history']);
+    expect(within(screen.getByRole('list', { name: 'What you train' })).getAllByRole('listitem')).toHaveLength(3);
+  });
+});
+
+describe('Guide', () => {
+  it('five sections, each with a short visible line; the rest is behind closed disclosures', () => {
+    const { container } = render(<GuideContent />);
+    expect(screen.getByText('General guidance only, not coaching advice.')).toBeTruthy();
+    const h2 = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(h2).toEqual(['1What trail braking is', '2A simple progression', '3What it should feel like', '4Common mistakes', '5Practising with this trainer']);
+    const details = [...container.querySelectorAll('details')];
+    expect(details.length).toBeGreaterThanOrEqual(4);
+    expect(details.every((d) => !d.open)).toBe(true);
+    // the long content is kept, behind the disclosures
+    expect(details.some((d) => /tyres are not asked for more than they can give/.test(d.textContent!))).toBe(true);
+    expect(details.some((d) => /Brake and throttle overlapping/.test(d.textContent!))).toBe(true);
+    expect(details.some((d) => /results are kept in this tab only/i.test(d.textContent!))).toBe(true);
+  });
+});
+
+describe('History empty state', () => {
+  it('points to Train and states the tab-memory limit', () => {
+    render(<HistoryEmpty />);
+    expect(screen.getByText(/No results yet\. Run a session on/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Train' }).getAttribute('href')).toBe('/train');
+    expect(screen.getByText(/this tab's memory only/)).toBeTruthy();
+  });
+});

@@ -1,6 +1,6 @@
 // Cockpit v3 base components (ADR 0013): native elements styled by src/styles/*.css. No runtime
 // style injection (CSP style-src 'self'); per-element custom properties are CSSOM writes.
-import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type MouseEvent, type ReactNode, type Ref } from 'react';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -9,6 +9,7 @@ export const Chev = () => (
 );
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  ref?: Ref<HTMLButtonElement>;
   variant?: 'default' | 'primary' | 'outline' | 'ghost' | 'danger' | 'link';
   size?: 'sm' | 'lg';
   /** Render as a keycap (e2 elevation) instead of a flat button. */

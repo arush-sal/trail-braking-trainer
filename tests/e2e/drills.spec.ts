@@ -36,13 +36,22 @@ async function run(page: Page, o: SessionOptions = {}) {
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 20_000 }).toBe('COMPLETE');
   await page.getByRole('link', { name: 'open History' }).click();
+  return openResults(page);
+}
+
+/** History: the results region with More detail (all metrics) open. */
+async function openResults(page: Page) {
   const results = page.getByRole('region', { name: 'Session results' });
   await expect(results).toBeVisible();
+  const more = results.locator('details.hmore');
+  if (!(await more.evaluate((d: HTMLDetailsElement) => d.open))) await more.locator('summary').click();
   return results;
 }
 
 const metricSection = (page: Page, title: string) =>
   page.getByRole('region', { name: 'Session results' }).locator('section', { has: page.getByRole('heading', { name: title, exact: true }) });
+/** The round list buttons (the round chooser), in attempt order. */
+const roundButtons = (page: Page) => page.getByRole('region', { name: 'Session results' }).getByRole('list', { name: 'Choose a round' }).getByRole('button');
 
 /** Numeric value of a metric row in the given results column (0 = first round/attempt). */
 async function metric(page: Page, title: string, row: RegExp, col = 0): Promise<number> {
@@ -100,12 +109,16 @@ test('a source gap mid-round marks that attempt invalid; the retried attempt is 
   await driver(page, 'start');
   await expect.poll(state(page), { timeout: 20_000 }).toBe('COMPLETE');
   await go(page, 'History');
-  const rounds = page.getByRole('region', { name: 'Session results' }).getByRole('combobox', { name: 'Round' }).locator('option');
+  await openResults(page);
+  const rounds = roundButtons(page);
   // Under CPU load a further >100 ms frame gap can invalidate a retry too; every attempt but the last must be invalid.
+  const outcomes = await rounds.evaluateAll((bs) => bs.map((b) => b.getAttribute('data-outcome')));
   const labels = await rounds.allTextContents();
-  expect(labels[0]).toBe('Round 1, attempt 1 - invalidSourceLost');
-  expect(labels.slice(0, -1).every((l) => l.endsWith('invalidSourceLost'))).toBe(true);
-  expect(labels.at(-1)).toMatch(/^Round 1, attempt \d - completedTimed$/);
+  expect(outcomes[0]).toBe('invalidSourceLost');
+  expect(labels[0]).toMatch(/^R1\.1 \(round 1, attempt 1\), source lost/);
+  expect(outcomes.slice(0, -1).every((o) => o === 'invalidSourceLost')).toBe(true);
+  expect(outcomes.at(-1)).toBe('completedTimed');
+  expect(labels.at(-1)).toMatch(/^R1\.\d \(round 1, attempt \d\), completed/);
   expect(await metric(page, 'Accuracy', mae('brake'), labels.length - 1)).toBeLessThan(5); // only the completed attempt is scored
 });
 
@@ -126,4 +139,41 @@ test('freeform session reports accuracy as N/A', async ({ page }) => {
   await expect(page.getByTestId('path-brake-actual').first()).toHaveAttribute('d', /^M[\d.]/);
   await expect(metricSection(page, 'Accuracy').getByRole('cell').first()).toHaveText(/^N\/A/);
   expect(foreign()).toEqual([]);
+});
+
+test('debrief: choosing round 2 redraws the chart; an applied suggestion changes only the next session setup', async ({ page }) => {
+  test.setTimeout(90_000);
+  await begin(page, true);
+  // Two exact rounds: every within-tolerance > 0.95, so the core suggests the next difficulty preset.
+  await run(page, { guided: true, drill: 'hold-brake-40', rounds: 2, rest: 0 });
+  const results = page.getByRole('region', { name: 'Session results' });
+  const rounds = roundButtons(page);
+  await expect(rounds).toHaveCount(2);
+  await expect(rounds.first()).toHaveAttribute('aria-current', 'true');
+  const actual = results.getByTestId('path-brake-actual').first();
+  const before = await actual.getAttribute('d');
+  await rounds.nth(1).click();
+  await expect(rounds.nth(1)).toHaveAttribute('aria-current', 'true');
+  await expect(results.getByRole('heading', { name: /^R2\.1/ })).toBeVisible();
+  await expect(actual).not.toHaveAttribute('d', before!);
+  await expect(actual).toHaveAttribute('d', /^M[\d.]/);
+
+  const card = results.getByRole('article').filter({ has: page.getByRole('button', { name: /^Appl(y|ied) to next session$/ }) });
+  await expect(results.getByRole('alertdialog')).toHaveCount(0); // the confirm is closed by default
+  await card.getByRole('button', { name: 'Apply to next session' }).click();
+  const confirm = card.getByRole('alertdialog');
+  const text = (await confirm.locator('.confirm__title').textContent())!;
+  const [, from, to] = text.match(/^Change difficulty from "(\w+)" to "(\w+)" for the next session\?$/)!;
+  expect(to).not.toBe(from);
+  await confirm.getByRole('button', { name: 'Confirm apply' }).click();
+  await expect(card.getByRole('button', { name: 'Applied to next session' })).toBeVisible();
+
+  await go(page, 'Train');
+  await page.getByRole('button', { name: 'Change session' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Session' });
+  await sheet.getByText('Customize drill parameters', { exact: true }).click();
+  await expect(sheet.getByLabel('Difficulty')).toHaveValue(to!);
+  await page.keyboard.press('Escape');
+  await go(page, 'History'); // the finished session's results are untouched
+  await expect(roundButtons(page)).toHaveCount(2);
 });

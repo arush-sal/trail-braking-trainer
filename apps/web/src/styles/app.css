@@ -1,6 +1,5 @@
-/* App shell (ported from design/cockpit-v3/css/app.css, ADR 0013) plus a token-based restyle of the
-   existing view content so no default browser widgets remain. Per-view redesigns come in later
-   phases. Tokens only, no literal colours. */
+/* App shell (ported from design/cockpit-v3/css/app.css, ADR 0013) plus token-based fallbacks for
+   class-less form elements so no default browser widgets remain. Tokens only, no literal colours. */
 
 body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb, var(--signal) 6%, transparent), transparent 70%), var(--bg); }
 ::selection { background: color-mix(in srgb, var(--signal) 32%, transparent); }
@@ -58,21 +57,18 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
 /* ---------- 390 command bar (only rendered while a session runs) ---------- */
 .cmdbar { display: none; }
 
-/* =================================================================== EXISTING CONTENT
-   Restyled with tokens until the per-view redesigns land. :where() keeps specificity low so
+/* =================================================================== ELEMENT FALLBACKS
+   Token styles for the remaining class-less form elements (drill editor, audio checks, keys and
+   voice panels, core status) so no default browser widget shows. :where() keeps specificity low so
    component classes (.btn, .switch, .slider ...) always win. */
 :where(.view) section { display: grid; gap: var(--s4); align-content: start; }
-:where(.view) > section, :where(.view) > div > section { padding: var(--pad-panel); border-radius: var(--r-panel); background: var(--surface); }
-:where(.view) section section { padding: 0; background: none; }
 :where(.view) h2 { font-size: var(--fs-panel); line-height: 1.2; }
 :where(.view) h3 { font-size: 18px; line-height: 1.25; margin-top: var(--s3); }
 :where(.view) h4 { font-size: var(--fs-body); }
 :where(.view) p, :where(.view) li, :where(.view) dd { max-width: 75ch; }
 :where(.view) ul, :where(.view) ol { padding-left: var(--s6); display: grid; gap: var(--s2); }
-:where(.view) ul.nav__list, :where(.view) .legend { padding-left: 0; }
 :where(.view) code, :where(.view) pre { font-size: 13px; padding: 2px 6px; border-radius: var(--r-chip); background: var(--sunken); overflow-wrap: anywhere; }
 :where(.view) pre { padding: var(--s3); overflow: auto; white-space: pre-wrap; }
-:where(.view) article { display: grid; gap: var(--s2); padding: var(--s4); border: 1px solid var(--divider); border-radius: var(--r-control); }
 
 /* buttons without a component class look like .btn */
 :where(.view) button:not([class]) {
@@ -83,7 +79,6 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
 :where(.view) button:not([class]):hover { border-color: var(--edge); background: var(--hover); }
 :where(.view) button:not([class]):active { transform: translateY(1px); }
 :where(.view) button:not([class]):disabled { opacity: .45; cursor: not-allowed; transform: none; }
-:where(.view) .toggle { min-height: 52px; padding: 0 var(--s6); font-size: var(--fs-body); border: 1px solid var(--signal); border-radius: var(--r-control); background: var(--signal); color: var(--on-fill); font-weight: 700; cursor: pointer; }
 
 /* text-like inputs and selects look like .input */
 :where(.view) input:not([type="radio"], [type="checkbox"], [type="range"], [class]),
@@ -100,7 +95,16 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
   background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat;
 }
 :where(.view) select option { background: var(--raised); color: var(--text); }
-:where(.view) input[type="radio"], :where(.view) input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--signal); flex: none; }
+:where(.view) input[type="radio"], :where(.view) input[type="checkbox"] {
+  appearance: none; display: inline-grid; place-content: center; width: 18px; height: 18px; margin: 0; flex: none; cursor: pointer;
+  border: 1.5px solid var(--line); border-radius: 5px; background: var(--sunken);
+}
+:where(.view) input[type="radio"] { border-radius: 50%; }
+:where(.view) input[type="radio"]:hover, :where(.view) input[type="checkbox"]:hover { border-color: var(--edge); }
+:where(.view) input[type="radio"]:checked, :where(.view) input[type="checkbox"]:checked { border-color: var(--signal); background: var(--signal); }
+:where(.view) input[type="checkbox"]:checked::after { content: ""; width: 5px; height: 9px; margin-top: -2px; border: solid var(--on-fill); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+:where(.view) input[type="radio"]:checked::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--on-fill); }
+:where(.view) input[type="radio"]:disabled, :where(.view) input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
 :where(.view) input[type="range"]:not([class]) { accent-color: var(--signal); }
 :where(.view) label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0 var(--s4) var(--s2) 0; font-size: var(--fs-label); font-weight: 700; }
 
@@ -119,21 +123,10 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
 :where(.view) [role="alert"] { padding: var(--s3) var(--s4); border-left: 3px solid var(--led-r); border-radius: var(--r-control); background: var(--led-r-tint); font-weight: 700; }
 :where(.view) [role="note"], .callout { padding: var(--s3) var(--s4); border-left: 3px solid var(--signal); border-radius: var(--r-control); background: var(--signal-tint); font-size: var(--fs-label); }
 
-/* source picker: radios as cards */
-.sources { gap: var(--s3); }
-.sources label { flex: 1 1 240px; min-height: 56px; padding: var(--s3) var(--s4); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--raised); cursor: pointer; font-size: var(--fs-body); }
-.sources label:has(input:checked) { border-color: var(--signal); box-shadow: inset 0 0 0 1px var(--signal); }
-
 /* live readout */
 .readout { display: grid; grid-template-columns: max-content 1fr; gap: var(--s2) var(--s6); align-items: baseline; }
 .readout dt { color: var(--muted); font-size: var(--fs-label); font-weight: 700; }
 .readout dd { font: 600 32px/1 var(--font-num); font-variant-numeric: tabular-nums; }
-.view .big { font: 700 32px/1 var(--font-num); letter-spacing: .04em; color: var(--signal); }
-
-/* Main and Guide cards */
-.card { display: grid; gap: var(--s3); align-content: start; padding: var(--pad-panel); border-radius: var(--r-panel); background: var(--surface); }
-.card dt { font-weight: 700; margin-top: var(--s3); }
-.card dd { color: var(--muted); }
 
 /* =================================================================== RESPONSIVE */
 @media (max-width: 1180px) {

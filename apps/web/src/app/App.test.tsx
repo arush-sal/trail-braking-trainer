@@ -15,7 +15,7 @@ afterEach(() => {
 describe('App', () => {
   it('shell: skip link, brand, one source pill, short pre-release line with a Full note disclosure', () => {
     render(<App />);
-    expect(screen.getByRole('heading', { name: 'Trail Braking Trainer' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Brake release, trained by ear.', level: 1 })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Skip to content' }).getAttribute('href')).toBe('#content');
     const head = within(screen.getByRole('banner'));
     expect(head.getByRole('link', { name: /Trail Braking Trainer/ }).getAttribute('href')).toBe('/');
@@ -126,7 +126,7 @@ describe('App navigation', () => {
     const h = screen.getByRole('heading', { level: 1, name: 'Train' });
     expect(document.activeElement).toBe(h);
     expect(document.title).toMatch(/^Train/);
-    expect(screen.queryByRole('heading', { name: 'Trail Braking Trainer' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Brake release, trained by ear.' })).toBeNull();
   });
 
   it('modified clicks are left to the browser (new tab)', () => {
@@ -157,13 +157,13 @@ describe('App navigation', () => {
   it('an unknown path renders Main, not a blank page', () => {
     at('/no-such-page');
     render(<App />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Trail Braking Trainer' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Brake release, trained by ear.' })).toBeTruthy();
     expect(document.title).toBe('Trail Braking Trainer');
   });
 
   it('Main has the quick start linking to Device, Train and History', () => {
     render(<App />);
-    const main = view('Trail Braking Trainer');
+    const main = view('Brake release, trained by ear.');
     expect(main.getByRole('heading', { name: 'What you train' })).toBeTruthy();
     const steps = within(main.getByRole('list', { name: 'Quick start' })).getAllByRole('listitem');
     expect(steps).toHaveLength(3);
@@ -179,8 +179,9 @@ describe('App navigation', () => {
   it('History shows an empty state until a session produces results', () => {
     at('/history');
     render(<App />);
-    expect(view('History').getByText(/No results yet/)).toBeTruthy();
-    expect(view('History').getByText(/this tab's memory/)).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Debrief' })).toBeTruthy();
+    expect(view('Debrief').getByText(/No results yet/)).toBeTruthy();
+    expect(view('Debrief').getByText(/this tab's memory/)).toBeTruthy();
   });
 });
 

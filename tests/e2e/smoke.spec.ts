@@ -12,7 +12,8 @@ test('app loads, gamepad input reads live, WASM core reports a version, no third
   await fakeGamepad(page);
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Trail Braking Trainer', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Brake release, trained by ear.', level: 1 })).toBeVisible();
+  await expect(page.getByRole('figure', { name: /^Illustration/ })).toBeVisible(); // no live input yet: no readings
   await expect(page.getByText('Pre-release: hardware unverified; results stay in this tab only.')).toBeVisible();
   await expect(page.getByText(/\bMOCK\b/)).toHaveCount(0);
 
@@ -24,6 +25,9 @@ test('app loads, gamepad input reads live, WASM core reports a version, no third
   const device = page.getByRole('region', { name: 'Set up your rig' });
   await expect(device.getByTestId('norm-brake')).toHaveText('50%'); // the Brake card's gauge value
   await expect(page.getByTestId('rate')).toHaveText(/^[1-9]\d* Hz$/);
+  // With live input, Main's hero switches from the illustration to the real readout.
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Main' }).click();
+  await expect(page.getByRole('figure', { name: /live input/ }).getByText('50%')).toBeVisible();
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
   await expect(page.getByRole('heading', { name: 'Train', level: 1 })).toBeFocused();
 

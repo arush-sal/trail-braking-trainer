@@ -4,8 +4,6 @@
 .view[data-view="train"] { padding-top: var(--s8); }
 .view[data-view="train"] > h1 { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .train { display: grid; gap: var(--s9); }
-/* the EXISTING CONTENT panel rule (app.css) must not box the Train sections */
-.train > section, .train .work > section { padding: 0; border-radius: 0; background: none; }
 
 /* ---- hero ---- */
 .hero {

@@ -9,6 +9,7 @@ import { fixture } from '../features/results/fixtures';
 const ctl = vi.hoisted(() => ({
   snap: { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 } as Snapshot,
   sockets: [] as { url: string; closed: boolean }[],
+  results: null as ReturnType<typeof import('../features/results/fixtures').fixture> | null,
 }));
 
 vi.mock('../wasm/coreBridge', async (orig) => {
@@ -20,7 +21,7 @@ vi.mock('../wasm/sessionBridge', async (orig) => ({
   createSessionBridge: () => ({
     presets: () => ({ apiVersion: 1, difficulties: {}, session: { rounds: 8, restMs: 5000, countdownMs: 3000, roundDurationMs: 10000 } }),
     validateDrill: () => ({ apiVersion: 1, events: [] }),
-    results: () => fixture(),
+    results: () => ctl.results ?? fixture(),
     previewSamples: () => ({ apiVersion: 1, timed: true, xUnit: 'ms', x: [0, 1000], values: { brake: [0.4, 0.4] }, phases: [] }),
     subscribe: () => () => undefined,
     dispose: () => undefined,
@@ -63,6 +64,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   delete (navigator as unknown as { getGamepads?: unknown }).getGamepads;
   ctl.sockets.length = 0;
+  ctl.results = null;
   ctl.snap = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
   history.replaceState(null, '', '/');
 });
@@ -188,9 +190,33 @@ it('results portalled into History survive navigation and the sheet', async () =
   await screen.findByRole('button', { name: /^Change session/ }, { timeout: 3000 });
   ctl.snap = { ...ctl.snap, state: 'COMPLETE', round: 1, rounds: 1, roundsDone: 1 };
   go('History');
-  await waitFor(() => expect(region('History').getByRole('region', { name: 'Session results' })).toBeTruthy());
+  await waitFor(() => expect(region('Debrief').getByRole('region', { name: 'Session results' })).toBeTruthy());
   const before = screen.getByRole('region', { name: 'Session results' });
   tour('History');
   expect(screen.getByRole('region', { name: 'Session results' })).toBe(before); // same DOM node: never remounted
-  expect(region('History').queryByText(/No results yet/)).toBeNull();
+  expect(region('Debrief').queryByText(/No results yet/)).toBeNull();
+});
+
+it('applying a suggestion changes only the next session setup, and survives navigation and the sheets', async () => {
+  const r = fixture();
+  r.recommendations = [{ id: 'difficulty.harder', text: 'Over 95% within tolerance. Try Advanced.', change: { path: 'difficulty', from: 'intermediate', to: 'advanced' } }];
+  ctl.results = r;
+  history.replaceState(null, '', '/train');
+  await renderApp();
+  await openSession();
+  fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
+  closeSession();
+  ctl.snap = { ...ctl.snap, state: 'COMPLETE', round: 1, rounds: 1, roundsDone: 1 };
+  go('History');
+  const results = await waitFor(() => region('Debrief').getByRole('region', { name: 'Session results' }));
+  const before = within(results).getAllByRole('button', { name: /R1\.1/ })[0]!.textContent;
+  fireEvent.click(within(results).getByRole('button', { name: 'Apply to next session' }));
+  fireEvent.click(within(results).getByRole('button', { name: 'Confirm apply' }));
+  tour('History');
+  // the results (this session) are unchanged; the suggestion stays applied
+  expect(within(results).getAllByRole('button', { name: /R1\.1/ })[0]!.textContent).toBe(before);
+  expect(within(results).getByRole('button', { name: 'Applied to next session' }).getAttribute('aria-disabled')).toBe('true');
+  go('Train');
+  await openSession();
+  expect((screen.getByLabelText(/^Difficulty/) as HTMLSelectElement).value).toBe('advanced');
 });

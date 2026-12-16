@@ -17,7 +17,6 @@
 .dsteps li + li::before { content: ""; position: absolute; left: calc(-1 * var(--s7) + 6px); top: 50%; width: calc(var(--s7) - 12px); height: 1px; background: var(--line); }
 
 /* reset the generic restyle of view content (app.css :where(.view) rules) for this layout */
-.dv .dsec, .dv .dvrows, .dv .srcp { padding: 0; border-radius: 0; background: none; }
 .dv label, .view .sheet label { margin: 0; }
 .dv .switch-row label, .dv .check { font-weight: 400; font-size: var(--fs-body); flex-wrap: nowrap; }
 .dv ul, .dv ol, .view .sheet ul, .view .sheet ol { padding-left: 0; }

@@ -104,7 +104,21 @@ test('a gamepad session runs to the results graphs under the CSP without violati
   await page.getByRole('link', { name: 'open History' }).click({ timeout: 20_000 });
   const results = page.getByRole('region', { name: 'Session results' });
   await expect(results).toBeVisible({ timeout: 20_000 });
-  await expect(results.locator('path.actual').first()).toBeVisible(); // React inline styles (CSSOM) are allowed by style-src 'self'
+  // The last attempt is the completed one (on this host the fake pad can drop the first attempt as source lost).
+  await results.getByRole('list', { name: 'Choose a round' }).getByRole('button').last().click();
+  await expect(results.locator('path.c-actual').first()).toBeVisible();
+  // Open every History disclosure (chart tools with the data table, More detail with a compare overlay):
+  // React inline styles (CSSOM) are allowed by style-src 'self'.
+  await results.getByText('Chart tools', { exact: true }).click();
+  await results.getByRole('switch', { name: 'Data table' }).click();
+  await expect(results.getByRole('table').first()).toBeVisible();
+  await results.locator('details.hmore > summary').click();
+  await results.getByRole('switch', { name: /Metric details/ }).click();
+  await results.getByRole('checkbox', { name: 'Overlay round 1', exact: true }).check();
+  await expect(results.getByTestId('overlay-path-r1')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Main' }).click();
+  await expect(page.getByRole('figure', { name: /live input/ })).toBeVisible(); // the fake gamepad is live
+  await page.getByRole('button', { name: 'Pause live view' }).click();
   expect(await violations(page)).toEqual([]);
 });
 
@@ -174,6 +188,8 @@ test('self-hosted fonts load and a <dialog> sheet opens and closes under the CSP
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('dialog', { name: 'Menu' }).getByRole('link', { name: 'Guide' }).click();
   await expect(page.getByRole('heading', { name: 'Guide', level: 1 })).toBeFocused();
+  for (const s of ['Why it works', 'Common mistakes and fixes']) await page.getByText(s, { exact: true }).click();
+  await expect(page.getByText('Snapping off the brake')).toBeVisible();
   expect(await violations(page)).toEqual([]);
 });
 
