@@ -43,11 +43,11 @@ describe('stepsDone', () => {
   const cal = { ...defaultMapping('p#0', 'axis', 0), calibrated: true };
   const raw = defaultMapping('p#0', 'axis', 1);
   it('1: a source is picked AND live frames carry a value (0 counts, n/a does not)', () => {
-    expect(stepsDone({ source: 'gamepad', values: live, mappings: {}, capturing: false, audio: 'locked', heard: false })[0]).toBe(true);
-    expect(stepsDone({ source: 'gamepad', values: none, mappings: {}, capturing: false, audio: 'locked', heard: false })[0]).toBe(false);
+    expect(stepsDone({ source: 'gamepad', values: live, mappings: {}, capturing: false, audio: 'locked', heard: false, devices: ['p#0'] })[0]).toBe(true);
+    expect(stepsDone({ source: 'gamepad', values: none, mappings: {}, capturing: false, audio: 'locked', heard: false, devices: ['p#0'] })[0]).toBe(false);
   });
   it('2: brake calibrated, or every mapped channel calibrated; never while capturing', () => {
-    const d = (mappings: object, capturing = false) => stepsDone({ source: 'gamepad', values: live, mappings, capturing, audio: 'locked', heard: false })[1];
+    const d = (mappings: object, capturing = false) => stepsDone({ source: 'gamepad', values: live, mappings, capturing, audio: 'locked', heard: false, devices: ['p#0'] })[1];
     expect(d({})).toBe(false);
     expect(d({ brake: raw })).toBe(false);
     expect(d({ brake: cal, steering: raw })).toBe(true);
@@ -55,12 +55,19 @@ describe('stepsDone', () => {
     expect(d({ steering: cal, throttle: raw })).toBe(false);
     expect(d({ brake: cal }, true)).toBe(false);
   });
+  it('2: a channel counts only while its mapped device is connected', () => {
+    const d = (mappings: object, devices: string[]) => stepsDone({ source: 'gamepad', values: live, mappings, capturing: false, audio: 'locked', heard: false, devices })[1];
+    expect(d({ brake: cal }, ['p#0'])).toBe(true);
+    expect(d({ brake: cal }, [])).toBe(false);
+    expect(d({ steering: cal, throttle: { ...cal, deviceId: 'q#0' } }, ['p#0'])).toBe(false);
+    expect(d({ steering: cal, throttle: { ...cal, deviceId: 'q#0' } }, ['p#0', 'q#0'])).toBe(true);
+  });
   it('2 for GT7: the collector sends calibrated values, so done once live brake arrives', () => {
-    expect(stepsDone({ source: 'gt7', values: live, mappings: {}, capturing: false, audio: 'locked', heard: false })[1]).toBe(true);
-    expect(stepsDone({ source: 'gt7', values: none, mappings: {}, capturing: false, audio: 'locked', heard: false })[1]).toBe(false);
+    expect(stepsDone({ source: 'gt7', values: live, mappings: {}, capturing: false, audio: 'locked', heard: false, devices: ['p#0'] })[1]).toBe(true);
+    expect(stepsDone({ source: 'gt7', values: none, mappings: {}, capturing: false, audio: 'locked', heard: false, devices: ['p#0'] })[1]).toBe(false);
   });
   it('3: the user confirmed hearing the test tone AND the session audio is still running', () => {
-    const d = (audio: string, heard: boolean) => stepsDone({ source: 'gamepad', values: none, mappings: {}, capturing: false, audio, heard })[2];
+    const d = (audio: string, heard: boolean) => stepsDone({ source: 'gamepad', values: none, mappings: {}, capturing: false, audio, heard, devices: [] })[2];
     expect(d('running', true)).toBe(true);
     expect(d('running', false)).toBe(false); // an unlocked context alone is not a sound check
     expect(d('suspended', true)).toBe(false);
@@ -74,5 +81,6 @@ describe('cardStatus', () => {
     expect(cardStatus(defaultMapping('p#0', 'axis', 0), false)).toEqual({ label: 'uncalibrated', tone: 'warn' });
     expect(cardStatus({ ...defaultMapping('p#0', 'axis', 0), calibrated: true }, false)).toEqual({ label: 'calibrated', tone: 'ok' });
     expect(cardStatus({ ...defaultMapping('p#0', 'axis', 0), calibrated: true }, true)).toEqual({ label: 'capturing', tone: 'signal' });
+    expect(cardStatus({ ...defaultMapping('p#0', 'axis', 0), calibrated: true }, false, false)).toEqual({ label: 'device not connected', tone: 'warn' });
   });
 });

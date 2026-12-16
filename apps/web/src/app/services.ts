@@ -101,13 +101,15 @@ export function createServices(o: ServicesOptions = {}) {
     /** Something else changed (the session volume). */
     changed: () => st.schedule(),
     /** Forget saved setup: clear storage and reset keys, speech, volume, source and mappings in memory. */
-    forget() {
+    forget(): boolean {
+      if (!st.clear()) return false; // could not delete: say so, keep the setup as it is
       bindings.reset();
       applySpeech(DEFAULT_SETUP.speech);
       sonify.setVolume(DEFAULT_GAIN);
       source = 'gamepad';
       mappings = {};
-      st.clear();
+      st.clear(); // drop the saves the resets just scheduled
+      return true;
     },
     /** Flush a pending save when the page is hidden or unloaded; returns the cleanup. */
     watch(target: EventTarget = window) {

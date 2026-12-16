@@ -25,6 +25,12 @@ describe('parseSetup (strict: anything bad, unknown or old is ignored, never thr
   it('round-trips a full setup', () => {
     expect(parseSetup(JSON.stringify(full))).toEqual(full);
   });
+  it('ignores a payload over 64 KB without parsing it', () => {
+    const parse = vi.spyOn(JSON, 'parse');
+    expect(parseSetup(JSON.stringify({ ...full, speech: { ...full.speech, voice: 'x'.repeat(70_000) } }))).toBeNull();
+    expect(parse).not.toHaveBeenCalled();
+    parse.mockRestore();
+  });
   it.each([
     ['null', null], ['not JSON', '{'], ['an array', '[]'], ['old version', JSON.stringify({ ...full, v: 0 })],
     ['unknown field', JSON.stringify({ ...full, results: [] })],
@@ -83,6 +89,14 @@ describe('createSetupStore', () => {
     st.clear();
     vi.advanceTimersByTime(1000);
     expect(m.has(SETUP_KEY)).toBe(false);
+  });
+  it('clear() reports whether the saved setup was really removed', () => {
+    const { m, s } = mem();
+    m.set(SETUP_KEY, JSON.stringify(full));
+    expect(createSetupStore({ storage: s, collect: () => full }).clear()).toBe(true);
+    const stuck = createSetupStore({ storage: { ...s, removeItem: () => { throw new DOMException('denied', 'SecurityError'); } }, collect: () => full });
+    expect(stuck.clear()).toBe(false);
+    expect(createSetupStore({ storage: null, collect: () => full }).clear()).toBe(true); // nothing saved, nothing to clear
   });
   it('storage unavailable (missing, throwing, quota): tab-only, never throws', () => {
     const none = createSetupStore({ storage: null, collect: () => full });

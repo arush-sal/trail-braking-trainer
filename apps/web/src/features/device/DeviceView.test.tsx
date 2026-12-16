@@ -47,7 +47,7 @@ function Harness({ svc, source = 'gamepad', onPads }: { svc: ReturnType<typeof c
 const mk = (storage?: Storage | null) => createServices({ audioCtx: () => fakeCtx().ctx as never, synth: null, storage });
 const tick = (ms = 300) => act(() => { vi.advanceTimersByTime(ms); });
 const card = (name: string) => within(screen.getByRole('region', { name }));
-const status = (name: string) => card(name).getByText(/^(unmapped|uncalibrated|calibrated|capturing)$/).textContent;
+const status = (name: string) => card(name).getByText(/^(unmapped|uncalibrated|calibrated|capturing|device not connected)$/).textContent;
 const mapSteering = () => {
   fireEvent.change(screen.getByLabelText('Steering device'), { target: { value: `${fake().id}#0` } });
   tick();
@@ -243,6 +243,7 @@ describe('DeviceView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Test tone' }));
     tick(TEST_TONE_MS);
     fireEvent.click(screen.getByRole('button', { name: 'No' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Play again' })); // focus never falls to the page
     const help = screen.getByRole('list', { name: 'If you heard nothing' });
     const items = within(help).getAllByRole('listitem').map((li) => li.textContent);
     expect(items).toHaveLength(3);
@@ -256,6 +257,79 @@ describe('DeviceView', () => {
     expect(screen.queryByRole('list', { name: 'If you heard nothing' })).toBeNull();
     tick(TEST_TONE_MS);
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Yes, I heard it' }));
+  });
+
+  it('only the latest answer counts: Yes, then Play again and No, unticks step 3 and hides the completion', async () => {
+    render(<Harness svc={mk()} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Enable sound' })); });
+    const step3 = () => within(screen.getByRole('navigation', { name: 'Setup steps' })).getByRole('link', { name: /Check sound/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Test tone' }));
+    tick(TEST_TONE_MS);
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, I heard it' }));
+    expect(step3().classList.contains('is-done')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Test tone' }));
+    expect(step3().classList.contains('is-done')).toBe(false); // asking again: the old answer no longer counts
+    tick(TEST_TONE_MS);
+    fireEvent.click(screen.getByRole('button', { name: 'No' }));
+    expect(step3().classList.contains('is-done')).toBe(false);
+    expect(screen.queryByText(/^Sound checked/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
+    tick(TEST_TONE_MS);
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, I heard it' }));
+    expect(step3().classList.contains('is-done')).toBe(true);
+  });
+
+  it('a calibrated channel whose device disconnects reads "device not connected", unticks step 2, and comes back with the device', () => {
+    render(<Harness svc={mk()} />);
+    tick();
+    mapSteering();
+    fireEvent.click(screen.getByRole('button', { name: 'Calibrate steering range' }));
+    tick();
+    pads[0]!.axes[0] = 0.9;
+    tick();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop and save steering range' }));
+    tick();
+    const step2 = () => within(screen.getByRole('navigation', { name: 'Setup steps' })).getByRole('link', { name: /Calibrate/ });
+    expect(step2().classList.contains('is-done')).toBe(true);
+    const keep = pads;
+    pads = [];
+    tick();
+    expect(status('Steering')).toBe('device not connected');
+    expect(step2().classList.contains('is-done')).toBe(false);
+    tick(400);
+    expect(JSON.parse(localStorage.getItem('tbt.setup.v1')!).mappings.steering.calibrated).toBe(true); // kept for when it returns
+    pads = keep;
+    tick();
+    expect(status('Steering')).toBe('calibrated');
+    expect(step2().classList.contains('is-done')).toBe(true);
+  });
+
+  it('Forget cancels a running Detect: the late detection does not recreate or save a mapping', () => {
+    render(<Harness svc={mk()} />);
+    tick();
+    fireEvent.click(screen.getByRole('button', { name: 'Detect brake' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Forget saved setup' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Forget saved setup' })).getByRole('button', { name: 'Forget' }));
+    pads[0]!.axes[1] = 1; // the control moves after Forget
+    tick();
+    tick(400);
+    expect(status('Brake')).toBe('unmapped');
+    expect(card('Brake').queryByText('Move the brake now...')).toBeNull();
+    expect(localStorage.getItem('tbt.setup.v1')).toBeNull();
+  });
+
+  it('Forget that cannot clear storage says so and keeps the setup', () => {
+    const svc = mk();
+    const forget = vi.spyOn(svc.setup, 'forget').mockReturnValue(false);
+    render(<Harness svc={svc} />);
+    tick();
+    mapSteering();
+    fireEvent.click(screen.getByRole('button', { name: 'Forget saved setup' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Forget saved setup' })).getByRole('button', { name: 'Forget' }));
+    expect(forget).toHaveBeenCalled();
+    expect(screen.getByText("Couldn't clear saved setup")).toBeTruthy();
+    expect(screen.queryByText('Saved setup forgotten')).toBeNull();
+    expect(status('Steering')).toBe('uncalibrated'); // in-memory setup untouched
   });
 
   it('Next CTAs appear once a step is done and move focus to the next step; all done shows the completion panel and Go to Train', async () => {

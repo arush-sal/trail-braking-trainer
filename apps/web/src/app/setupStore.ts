@@ -9,6 +9,7 @@ import type { Mapping } from '../input/gamepad/normalize';
 
 export const SETUP_KEY = 'tbt.setup.v1';
 const SAVE_MS = 300;
+const MAX_BYTES = 64 * 1024; // a real setup is a few KB; anything bigger is not ours
 
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 export type SpeechSetup = {
@@ -62,7 +63,8 @@ const speech = (s: unknown): s is SpeechSetup =>
 /** The saved setup, or null for anything missing, malformed, unknown or from another version. Never throws. */
 export function parseSetup(raw: string | null): Setup | null {
   let d: unknown;
-  try { d = raw === null ? null : JSON.parse(raw); } catch { return null; }
+  if (raw === null || raw.length > MAX_BYTES) return null;
+  try { d = JSON.parse(raw); } catch { return null; }
   if (!obj(d, ['v', 'source', 'mappings', 'keys', 'buttons', 'speech', 'volume']) || d.v !== 1) return null;
   if (d.source !== 'gamepad' && d.source !== 'gt7') return null;
   const maps = d.mappings;
@@ -99,8 +101,11 @@ export function createSetupStore({ storage, collect }: { storage: StorageLike | 
     /** Debounced save of collect(). */
     schedule() { if (!available) return; cancel(); timer = setTimeout(flush, SAVE_MS); },
     flush,
-    /** Forget: drop the key and any pending save. */
-    clear() { cancel(); try { storage?.removeItem(SETUP_KEY); } catch { /* unavailable */ } },
+    /** Forget: drop the key and any pending save. False when the key could not be removed. */
+    clear(): boolean {
+      cancel();
+      try { storage?.removeItem(SETUP_KEY); return true; } catch { return false; }
+    },
   };
 }
 export type SetupStore = ReturnType<typeof createSetupStore>;

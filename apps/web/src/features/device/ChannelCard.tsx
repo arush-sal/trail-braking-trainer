@@ -34,7 +34,8 @@ export function ChannelCard({ axis, value, pad, note }: { axis: Axis; value: num
   const id = useId();
   const L = NAME[axis];
   const m = pad?.mapping;
-  const status = pad ? cardStatus(m, pad.capturing) : null;
+  const connected = !m || !pad || pad.devices.some((d) => d.key === m.deviceId); // kept mapping, device gone: never shown calibrated
+  const status = pad ? cardStatus(m, pad.capturing, connected) : null;
   // Range bar in raw units: axes report -1..1, analog buttons 0..1.
   const lo = m?.kind === 'button' ? 0 : -1;
   const at = (raw: number) => clamp01((raw - lo) / (1 - lo)).toFixed(4);
@@ -43,7 +44,7 @@ export function ChannelCard({ axis, value, pad, note }: { axis: Axis; value: num
     '--clo': pad?.seen ? at(pad.seen.min) : 0.5, '--chi': pad?.seen ? at(pad.seen.max) : 0.5,
     '--x': pad?.raw != null ? at(pad.raw) : 0.5,
   } as CSSProperties;
-  const cls = ['chcard', `chcard--${LETTER[axis]}`, pad?.capturing && 'is-capturing', m && !m.calibrated && 'is-uncal', value === null && 'is-na'].filter(Boolean).join(' ');
+  const cls = ['chcard', `chcard--${LETTER[axis]}`, pad?.capturing && 'is-capturing', m && (!m.calibrated || !connected) && 'is-uncal', value === null && 'is-na'].filter(Boolean).join(' ');
   const hint = pad?.detecting ? `Move the ${L.toLowerCase()} now...`
     : pad?.capturing ? (axis === 'steering' ? 'Turn lock to lock, then Stop.' : 'Press fully, release, then Stop.')
       : note ?? (pad && !m ? 'Not mapped. Press Detect, then move it.' : HINT[axis]);

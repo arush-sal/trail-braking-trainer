@@ -68,6 +68,10 @@ export function useGamepad({ active, onFrame, onPads, getGamepads, saved, onMapp
   const refresh = useCallback(() => setView(read()), [read]);
   /** Forget saved setup: drop pending and applied mappings. */
   const forget = useCallback(() => {
+    cancelDetect.current?.(); // a late detection must not recreate a mapping
+    cancelDetect.current = null;
+    setDetecting(null);
+    for (const a of AXES) adapter.cancelRangeCapture(a);
     saves.clear();
     for (const a of AXES) adapter.setMapping(a, null);
     refresh();

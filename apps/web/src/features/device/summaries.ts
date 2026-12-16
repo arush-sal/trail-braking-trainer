@@ -47,22 +47,26 @@ export type SourceKind = 'gamepad' | 'gt7' | 'test';
 type Values = Record<Axis, number | null>;
 
 /** Step checks, only when genuinely done: [input live, calibrated, test tone heard (user said so) on running session audio]. */
-export function stepsDone({ source, values, mappings, capturing, audio, heard }: {
+export function stepsDone({ source, values, mappings, capturing, audio, heard, devices }: {
   source: SourceKind; values: Values; mappings: Mappings; capturing: boolean; audio: string; heard: boolean;
+  /** Keys of the connected devices: a channel counts only while its device is connected. */
+  devices: readonly string[];
 }): [boolean, boolean, boolean] {
   const live = values.brake !== null || values.steering !== null || values.throttle !== null;
   let cal: boolean;
   if (source === 'gamepad') {
+    const ok = (m: Mapping | undefined) => m?.calibrated === true && devices.includes(m.deviceId);
     const mapped = Object.values(mappings).filter((m): m is Mapping => !!m);
-    cal = !capturing && (mappings.brake?.calibrated === true || (mapped.length > 0 && mapped.every((m) => m.calibrated === true)));
+    cal = !capturing && (ok(mappings.brake) || (mapped.length > 0 && mapped.every(ok)));
   } else {
     cal = values.brake !== null; // the collector (or test driver) already sends 0-100% values
   }
   return [live, cal, heard && audio === 'running'];
 }
 
-export function cardStatus(m: Mapping | undefined, capturing: boolean): { label: string; tone: 'ok' | 'warn' | 'signal' | undefined } {
+export function cardStatus(m: Mapping | undefined, capturing: boolean, connected = true): { label: string; tone: 'ok' | 'warn' | 'signal' | undefined } {
   if (!m) return { label: 'unmapped', tone: undefined };
+  if (!connected) return { label: 'device not connected', tone: 'warn' };
   if (capturing) return { label: 'capturing', tone: 'signal' };
   return m.calibrated ? { label: 'calibrated', tone: 'ok' } : { label: 'uncalibrated', tone: 'warn' };
 }

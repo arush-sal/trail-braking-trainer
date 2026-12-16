@@ -56,7 +56,7 @@ export type DeviceViewProps = {
   sonify: SonifyEngine;
   audioState: string;
   /** Saved device setup (ADR 0014). */
-  setup: { saved: Setup | null; available: boolean; setMappings: (m: Mappings) => void; changed: () => void; forget: () => void };
+  setup: { saved: Setup | null; available: boolean; setMappings: (m: Mappings) => void; changed: () => void; forget: () => boolean };
 };
 
 /** Callback-ref helper: focus `el` once when `flag` was raised (after the render that shows it). */
@@ -89,14 +89,19 @@ export function DeviceView(p: DeviceViewProps) {
   const yesRef = useRef<HTMLButtonElement>(null);
   const focusOk = useRef(false); // after "Yes": focus the "Sound checked" line or the completion heading
   const forget = () => {
-    g.forget();
-    p.setup.forget();
-    p.onSource('gamepad');
-    setVol(p.sonify.volume);
     setAskForget(false);
     focusForget.current = true;
+    if (!p.setup.forget()) { // storage first: if it refuses, nothing in memory changes
+      toast({ title: "Couldn't clear saved setup", body: 'This browser refused. Your setup is unchanged.', tone: 'warn' });
+      return;
+    }
+    g.forget();
+    p.onSource('gamepad');
+    setVol(p.sonify.volume);
     toast({ title: 'Saved setup forgotten', body: 'Keys, calibration, speech and volume are back to defaults.' });
   };
+  const focusHelp = useRef(false); // after "No": focus Play again, not the page
+  const helpRef = (el: HTMLElement | null) => focusOnce(el, focusHelp);
   const takeFocus = (el: HTMLElement | null) => focusOnce(el, focusOk);
   useEffect(() => {
     if (ask === 'ask') yesRef.current?.focus();
@@ -107,7 +112,7 @@ export function DeviceView(p: DeviceViewProps) {
   const { adapter, view } = g;
   const pad = p.source === 'gamepad';
   const capturing = AXES.some((a) => adapter.isCapturing(a));
-  const done = stepsDone({ source: p.source, values: p.values, mappings: view.mappings, capturing, audio: p.audioState, heard });
+  const done = stepsDone({ source: p.source, values: p.values, mappings: view.mappings, capturing, audio: p.audioState, heard, devices: view.devices.map((d) => d.key) });
   const slow = p.hz !== null ? slowInputHelp(p.hz) : null;
   const n = view.devices.length;
   const status = pad ? (n === 0 ? 'no devices yet' : `${n} device${n === 1 ? '' : 's'}`)
@@ -116,6 +121,7 @@ export function DeviceView(p: DeviceViewProps) {
   const allDone = done.every(Boolean);
   // One click: Test tone also enables sound (the click is the user gesture resume() needs).
   const play = async () => {
+    setHeard(false); // asking again: only the latest answer counts
     if (p.sonify.state !== 'running') await p.sonify.unlock();
     if (p.sonify.testTone() && p.sonify.state === 'running') setAsk('playing');
   };
@@ -240,7 +246,7 @@ export function DeviceView(p: DeviceViewProps) {
               <p className="ask__q" id="dv-ask">Did you hear the tone?</p>
               <div className="ask__btns">
                 <Button ref={yesRef} variant="primary" onClick={() => { setHeard(true); setAsk('idle'); focusOk.current = true; }}>Yes, I heard it</Button>
-                <Button variant="outline" onClick={() => setAsk('no')}>No</Button>
+                <Button variant="outline" onClick={() => { setHeard(false); setAsk('no'); focusHelp.current = true; }}>No</Button>
               </div>
             </div>
           )}
@@ -252,7 +258,7 @@ export function DeviceView(p: DeviceViewProps) {
                 <li>Check the output device: headphones or speakers.</li>
                 <li>Raise the Volume slider.</li>
               </ul>
-              <div className="ask__btns"><Button variant="primary" onClick={() => void play()}>Play again</Button></div>
+              <div className="ask__btns"><Button ref={helpRef} variant="primary" onClick={() => void play()}>Play again</Button></div>
             </div>
           )}
         </div>

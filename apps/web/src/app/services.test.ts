@@ -175,6 +175,21 @@ describe('saved setup (tbt.setup.v1)', () => {
     vi.useRealTimers();
   });
 
+  it('forget() that cannot delete the saved setup reports false and leaves the setup in memory as it was', () => {
+    vi.useFakeTimers();
+    const { m, storage } = store();
+    const a = createServices({ synth: null, storage: { ...storage, removeItem: () => { throw new Error('denied'); } } });
+    a.bindings.bindKey('KeyK', 'start');
+    a.announcer.setStyle('plain');
+    vi.advanceTimersByTime(400);
+    expect(a.setup.forget()).toBe(false);
+    expect(a.bindings.list().keys).toContainEqual({ code: 'KeyK', action: 'start' });
+    expect(a.announcer.style).toBe('plain');
+    expect(m.has('tbt.setup.v1')).toBe(true);
+    expect(createServices({ synth: null, storage }).setup.forget()).toBe(true);
+    vi.useRealTimers();
+  });
+
   it('a page hide flushes a pending save at once', () => {
     vi.useFakeTimers();
     const { m, storage } = store();
