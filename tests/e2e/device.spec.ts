@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { driver, openDeviceSheet, setupSession } from './input';
+import { driver, expectOnlySetupStored, fakeGamepad, openDeviceSheet, setupSession } from './input';
 
 // Device view (Cockpit v3 Phase C) with the session: Esc in a Device sheet closes only the sheet,
 // and a key learned in the Customize keys sheet drives the session. e2e-mode bundle (test driver).
@@ -48,4 +48,61 @@ test('a key learned in the Customize keys sheet starts the session', { tag: '@ho
   expect(await state(page)()).toBe('IDLE');
   await page.keyboard.press('k');
   await expect.poll(state(page), { timeout: 10_000 }).toMatch(/^(ACTIVE|COMPLETE)$/); // started by K (a slow engine may already be done)
+});
+
+test('Check sound: Enable sound, Test tone, "Yes, I heard it" ticks step 3; Go to Train lands on /train', { tag: '@hooks' }, async ({ page }) => {
+  await page.goto('/device');
+  await driver(page, 'start', { follow: true, noise: 0 }); // test input: steps 1 and 2 done
+  await expect(page.getByRole('link', { name: 'Pick input, done' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Calibrate, done' })).toBeVisible();
+  const snd = page.getByRole('region', { name: 'Check sound', exact: true });
+  await snd.getByRole('button', { name: 'Enable sound' }).click();
+  await expect(snd.getByText('Sound on')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Check sound', exact: true })).toBeVisible(); // running audio alone is not done
+  await snd.getByRole('button', { name: 'Test tone' }).click();
+  const yes = snd.getByRole('group', { name: 'Did you hear the tone?' }).getByRole('button', { name: 'Yes, I heard it' });
+  await expect(yes).toBeFocused();
+  await yes.click();
+  await expect(page.getByRole('link', { name: 'Check sound, done' })).toBeVisible();
+  const done = snd.getByRole('region', { name: "You're set up." });
+  await expect(done.getByRole('heading', { name: "You're set up." })).toBeFocused();
+  await expect(done).toContainText('Setup is saved in this browser.');
+  await done.getByRole('link', { name: 'Go to Train' }).click();
+  await expect(page).toHaveURL(/\/train$/);
+  await expect(page.getByRole('heading', { name: 'Train', level: 1 })).toBeVisible();
+});
+
+test('saved setup: calibration and a learned key survive a reload; Forget saved setup and reload resets them', async ({ page }) => {
+  test.setTimeout(60_000);
+  await fakeGamepad(page, { sweep: true }); // the same fake pad is present after each reload
+  await page.goto('/device');
+  const card = page.getByRole('region', { name: 'Brake', exact: true });
+  await card.getByRole('button', { name: 'Detect brake' }).click();
+  await expect(card.getByText('uncalibrated', { exact: true })).toBeVisible({ timeout: 5000 });
+  await card.getByRole('button', { name: 'Calibrate brake range' }).click();
+  await page.waitForTimeout(2200); // one full sweep
+  await card.getByRole('button', { name: 'Stop and save brake range' }).click();
+  await expect(card.getByText('calibrated', { exact: true })).toBeVisible();
+  const sheet = await openDeviceSheet(page, 'Customize keys', 'Keys');
+  await sheet.getByRole('button', { name: 'Learn key for Start' }).click();
+  await page.keyboard.press('k');
+  await expect(sheet.getByText('Bound KeyK.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('tbt.setup.v1'))).toContain('KeyK');
+  await expectOnlySetupStored(page);
+
+  await page.reload();
+  await expect(card.getByText('calibrated', { exact: true })).toBeVisible(); // restored once the pad is seen
+  await expect(page.getByTestId('norm-brake')).toHaveText(/^\d+%$/);
+  await expect(page.getByRole('link', { name: 'Calibrate, done' })).toBeVisible();
+  await expect(page.getByText(/^G start, K start, Space pause\/resume/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Check sound', exact: true })).toBeVisible(); // sound is re-confirmed each visit
+
+  await page.getByRole('button', { name: 'Forget saved setup' }).click();
+  await page.getByRole('group', { name: 'Forget saved setup' }).getByRole('button', { name: 'Forget' }).click();
+  await expect(card.getByText('unmapped', { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(card.getByText('unmapped', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^G start, Space pause\/resume/)).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('tbt.setup.v1'))).toBeNull();
 });

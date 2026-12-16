@@ -46,9 +46,9 @@ export function speechSummary({ supported, style, enabled }: { supported: boolea
 export type SourceKind = 'gamepad' | 'gt7' | 'test';
 type Values = Record<Axis, number | null>;
 
-/** Step checks, only when genuinely done: [input live, calibrated, session audio unlocked]. */
-export function stepsDone({ source, values, mappings, capturing, audio }: {
-  source: SourceKind; values: Values; mappings: Mappings; capturing: boolean; audio: string;
+/** Step checks, only when genuinely done: [input live, calibrated, test tone heard (user said so) on running session audio]. */
+export function stepsDone({ source, values, mappings, capturing, audio, heard }: {
+  source: SourceKind; values: Values; mappings: Mappings; capturing: boolean; audio: string; heard: boolean;
 }): [boolean, boolean, boolean] {
   const live = values.brake !== null || values.steering !== null || values.throttle !== null;
   let cal: boolean;
@@ -58,7 +58,7 @@ export function stepsDone({ source, values, mappings, capturing, audio }: {
   } else {
     cal = values.brake !== null; // the collector (or test driver) already sends 0-100% values
   }
-  return [live, cal, audio === 'running'];
+  return [live, cal, heard && audio === 'running'];
 }
 
 export function cardStatus(m: Mapping | undefined, capturing: boolean): { label: string; tone: 'ok' | 'warn' | 'signal' | undefined } {

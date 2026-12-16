@@ -14,7 +14,9 @@ const VOICE_SCALE = 0.5; // headroom: several voices may sum
 const ALERT_BUS = 0.6;
 const ROUGH_HZ = 40; // 30-70 Hz AM is perceived as roughness
 const PARTIAL_MAX = 0.5;
-const TEST_TONE: AlertSpec = { wave: 'sine', gain: 0.8, notes: [{ freq: 440, atMs: 0, durMs: 300 }] };
+/** How long the Device "Test tone" sounds (ms). */
+export const TEST_TONE_MS = 300;
+const TEST_TONE: AlertSpec = { wave: 'sine', gain: 0.8, notes: [{ freq: 440, atMs: 0, durMs: TEST_TONE_MS }] };
 const EARCON_GAP = 0.03; // s of silence between a sounding alert and the radio blip
 
 type Voice = { osc: OscillatorNode; osc2: OscillatorNode; g2: GainNode; body: GainNode; rough: OscillatorNode; roughD: GainNode; pulse: GainNode; pul: OscillatorNode; pulD: GainNode; level: GainNode };
@@ -69,6 +71,13 @@ export class SonifyEngine {
       this.ctx = c;
     }
     try { await this.ctx.resume(); } catch { /* Safari may throw while interrupted; state stays suspended, UI offers retry */ }
+    this.emit();
+  }
+
+  /** Stop output (Device preview audio off); unlock() resumes. No-op while locked or disposed. */
+  async suspend() {
+    if (!this.ctx || this.disposed) return;
+    try { await this.ctx.suspend(); } catch { /* already closed */ }
     this.emit();
   }
 

@@ -38,7 +38,7 @@ export function KeysPanel({ bindings }: { bindings: Bindings }) {
   const { learning, message } = bindings.state();
   return (
     <>
-      <p className="hint">Learn key waits for the next key press; Esc cancels. Learned keys work in this tab. Training inputs are never command buttons.</p>
+      <p className="hint">Learn key waits for the next key press; Esc cancels. Training inputs are never command buttons.</p>
       <p role="status" aria-live="polite" className="bind__status">
         {learning ? (learning.kind === 'keyboard' ? 'Press a key to bind' : 'Press a gamepad button to bind') + ` for ${ACTION_LABEL[learning.action]}.` : message}
       </p>

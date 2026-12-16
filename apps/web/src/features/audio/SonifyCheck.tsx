@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Axis } from '../../input/types';
 import { MAX_GAIN } from '../../audio/synth/mapping';
 import { fmtLatency } from '../../audio/synth/env';
@@ -6,6 +6,8 @@ import type { EngineState } from '../../audio/synth/ToneEngine';
 import { ALERT_SPECS } from '../../audio/sonify/plan';
 import { SonifyEngine } from '../../audio/sonify/SonifyEngine';
 import type { AlertKind, AudioMode, AudioScene } from '../../audio/sonify/types';
+import { Button, Slider, Switch } from '../../ui/components';
+import { usePreview } from './AudioCheck';
 
 const MODES: AudioMode[] = ['freeform', 'guided-dual', 'guided-deviation', 'guided-selfpaced'];
 type Motion = 'static' | 'smooth' | 'jittery';
@@ -13,6 +15,7 @@ type Motion = 'static' | 'smooth' | 'jittery';
 /** Audition screen (audio setup, spec view 5). Mock values only; never real input. */
 export function SonifyCheck({ engine: injected }: { engine?: SonifyEngine }) {
   const engine = useMemo(() => injected ?? new SonifyEngine(), [injected]);
+  const id = useId();
   const [state, setState] = useState<EngineState>(engine.state);
   const [mode, setMode] = useState<AudioMode>('freeform');
   const [axis, setAxis] = useState<Axis>('brake');
@@ -23,6 +26,7 @@ export function SonifyCheck({ engine: injected }: { engine?: SonifyEngine }) {
   const [vol, setVol] = useState(engine.volume);
   const [muted, setMuted] = useState(false);
   const [ducked, setDucked] = useState(false);
+  const pv = usePreview(engine, state);
   const live = useRef({ mode, axis, actual, desired, terminal, motion });
   useEffect(() => { live.current = { mode, axis, actual, desired, terminal, motion }; });
 
@@ -32,7 +36,7 @@ export function SonifyCheck({ engine: injected }: { engine?: SonifyEngine }) {
   useEffect(() => () => { if (!injected) void engine.dispose(); }, [engine, injected]);
   useEffect(() => {
     let tick = 0;
-    const id = setInterval(() => {
+    const t = setInterval(() => {
       const s = live.current, now = performance.now();
       const wob = s.motion === 'static' ? 0 : 0.2 * Math.sin(now / 400) + (s.motion === 'jittery' ? (tick++ % 2 ? 0.03 : -0.03) : 0);
       const lo = s.axis === 'steering' ? -1 : 0;
@@ -44,60 +48,57 @@ export function SonifyCheck({ engine: injected }: { engine?: SonifyEngine }) {
       };
       engine.update(scene);
     }, 16);
-    return () => { clearInterval(id); engine.silence(); };
+    return () => { clearInterval(t); engine.silence(); };
   }, [engine]);
 
   const lo = axis === 'steering' ? -1 : 0;
   const slider = (label: string, v: number, set: (n: number) => void) => (
-    <label>{label} {v.toFixed(2)}{' '}
-      <input type="range" min={lo} max={1} step={0.01} value={v} onChange={(e) => set(Number(e.target.value))} />
-    </label>
+    <Slider label={label} value={v} min={lo} max={1} step={0.01} format={(n) => n.toFixed(2)} onChange={set} />
+  );
+  const select = <T extends string>(key: string, label: string, v: T, set: (x: T) => void, opts: [T, string][]) => (
+    <span className="field">
+      <label className="label" htmlFor={`${id}-${key}`}>{label}</label>
+      <select id={`${id}-${key}`} value={v} onChange={(e) => set(e.target.value as T)}>
+        {opts.map(([o, name]) => <option key={o} value={o}>{name}</option>)}
+      </select>
+    </span>
   );
   return (
-    <section aria-label="Sonification check">
-      <h2>Sonification check</h2>
-      <p>Audition each mode with sample values. Proposed sounds, to be tuned in listening tests.</p>
-      <button type="button" onClick={() => void engine.unlock()}>Enable preview audio</button>{' '}
-      <span>Audio state: <strong>{state}</strong></span>
-      {(state === 'suspended' || state === 'closed') && <p role="alert">Audio is {state}{engine.interrupted ? ' (interrupted by the browser or OS)' : ''}. Tap Enable preview audio again.</p>}
+    <section className="scard" aria-label="Sonification check">
+      <h3 className="scard__title">Sonification check</h3>
+      <p className="scard__sub">Hear each training mode with sample values. Proposed sounds, to be tuned.</p>
+      <div className="scard__acts">
+        <Button variant={pv.on ? 'outline' : 'primary'} onClick={pv.toggle}>{pv.label}</Button>
+      </div>
+      <p className="scard__state">Preview audio: <strong>{state}</strong></p>
+      {pv.warn && <p role="alert">Audio is {state}{engine.interrupted ? ' (interrupted by the browser or OS)' : ''}. Turn preview audio on again.</p>}
       {bg && <p role="status">Tab is hidden: audio and input updates may be throttled in background tabs (unverified). Keep this tab visible.</p>}
-      <p>Output latency (base + output, as reported, not measured): {fmtLatency(engine.audioLatency?.().totalMs ?? null)}</p>
-      <p>
-        <label>Mode{' '}
-          <select value={mode} onChange={(e) => setMode(e.target.value as AudioMode)}>
-            {MODES.map((m) => <option key={m} value={m}>{m}</option>)}
-          </select>
-        </label>{' '}
-        <label>Axis{' '}
-          <select value={axis} onChange={(e) => setAxis(e.target.value as Axis)}>
-            <option value="brake">brake</option><option value="steering">steering</option><option value="throttle">throttle</option>
-          </select>
-        </label>{' '}
-        <label>Movement{' '}
-          <select value={motion} onChange={(e) => setMotion(e.target.value as Motion)}>
-            <option value="static">static</option><option value="smooth">smooth sweep</option><option value="jittery">jittery sweep</option>
-          </select>
-        </label>
-      </p>
-      <p>{slider('Actual', actual, setActual)}</p>
-      {(mode === 'guided-dual' || mode === 'guided-deviation') && <p>{slider('Desired (timed only)', desired, setDesired)}</p>}
+      <p className="hint">Output latency (base + output, as reported, not measured): {fmtLatency(engine.audioLatency?.().totalMs ?? null)}</p>
+      <div className="scard__grid">
+        {select('mode', 'Mode', mode, setMode, MODES.map((m) => [m, m]))}
+        {select('axis', 'Axis', axis, setAxis, [['brake', 'brake'], ['steering', 'steering'], ['throttle', 'throttle']])}
+        {select('motion', 'Movement', motion, setMotion, [['static', 'static'], ['smooth', 'smooth sweep'], ['jittery', 'jittery sweep']])}
+        {slider('Actual', actual, setActual)}
+        {(mode === 'guided-dual' || mode === 'guided-deviation') && slider('Desired (timed only)', desired, setDesired)}
+        {mode === 'guided-selfpaced' && slider('Terminal (end state)', terminal, setTerminal)}
+      </div>
       {mode === 'guided-selfpaced' && (
-        <>
-          <p>{slider('Terminal (end state)', terminal, setTerminal)}</p>
-          <p>Self-paced: no live desired-vs-actual delta exists. You hear position, movement and an end-state cue near the terminal value only.</p>
-        </>
+        <p className="hint">Self-paced: no live desired-vs-actual delta exists. You hear position, movement and an end-state cue near the terminal value only.</p>
       )}
-      <h3>Alerts</h3>
-      <p>
+      <h4 className="scard__h">Alerts</h4>
+      <div className="alerts">
         {(Object.keys(ALERT_SPECS) as AlertKind[]).map((k) => (
-          <button key={k} type="button" onClick={() => engine.alert({ kind: k, atMs: performance.now() })}>{k}</button>
+          <Button key={k} variant="outline" size="sm" disabled={!pv.on} onClick={() => engine.alert({ kind: k, atMs: performance.now() })}>{k}</Button>
         ))}
-      </p>
-      <label><input type="checkbox" checked={ducked} onChange={(e) => { setDucked(e.target.checked); engine.duck(e.target.checked); }} /> Duck tones (simulates speech; alerts stay audible)</label>{' '}
-      <label>Volume{' '}
-        <input type="range" min={0} max={MAX_GAIN} step={0.01} value={vol} onChange={(e) => { const v = Number(e.target.value); setVol(v); engine.setVolume(v); }} />
-      </label>{' '}
-      <label><input type="checkbox" checked={muted} onChange={(e) => { setMuted(e.target.checked); engine.setMuted(e.target.checked); }} /> Mute</label>
+      </div>
+      <div className="scard__grid">
+        <Slider label="Preview volume" value={vol} min={0} max={MAX_GAIN} step={0.01} format={(v) => v.toFixed(2)}
+          onChange={(v) => { setVol(v); engine.setVolume(v); }} />
+        <Switch label="Preview mute" checked={muted} onChange={(m) => { setMuted(m); engine.setMuted(m); }} />
+        <span className="scard__wide">
+          <Switch label="Duck tones (simulates speech; alerts stay audible)" checked={ducked} onChange={(d) => { setDucked(d); engine.duck(d); }} />
+        </span>
+      </div>
     </section>
   );
 }

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FIREFOX_PW_CRASH } from './browsers';
-import { driver, setupSession, type SessionOptions } from './input';
+import { driver, setupSession, type SessionOptions, expectOnlySetupStored } from './input';
 
 // Phase 4 "done when": hold, full-range sweep, progressive and multi-stage guided sessions run end
 // to end with the test input driver (tests/e2e/input.ts) following the target, and the results graph actual vs desired for every
@@ -82,6 +82,7 @@ for (const d of TIMED) {
     // The driver tracks the target exactly, so every selected channel must be accurate (not just numeric).
     for (const a of d.controls) expect(await metric(page, 'Accuracy', mae(a)), `${a} MAE`).toBeLessThan(5);
     expect(foreign()).toEqual([]);
+    await expectOnlySetupStored(page); // results on screen, none in storage
   });
 }
 

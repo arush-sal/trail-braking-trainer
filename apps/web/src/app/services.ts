@@ -14,6 +14,9 @@ import type { InputFrame } from '../input/types';
 import type { SessionEvent } from '../wasm/sessionBridge';
 import type { RunnerOptions, SessionRunner } from '../features/session/sessionRunner';
 import type { TestDriver } from '../testing/driver';
+import { DEFAULT_GAIN } from '../audio/synth/mapping';
+import { TOGGLEABLE } from '../audio/speech/announcer';
+import { DEFAULT_SETUP, browserStorage, createSetupStore, type Setup, type SpeechSetup, type StorageLike } from './setupStore';
 
 const HOOK_MAX = 1000;
 export type HookAlert = AudioAlert & { latencyMs: number; scheduled: boolean };
@@ -32,12 +35,15 @@ export type ServicesOptions = AnnouncerOptions & {
   queryMic?: VoiceOptions['queryMic'];
   getGamepads?: AdapterOptions['getGamepads'];
   raf?: AdapterOptions['raf'];
+  /** Saved device setup; default the browser's storage (setupStore.browserStorage), null = tab-only. */
+  storage?: StorageLike | null;
 };
 
 export function createServices(o: ServicesOptions = {}) {
   const sonify = new SonifyEngine(o.audioCtx);
   // The radio blip uses the session AudioContext (alert bus); 0 ms while audio is locked, so speech never waits.
-  const announcer = createAnnouncer({ synth: o.synth, createUtterance: o.createUtterance, earcon: () => sonify.earcon() });
+  let store: ReturnType<typeof createSetupStore> | null = null; // created once every service it reads exists
+  const announcer = createAnnouncer({ synth: o.synth, createUtterance: o.createUtterance, earcon: () => sonify.earcon(), onChange: () => store?.schedule() });
   const runnerRef: { current: SessionRunner | null } = { current: null };
   let trainingMaps: Mappings = {};
   const dispatch = (c: Command, s: CommandSource): DispatchResult => {
@@ -55,6 +61,61 @@ export function createServices(o: ServicesOptions = {}) {
     dispatch, ctor: o.voiceCtor, queryMic: o.queryMic,
     onEvent: (e) => { if (e.type === 'confirm-needed') announcer.say(confirmStop(), { priority: 'critical' }); },
   });
+
+  // Saved device setup (ADR 0014). Only setup: results never pass through here (R-027).
+  let source: Setup['source'] = 'gamepad';
+  let mappings: Mappings = {};
+  const speech = (): SpeechSetup => ({
+    enabled: Object.fromEntries(TOGGLEABLE.map((c) => [c, announcer.isEnabled(c)])) as SpeechSetup['enabled'],
+    style: announcer.style, radioBlip: announcer.radioBlipChosen ? announcer.radioBlip : null,
+    rate: announcer.rate, voice: announcer.selectedVoice, allowNetwork: announcer.allowNetwork,
+  });
+  const applySpeech = (sp: SpeechSetup) => {
+    for (const c of TOGGLEABLE) announcer.setEnabled(c, sp.enabled[c]);
+    announcer.setStyle(sp.style);
+    announcer.setRadioBlip(sp.radioBlip);
+    announcer.setRate(sp.rate);
+    announcer.setVoice(sp.voice);
+    announcer.setAllowNetwork(sp.allowNetwork); // true only if the user ticked it before
+  };
+  const st = createSetupStore({
+    storage: o.storage === undefined ? browserStorage() : o.storage,
+    collect: () => ({ v: 1, source, mappings, ...bindings.list(), speech: speech(), volume: sonify.volume }),
+  });
+  const saved = st.saved;
+  if (saved) {
+    ({ source, mappings } = saved);
+    bindings.restore(saved);
+    applySpeech(saved.speech);
+    sonify.setVolume(saved.volume);
+  }
+  store = st;
+  bindings.subscribe(() => st.schedule());
+  const setup = {
+    /** What was restored on load; mappings stay pending until their device is connected. */
+    saved,
+    get source() { return source; },
+    get available() { return st.available; },
+    setSource(k: Setup['source'] | 'test') { if (k !== 'test' && k !== source) { source = k; st.schedule(); } },
+    setMappings(m: Mappings) { if (JSON.stringify(m) !== JSON.stringify(mappings)) { mappings = m; st.schedule(); } },
+    /** Something else changed (the session volume). */
+    changed: () => st.schedule(),
+    /** Forget saved setup: clear storage and reset keys, speech, volume, source and mappings in memory. */
+    forget() {
+      bindings.reset();
+      applySpeech(DEFAULT_SETUP.speech);
+      sonify.setVolume(DEFAULT_GAIN);
+      source = 'gamepad';
+      mappings = {};
+      st.clear();
+    },
+    /** Flush a pending save when the page is hidden or unloaded; returns the cleanup. */
+    watch(target: EventTarget = window) {
+      const f = () => st.flush();
+      target.addEventListener('pagehide', f);
+      return () => target.removeEventListener('pagehide', f);
+    },
+  };
 
   // Eyes-free recovery cues (spec 8): voice failures and lost session audio are spoken, not only shown.
   // Speech output does not go through the AudioContext, so it is still heard while that is suspended.
@@ -116,7 +177,7 @@ export function createServices(o: ServicesOptions = {}) {
   }
 
   return {
-    sonify, announcer, runnerRef, bindings, voice, hook, trace,
+    sonify, announcer, runnerRef, bindings, voice, hook, trace, setup,
     pushFrame: (f: InputFrame) => runnerRef.current?.pushFrame(f),
     setTrainingMappings: (m: Mappings) => { trainingMaps = m; },
     watchPads,

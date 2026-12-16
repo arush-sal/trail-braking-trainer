@@ -5,8 +5,10 @@ R-001, R-005, R-027, R-029, R-031. Reporting process: `SECURITY.md`. Release cha
 `docs/release-process.md`.
 
 The trainer is a static bundle (HTML, JS, CSS, Go `core.wasm` + `wasm_exec.js`). It has no
-backend, accounts, cookies, analytics, or storage. Everything below is checked against this
-repository at the date above. Hardware and real-browser behavior is still unverified
+backend, accounts, cookies, or analytics. Since 2026-12-16 it stores one thing in the browser:
+the device setup under the `localStorage` key `tbt.setup.v1` (ADR 0014). Session results are
+still never stored. Everything below is checked against this repository at the date above,
+amended for ADR 0014. Hardware and real-browser behavior is still unverified
 (`docs/validation-log.md`).
 
 ## Assets
@@ -14,6 +16,7 @@ repository at the date above. Hardware and real-browser behavior is still unveri
 | Asset | Where it lives | Why it matters |
 |---|---|---|
 | Session input traces and results | JS + Go memory in one tab. Gone on reload or reset | Personal training data. Spec 1.1 and R-027 forbid keeping or uploading it |
+| Saved device setup (ADR 0014) | `localStorage` key `tbt.setup.v1`, this browser only: gamepad mappings and calibration (device id string, kind, index, invert, deadzone, min/max/center), key and gamepad-button bindings, speech settings (categories, style, radio blip, rate, voice name, the user's own "Allow network voices" consent), session volume, input source | No results and no PII beyond the device id string the browser reports. Never sent anywhere. Validated strictly on load (bad data is ignored). Cleared by "Forget saved setup" on Device |
 | Microphone audio (voice commands, opt-in) | The browser's SpeechRecognition engine (may be a remote service) | Privacy. Spec 6.2 |
 | Collector token (GT7 `GT7_WS_TOKEN`, opt-in) | A React state variable. Sent only as the `gt7.token.<token>` WebSocket subprotocol entry (`gt7.inputs.v1`, ADR 0011) | Gives access to the user's collector on the LAN |
 | Bundle integrity | GitHub Release, then Cloudflare | Users run whatever code is served |
@@ -61,13 +64,13 @@ Checked on 2026-11-14 against `apps/web/src` and a production `make build`:
 
 | Check | Result |
 |---|---|
-| `localStorage`, `sessionStorage`, `indexedDB`, `serviceWorker`, `caches`, `document.cookie`, `sendBeacon` in `apps/web/src` and `apps/web/dist` | None found |
+| `localStorage`, `sessionStorage`, `indexedDB`, `serviceWorker`, `caches`, `document.cookie`, `sendBeacon` in `apps/web/src` and `apps/web/dist` | 2026-11-14: none found. Amended 2026-12-16 (ADR 0014): `localStorage` is used only by `app/setupStore.ts`, for the single key `tbt.setup.v1` holding device setup. A unit guard (`setupStore.test.ts`) fails if any other source file touches browser storage, and e2e (`drills.spec.ts`, `device.spec.ts`) asserts that after a completed session storage holds only that key, with only setup fields. No `sessionStorage`, `indexedDB`, service worker, caches, cookies or `sendBeacon` |
 | Network calls in source | Only `fetch` of the same-origin, content-hashed `assets/core-<hash>.wasm`, a `<script>` for same-origin `assets/wasm_exec-<hash>.js`, and `new WebSocket(url)` after the user clicks Connect (`gt7Client.ts`). No other `fetch`, `XMLHttpRequest` or `EventSource` |
 | Third-party requests at runtime | From app code: none. On the production host Cloudflare injects its Web Analytics beacon (`static.cloudflareinsights.com` script, reports to `cloudflareinsights.com`; cookieless, page views and load timing, no session data; ADR 0009). The e2e specs assert that no third-party origins are requested, and the CSP blocks them (verified below) |
 | Secrets in the bundle | None. The only `https://` strings in `dist/assets/*.js` are React error-docs and namespace URLs, plus two public research links rendered as `<a>`. `core.wasm` contains only `https://go.dev/doc/godebug` and no local paths |
 | Tokens in URLs | None. The token is sent only as a WebSocket subprotocol entry. `checkUrl` rejects URLs that carry credentials (`protocol.test.ts`). Note: the token is visible in devtools (Sec-WebSocket-Protocol header) |
 | Test hooks in production | `make test-e2e` fails if `__tbtTest` appears in `apps/web/dist`. Re-checked: 0 matches |
-| Network TTS voices | Automatic voice choice uses only `localService` voices. Network voices are listed but disabled until the user ticks "Allow network voices" (in memory only, resets on reload) because spoken summaries contain results. With no local voice, summaries stay silent and a notice is shown; countdown/alerts use the browser default (`announcer.test.ts`, `ControlsPanel.test.tsx`) |
+| Network TTS voices | Automatic voice choice uses only `localService` voices. Network voices are listed but disabled until the user ticks "Allow network voices" (saved with the device setup, ADR 0014; restored only if the user ticked it; cleared by Forget saved setup) because spoken summaries contain results. With no local voice, summaries stay silent and a notice is shown; countdown/alerts use the browser default (`announcer.test.ts`, `ControlsPanel.test.tsx`) |
 | Voice privacy notice | Set up voice sheet (`VoicePanel` in `ControlsPanel.tsx`): notice and acknowledgement before enabling. Remote vs on-device status shown. Keys and buttons always work (`ControlsPanel.test.tsx`) |
 | Clipboard | "Copy diagnostics report" writes device ids, mappings and the user agent to the clipboard, and only when the user clicks it. Nothing is sent anywhere |
 

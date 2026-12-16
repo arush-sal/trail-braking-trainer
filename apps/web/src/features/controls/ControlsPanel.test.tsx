@@ -89,7 +89,7 @@ describe('ControlsPanel', () => {
     fireEvent.click(plain);
     expect(a.style).toBe('plain');
     expect(plain.checked).toBe(true);
-    expect(localStorage.length).toBe(0); // in memory, like the other speech settings
+    expect(localStorage.length).toBe(0); // the panel never writes storage itself; services saves the setup (ADR 0014)
     const blip = screen.getByRole('switch', { name: /radio blip/i });
     expect(blip.getAttribute('aria-checked')).toBe('false'); // Plain defaults the blip off
     fireEvent.click(eng);

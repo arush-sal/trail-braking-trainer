@@ -57,12 +57,12 @@ export function SourcePill({ source }: { source: SourceKind }) {
 }
 
 export function App() {
-  const [source, setSource] = useState<SourceKind>('gamepad');
+  const [svc] = useState(() => createServices());
+  const [source, setSource] = useState<SourceKind>(svc.setup.source); // restored from the saved setup
   const [menuOpen, setMenuOpen] = useState(false);
   const [snap, setSnap] = useState<Snapshot>(IDLE_SNAP);
   const runState: SessionState = snap.state;
   const [view, setView] = useState<View | null>(null);
-  const [svc] = useState(() => createServices());
   const [session, setSession] = useState<{ runner: SessionRunner; bridge: SessionBridge } | null>(null);
   const path = usePath();
   const shown = useRef(path);
@@ -93,6 +93,7 @@ export function App() {
 
   useEffect(() => svc.bindings.attach(window), [svc]);
   useEffect(() => svc.watchPads(), [svc]);
+  useEffect(() => svc.setup.watch(window), [svc]);
 
   const coreReady = useSyncExternalStore(coreBridge.subscribe, () => coreBridge.getState().status === 'ready');
   useEffect(() => {
@@ -130,6 +131,7 @@ export function App() {
   const selectSource = (k: SourceKind) => {
     svc.hook?.driver?.stop(); // e2e only: a real source replaces the test driver
     setSource(k);
+    svc.setup.setSource(k);
     setView(null);
   };
 
@@ -245,6 +247,7 @@ export function App() {
             source={source} onSource={selectSource} values={view ?? NO_VALUES} hz={view ? view.hz : null}
             onFrame={onFrame} onPads={onPads} getLatestFrame={getLatestFrame}
             bindings={svc.bindings} voice={svc.voice} announcer={svc.announcer} sonify={svc.sonify} audioState={audioState}
+            setup={svc.setup}
           />
         </View>
 

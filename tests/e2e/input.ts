@@ -97,3 +97,15 @@ export async function openCoreStatus(page: Page) {
   await sheet.getByText('More options', { exact: true }).click();
   return sheet;
 }
+
+/** R-027: browser storage holds at most the saved device setup, never results, traces, metrics or drills. */
+export async function expectOnlySetupStored(page: Page) {
+  const s = await page.evaluate(() => ({
+    local: Object.fromEntries(Object.keys(localStorage).map((k) => [k, localStorage.getItem(k)])),
+    session: sessionStorage.length, cookies: document.cookie,
+  }));
+  expect(Object.keys(s.local).filter((k) => k !== 'tbt.setup.v1')).toEqual([]);
+  expect([s.session, s.cookies]).toEqual([0, '']);
+  const saved = s.local['tbt.setup.v1'];
+  if (saved) expect(Object.keys(JSON.parse(saved)).sort()).toEqual(['buttons', 'keys', 'mappings', 'source', 'speech', 'v', 'volume']);
+}

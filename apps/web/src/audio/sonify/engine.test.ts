@@ -29,6 +29,23 @@ describe('SonifyEngine', () => {
     await e.unlock();
     expect(e.state).toBe('running');
   });
+  it('suspend() really suspends the context (preview audio off); unlock resumes it; no-op while locked or disposed', async () => {
+    const locked = new SonifyEngine(() => fakeCtx().ctx);
+    await locked.suspend();
+    expect(locked.state).toBe('locked');
+    const { f, e } = await setup();
+    const seen: string[] = [];
+    e.onState((s) => seen.push(s));
+    await e.suspend();
+    expect(f.raw.state).toBe('suspended');
+    expect(e.state).toBe('suspended');
+    expect(seen.at(-1)).toBe('suspended');
+    await e.unlock();
+    expect(e.state).toBe('running');
+    await e.dispose();
+    await e.suspend();
+    expect(e.state).toBe('closed');
+  });
   it('caps and mutes master; defaults conservative', async () => {
     const { e, master } = await setup();
     expect(master.gain.value).toBeLessThanOrEqual(0.15);

@@ -153,6 +153,16 @@ test('Device: Detect brake, Calibrate range and Stop on a fake gamepad; the gaug
     await expect(sheet).toHaveCount(0);
     await expect(page.getByRole('button', { name: btn, exact: true })).toBeFocused();
   }
+  // More options (restyled tiles, cards, switches, sliders): the preview audio toggles on and off.
+  await page.getByText('More options', { exact: true }).click();
+  const pitch = page.getByRole('region', { name: 'Audio check' });
+  await expect(pitch.getByRole('button', { name: 'Play preview tone' })).toBeDisabled();
+  await pitch.getByRole('button', { name: 'Turn preview audio on' }).click();
+  await expect(pitch.getByTestId('audio-state')).toHaveText('running');
+  await pitch.getByRole('button', { name: 'Play preview tone' }).click();
+  await pitch.getByRole('button', { name: 'Turn preview audio off' }).click();
+  await expect(pitch.getByTestId('audio-state')).toHaveText('suspended');
+  await expect(page.getByRole('region', { name: 'Sonification check' }).getByRole('switch', { name: 'Preview mute' })).toBeVisible();
   expect(await violations(page)).toEqual([]);
 });
 

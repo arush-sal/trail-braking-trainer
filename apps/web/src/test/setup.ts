@@ -11,3 +11,7 @@ if (typeof HTMLDialogElement !== 'undefined' && !HTMLDialogElement.prototype.sho
     this.dispatchEvent(new Event('close'));
   };
 }
+
+// Saved device setup (tbt.setup.v1) must not leak between tests.
+import { afterEach } from 'vitest';
+afterEach(() => { try { localStorage.clear(); } catch { /* no storage */ } });

@@ -332,3 +332,22 @@ describe('P: Change session (allowed in overlays, never learnable)', () => {
     document.body.innerHTML = '';
   });
 });
+
+describe('restore and reset (saved setup)', () => {
+  it('restore replaces keys and buttons; reset returns to the defaults', () => {
+    const { b } = setup();
+    const seen = vi.fn();
+    b.subscribe(seen);
+    b.restore({ keys: [{ code: 'KeyK', action: 'start' }], buttons: [{ deviceId: 'w#0', index: 3, action: 'skip' }] });
+    expect(b.list()).toEqual({ keys: [{ code: 'KeyK', action: 'start' }], buttons: [{ deviceId: 'w#0', index: 3, action: 'skip' }] });
+    expect(seen).toHaveBeenCalled();
+    b.reset();
+    expect(Object.fromEntries(b.list().keys.map((k) => [k.code, k.action]))).toEqual(DEFAULT_KEYS);
+    expect(b.list().buttons).toEqual([]);
+  });
+  it('restore skips reserved keys', () => {
+    const { b } = setup();
+    b.restore({ keys: [{ code: 'KeyP', action: 'start' }, { code: 'KeyK', action: 'stop' }], buttons: [] });
+    expect(b.list().keys).toEqual([{ code: 'KeyK', action: 'stop' }]);
+  });
+});

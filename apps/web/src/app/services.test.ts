@@ -107,3 +107,83 @@ describe('createServices', () => {
     }
   });
 });
+
+describe('saved setup (tbt.setup.v1)', () => {
+  const store = () => {
+    const m = new Map<string, string>();
+    return { m, storage: { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } };
+  };
+  const mapping = { deviceId: 'Wheel#0', kind: 'axis' as const, index: 1, invert: true, min: -0.9, max: 1, center: 0, deadzone: 0, calibrated: true };
+
+  it('keys, speech, volume, source and mappings round-trip through storage; sound confirmation is not part of it', () => {
+    vi.useFakeTimers();
+    const { m, storage } = store();
+    const a = createServices({ synth: null, storage });
+    a.bindings.bindKey('KeyK', 'start');
+    a.bindings.bindButton('Wheel#0', 3, 'skip');
+    a.announcer.setStyle('plain');
+    a.announcer.setRate(1.25);
+    a.announcer.setEnabled('countdown', false);
+    a.announcer.setAllowNetwork(true);
+    a.announcer.setVoice('Daniel');
+    a.sonify.setVolume(0.2);
+    a.setup.changed();
+    a.setup.setSource('gt7');
+    a.setup.setMappings({ brake: mapping });
+    vi.advanceTimersByTime(400);
+    expect([...m.keys()]).toEqual(['tbt.setup.v1']);
+    expect(Object.keys(JSON.parse(m.get('tbt.setup.v1')!)).sort()).toEqual(['buttons', 'keys', 'mappings', 'source', 'speech', 'v', 'volume']);
+    const b = createServices({ synth: null, storage });
+    expect(b.bindings.list().keys).toContainEqual({ code: 'KeyK', action: 'start' });
+    expect(b.bindings.list().buttons).toEqual([{ deviceId: 'Wheel#0', index: 3, action: 'skip' }]);
+    expect([b.announcer.style, b.announcer.rate, b.announcer.isEnabled('countdown'), b.announcer.allowNetwork, b.announcer.selectedVoice]).toEqual(['plain', 1.25, false, true, 'Daniel']);
+    expect(b.announcer.radioBlipChosen).toBe(false); // never toggled: still follows the style
+    expect(b.sonify.volume).toBe(0.2);
+    expect(b.setup.source).toBe('gt7');
+    expect(b.setup.saved?.mappings).toEqual({ brake: mapping });
+    vi.useRealTimers();
+  });
+
+  it('the test source is never saved; consent is not invented', () => {
+    vi.useFakeTimers();
+    const { m, storage } = store();
+    const a = createServices({ synth: null, storage });
+    a.setup.setSource('test');
+    a.bindings.bindKey('KeyK', 'start');
+    vi.advanceTimersByTime(400);
+    const saved = JSON.parse(m.get('tbt.setup.v1')!);
+    expect(saved.source).toBe('gamepad');
+    expect(saved.speech.allowNetwork).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it('forget() clears storage and resets keys, speech and volume in memory', () => {
+    vi.useFakeTimers();
+    const { m, storage } = store();
+    const a = createServices({ synth: null, storage });
+    a.bindings.bindKey('KeyK', 'start');
+    a.announcer.setStyle('plain');
+    a.sonify.setVolume(0.2);
+    a.setup.changed();
+    vi.advanceTimersByTime(400);
+    expect(m.has('tbt.setup.v1')).toBe(true);
+    a.setup.forget();
+    vi.advanceTimersByTime(400);
+    expect(m.has('tbt.setup.v1')).toBe(false);
+    expect(a.bindings.list().keys).not.toContainEqual({ code: 'KeyK', action: 'start' });
+    expect([a.announcer.style, a.announcer.radioBlipChosen, a.sonify.volume, a.setup.source]).toEqual(['engineer', false, 0.15, 'gamepad']);
+    vi.useRealTimers();
+  });
+
+  it('a page hide flushes a pending save at once', () => {
+    vi.useFakeTimers();
+    const { m, storage } = store();
+    const a = createServices({ synth: null, storage });
+    const off = a.setup.watch(window);
+    a.bindings.bindKey('KeyK', 'start');
+    window.dispatchEvent(new Event('pagehide'));
+    expect(m.has('tbt.setup.v1')).toBe(true);
+    off();
+    vi.useRealTimers();
+  });
+});

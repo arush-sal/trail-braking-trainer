@@ -1,18 +1,44 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import type { Axis, InputFrame } from '../../input/types';
 import { MAX_GAIN } from '../../audio/synth/mapping';
 import { fmtLatency } from '../../audio/synth/env';
 import { ToneEngine, type EngineState } from '../../audio/synth/ToneEngine';
+import { Button, Slider, Switch } from '../../ui/components';
 
 type Props = { getLatestFrame: () => InputFrame | null; engine?: ToneEngine };
+type Stats = { count: number; p50: number; p95: number; max: number };
+const ms = (n: number) => `${n.toFixed(1)} ms`;
+
+/** Latency as small metric tiles; "Not measured yet" instead of zeros when there are no samples. */
+export function LatTiles({ stats, extra, samples }: { stats: Stats; extra: [string, string][]; samples?: boolean }) {
+  const rows: [string, string][] = stats.count === 0 ? [['Update latency', 'Not measured yet']]
+    : [...(samples ? [['Samples', String(stats.count)] as [string, string]] : []), ['p50', ms(stats.p50)], ['p95', ms(stats.p95)], ['max', ms(stats.max)]];
+  return (
+    <dl className="tiles">
+      {[...rows, ...extra].map(([k, v]) => <div key={k} className={stats.count === 0 && k === rows[0]![0] ? 'tile tile--empty' : 'tile'}><dt>{k}</dt><dd className="num">{v}</dd></div>)}
+    </dl>
+  );
+}
+
+/** Preview audio on/off: off suspends the engine (unlock resumes). `off` = the user turned it off. */
+export function usePreview(engine: { state: EngineState; unlock: () => Promise<void>; suspend: () => Promise<void> }, state: EngineState) {
+  const [off, setOff] = useState(false);
+  const on = state === 'running';
+  const toggle = () => { setOff(on); void (on ? engine.suspend() : engine.unlock()); };
+  const label = on ? 'Turn preview audio off' : 'Turn preview audio on';
+  const warn = state === 'closed' || (state === 'suspended' && !off);
+  return { on, toggle, label, warn };
+}
 
 export function AudioCheck({ getLatestFrame, engine: injected }: Props) {
   const engine = useMemo(() => injected ?? new ToneEngine(), [injected]);
+  const id = useId();
   const [state, setState] = useState<EngineState>(engine.state);
   const [axis, setAxis] = useState<Axis>('brake');
   const [vol, setVol] = useState(engine.volume);
   const [muted, setMuted] = useState(false);
   const [stats, setStats] = useState(() => engine.latency.summary());
+  const pv = usePreview(engine, state);
 
   const [bg, setBg] = useState(engine.backgroundRisk ?? false);
   useEffect(() => engine.onState(setState), [engine]);
@@ -21,56 +47,51 @@ export function AudioCheck({ getLatestFrame, engine: injected }: Props) {
 
   // Drive audio from the latest frame; no React render per sample.
   useEffect(() => {
-    const id = setInterval(() => {
+    const t = setInterval(() => {
       const f = getLatestFrame();
       if (f) engine.setFrame(f, axis);
       else engine.silence();
     }, 16);
     return () => {
-      clearInterval(id);
+      clearInterval(t);
       engine.silence();
     };
   }, [engine, axis, getLatestFrame]);
 
   useEffect(() => {
-    const id = setInterval(() => setStats(engine.latency.summary()), 500);
-    return () => clearInterval(id);
+    const t = setInterval(() => setStats(engine.latency.summary()), 500);
+    return () => clearInterval(t);
   }, [engine]);
 
   const lat = engine.audioLatency();
   const fmt = (n: number | null) => (n === null ? 'n/a' : `${n} ms`);
   return (
-    <section aria-label="Audio check">
-      <h2>Audio check</h2>
-      <p>Prototype: pitch follows the selected input. Not the final sonification.</p>
-      <button type="button" onClick={() => void engine.unlock()}>Enable preview audio</button>{' '}
-      <button type="button" onClick={() => engine.playTestTone()} disabled={state === 'locked'}>Play preview tone</button>
-      <p>Audio state: <strong data-testid="audio-state">{state}</strong></p>
-      {(state === 'suspended' || state === 'closed') && (
-        <p role="alert">Audio is {state}. Tap Enable preview audio again; the browser or OS may have interrupted it.</p>
-      )}
-      <label>Volume{' '}
-        <input type="range" min={0} max={MAX_GAIN} step={0.01} value={vol}
-          onChange={(e) => { const v = Number(e.target.value); setVol(v); engine.setVolume(v); }} />
-      </label>{' '}
-      <label><input type="checkbox" checked={muted} onChange={(e) => { setMuted(e.target.checked); engine.setMuted(e.target.checked); }} /> Mute</label>{' '}
-      <label>Axis{' '}
-        <select value={axis} onChange={(e) => setAxis(e.target.value as Axis)}>
-          <option value="brake">brake</option>
-          <option value="steering">steering</option>
-          <option value="throttle">throttle</option>
-        </select>
-      </label>
+    <section className="scard" aria-label="Audio check">
+      <h3 className="scard__title">Pitch check</h3>
+      <p className="scard__sub">Pitch follows your live input. A prototype, not the final sound.</p>
+      <div className="scard__acts">
+        <Button variant={pv.on ? 'outline' : 'primary'} onClick={pv.toggle}>{pv.label}</Button>
+        <Button variant="outline" onClick={() => engine.playTestTone()} disabled={!pv.on}>Play preview tone</Button>
+      </div>
+      <p className="scard__state">Preview audio: <strong data-testid="audio-state">{state}</strong></p>
+      {pv.warn && <p role="alert">Audio is {state}. Turn preview audio on again; the browser or OS may have interrupted it.</p>}
+      <div className="scard__grid">
+        <Slider label="Preview volume" value={vol} min={0} max={MAX_GAIN} step={0.01} format={(v) => v.toFixed(2)}
+          onChange={(v) => { setVol(v); engine.setVolume(v); }} />
+        <span className="field">
+          <label className="label" htmlFor={`${id}-axis`}>Axis</label>
+          <select id={`${id}-axis`} value={axis} onChange={(e) => setAxis(e.target.value as Axis)}>
+            <option value="brake">brake</option>
+            <option value="steering">steering</option>
+            <option value="throttle">throttle</option>
+          </select>
+        </span>
+        <Switch label="Preview mute" checked={muted} onChange={(m) => { setMuted(m); engine.setMuted(m); }} />
+      </div>
       {bg && <p role="status">Tab is hidden: audio and input updates may be throttled in background tabs (unverified). Keep this tab visible.</p>}
-      <h3>Control-update latency</h3>
-      <p>Input frame received to audio parameter update scheduled. This is NOT acoustic end-to-end latency; that needs a manual loopback/recording test.</p>
-      <dl>
-        <dt>Samples</dt><dd>{stats.count}</dd>
-        <dt>p50 / p95 / max</dt><dd>{stats.p50.toFixed(1)} / {stats.p95.toFixed(1)} / {stats.max.toFixed(1)} ms</dd>
-        <dt>baseLatency</dt><dd>{fmt(lat.baseLatencyMs)}</dd>
-        <dt>outputLatency</dt><dd>{fmt(lat.outputLatencyMs)}</dd>
-        <dt>base + output (reported, not measured)</dt><dd>{fmtLatency(lat.totalMs ?? null)}</dd>
-      </dl>
+      <h4 className="scard__h">Control-update latency</h4>
+      <p className="hint">Input frame to audio update. NOT acoustic end-to-end latency; that needs a manual loopback test.</p>
+      <LatTiles stats={stats} samples extra={[['Base', fmt(lat.baseLatencyMs)], ['Output', fmt(lat.outputLatencyMs)], ['Base + output (reported)', fmtLatency(lat.totalMs ?? null)]]} />
     </section>
   );
 }

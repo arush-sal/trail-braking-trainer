@@ -5,7 +5,7 @@ import { DEFAULT_GAIN, LatencyStats, clampGain, positionToFreq } from './mapping
 export type EngineState = 'locked' | 'running' | 'suspended' | 'closed';
 
 /** Minimal AudioContext surface used here (injectable for tests). */
-export type CtxLike = Pick<AudioContext, 'state' | 'currentTime' | 'destination' | 'resume' | 'close' | 'createOscillator' | 'createGain'> & {
+export type CtxLike = Pick<AudioContext, 'state' | 'currentTime' | 'destination' | 'resume' | 'suspend' | 'close' | 'createOscillator' | 'createGain'> & {
   baseLatency?: number;
   outputLatency?: number;
   onstatechange: ((e?: Event) => void) | null;
@@ -65,6 +65,13 @@ export class ToneEngine {
       this.ctx = c;
     }
     try { await this.ctx.resume(); } catch { /* Safari may throw while interrupted */ }
+    this.emit();
+  }
+
+  /** Stop output (Device preview audio off); unlock() resumes. No-op while locked or disposed. */
+  async suspend() {
+    if (!this.ctx || this.disposed) return;
+    try { await this.ctx.suspend(); } catch { /* already closed */ }
     this.emit();
   }
 

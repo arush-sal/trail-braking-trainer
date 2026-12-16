@@ -39,6 +39,7 @@ export function fakeCtx() {
     state: 'suspended' as string, currentTime: 1, baseLatency: 0.01, destination: dest,
     onstatechange: null as null | (() => void),
     resume: async () => { ctx.state = 'running'; ctx.onstatechange?.(); },
+    suspend: async () => { if (ctx.state !== 'closed') { ctx.state = 'suspended'; ctx.onstatechange?.(); } },
     close: async () => { ctx.state = 'closed'; ctx.onstatechange?.(); },
     createOscillator: () => mk('osc'),
     createGain: () => mk('gain'),

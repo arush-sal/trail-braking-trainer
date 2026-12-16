@@ -397,6 +397,16 @@ describe('announcer voice style, prosody and radio blip', () => {
     expect(texts(b.spoken)).toEqual(['Round 1.']);
   });
 
+  it('onChange fires for every setting; setRadioBlip(null) follows the style again; radioBlipChosen tells which', () => {
+    const onChange = vi.fn();
+    const a = createAnnouncer({ synth: null, onChange });
+    a.setEnabled('countdown', false); a.setRate(1.2); a.setStyle('plain'); a.setRadioBlip(true); a.setVoice('A'); a.setAllowNetwork(true);
+    expect(onChange).toHaveBeenCalledTimes(6);
+    expect(a.radioBlipChosen).toBe(true);
+    a.setRadioBlip(null);
+    expect(a.radioBlipChosen).toBe(false);
+    expect(a.radioBlip).toBe(false); // plain
+  });
   it('Plain defaults the blip off; an explicit choice sticks across style changes', () => {
     const { a } = mk();
     a.setStyle('plain');

@@ -19,7 +19,8 @@ TypeScript adapters own Gamepad/WebSocket/speech/audio; React owns views.
 `sessionBridge.ts` is the **single bridge facade**: React, audio and the
 command dispatcher read state from its `Snapshot` and events and never run
 their own session state machine. No backend, no storage of session
-telemetry. Target layout: spec section 9.
+telemetry or results. Device setup alone is saved in `localStorage`
+(`app/setupStore.ts`, key `tbt.setup.v1`, ADR 0014). Target layout: spec section 9.
 
 ## WASM loading and caching
 

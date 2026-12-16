@@ -95,6 +95,16 @@ export function createBindings(o: BindingsOptions) {
       return { ok: true };
     },
     unbindButton(deviceId: string, index: number) { buttons.delete(bkey(deviceId, index)); set({}); },
+    /** Replace every key and button (a saved setup). Reserved keys are skipped. */
+    restore(l: { keys: { code: string; action: Action }[]; buttons: { deviceId: string; index: number; action: Action }[] }) {
+      keys.clear();
+      buttons.clear();
+      for (const k of l.keys) if (!RESERVED.test(k.code) || DEFAULT_KEYS[k.code] === k.action) keys.set(k.code, k.action);
+      for (const x of l.buttons) buttons.set(bkey(x.deviceId, x.index), x.action);
+      set({});
+    },
+    /** Back to the default keys, no buttons (Forget saved setup). */
+    reset() { api.restore({ keys: Object.entries(DEFAULT_KEYS).map(([code, action]) => ({ code, action })), buttons: [] }); },
     list() {
       return {
         keys: [...keys].map(([code, action]) => ({ code, action })),

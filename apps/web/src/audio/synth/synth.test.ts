@@ -70,6 +70,10 @@ function fakeCtx() {
       ctx.state = 'running';
       ctx.onstatechange?.();
     },
+    suspend: async () => {
+      ctx.state = 'suspended';
+      ctx.onstatechange?.();
+    },
     close: async () => {
       ctx.state = 'closed';
       ctx.onstatechange?.();
@@ -105,6 +109,22 @@ describe('ToneEngine', () => {
     await f.raw.close();
     expect(e.state).toBe('closed');
     expect(seen).toContain('running');
+  });
+  it('suspend() really suspends the context (preview audio off); unlock resumes; no-op while locked', async () => {
+    const locked = new ToneEngine(() => fakeCtx().ctx);
+    await locked.suspend();
+    expect(locked.state).toBe('locked');
+    const f = fakeCtx();
+    const e = new ToneEngine(() => f.ctx);
+    await e.unlock();
+    const seen: string[] = [];
+    e.onState((s) => seen.push(s));
+    await e.suspend();
+    expect(f.raw.state).toBe('suspended');
+    expect(e.state).toBe('suspended');
+    expect(seen.at(-1)).toBe('suspended');
+    await e.unlock();
+    expect(e.state).toBe('running');
   });
   it('caps volume and records latency; null silences', async () => {
     const f = fakeCtx();

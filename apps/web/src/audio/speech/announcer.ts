@@ -62,6 +62,8 @@ export type AnnouncerOptions = {
   lang?: string;
   /** Plays the radio blip (0 ms = not played, e.g. audio locked or muted). */
   earcon?: () => EarconHandle;
+  /** Any user setting changed (saved setup). */
+  onChange?: () => void;
 };
 
 export function createAnnouncer(o: AnnouncerOptions = {}) {
@@ -69,6 +71,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     o.synth !== undefined ? o.synth : ((globalThis as unknown as { speechSynthesis?: SynthLike }).speechSynthesis ?? null);
   const make = o.createUtterance ?? ((t: string) => new SpeechSynthesisUtterance(t) as unknown as UtteranceLike);
   const enabled: Record<Toggleable, boolean> = { instructions: true, countdown: true, roundSummary: true, sessionSummary: true };
+  const changed = () => o.onChange?.();
   const startCbs = new Set<() => void>();
   const endCbs = new Set<() => void>();
   type Item = { text: string; critical: boolean; cat: Category; tone?: Tone; earcon: boolean };
@@ -205,17 +208,19 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       setSpeaking(false);
     },
     test() { this.say('Speech test. One, two, three.', { category: 'alerts' }); },
-    setEnabled(c: Toggleable, on: boolean) { enabled[c] = on; },
+    setEnabled(c: Toggleable, on: boolean) { enabled[c] = on; changed(); },
     isEnabled(c: Category) { return c === 'alerts' || enabled[c]; },
-    setRate(r: number) { rate = clamp(r, 0.5, 2); },
+    setRate(r: number) { rate = clamp(r, 0.5, 2); changed(); },
     /** Engineer (race-radio wording, prosody) or Plain (terse wording, neutral prosody). In memory only. */
     get style() { return style; },
     /** Plain defaults the blip off (brevity), Engineer on, unless the user has chosen. */
-    setStyle(s: VoiceStyle) { style = s; if (!blipChosen) radioBlip = s === 'engineer'; },
+    setStyle(s: VoiceStyle) { style = s; if (!blipChosen) radioBlip = s === 'engineer'; changed(); },
     /** Team-radio blip before round and session summaries; default on (off by default in Plain). In memory only. */
     get radioBlip() { return radioBlip; },
-    setRadioBlip(on: boolean) { radioBlip = on; blipChosen = true; },
-    setVoice(name: string | null) { voiceName = name; },
+    /** null: follow the voice style again (Engineer on, Plain off). */
+    setRadioBlip(on: boolean | null) { blipChosen = on !== null; radioBlip = on ?? style === 'engineer'; changed(); },
+    get radioBlipChosen() { return blipChosen; },
+    setVoice(name: string | null) { voiceName = name; changed(); },
     voices(): VoiceInfo[] { return [...all()]; },
     /** Voices ordered best-first for the page language. */
     rankedVoices(): VoiceInfo[] { return voiceCache().ranked; },
@@ -224,7 +229,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     get lang() { return lang; },
     get selectedVoice() { return voiceName; },
     get allowNetwork() { return allowNetwork; },
-    setAllowNetwork(on: boolean) { allowNetwork = on; onChanged(); },
+    setAllowNetwork(on: boolean) { allowNetwork = on; onChanged(); changed(); },
     /** True when voices exist but none is local and network voices are not allowed. */
     get networkOnly() { return networkOnly(); },
     onVoicesChanged(cb: () => void) { voiceCbs.add(cb); return () => voiceCbs.delete(cb); },
