@@ -36,7 +36,7 @@ function Harness({ svc, source = 'gamepad', onPads }: { svc: ReturnType<typeof c
   const [audio, setAudio] = useState(svc.sonify.state);
   svc.sonify.onState(setAudio);
   const [settings, setSettings] = useState(false);
-  const sound = useSoundCheck();
+  const sound = useSoundCheck(() => f);
   const onP = onPads ?? (() => undefined);
   const g = useGamepad({ active: source === 'gamepad', onFrame: setF, onPads: onP, saved: svc.setup.saved?.mappings, onMappings: svc.setup.setMappings });
   return (
@@ -591,6 +591,45 @@ describe('DeviceView', () => {
       expect(contexts).toBe(1); // svc.sonify only; the preview engines stay locked
       closeTop('Sound');
       expect(soundRow()).toMatch(/^Sound Sound on, volume \d+%\. Tone confirmed\.$/);
+    });
+
+    it('shows volume as a percent of the cap everywhere (slider and summary)', async () => {
+      const svc = mk();
+      svc.sonify.setVolume(0.15);
+      render(<Harness svc={svc} />);
+      const snd = within(screen.getByRole('region', { name: 'Check sound' }));
+      expect(snd.getByRole('slider', { name: 'Volume' }).closest('.field')!.textContent).toMatch(/50%/);
+      expect(document.body.textContent).not.toMatch(/\b0\.15\b/);
+      await act(async () => { fireEvent.click(snd.getByRole('button', { name: 'Enable sound' })); });
+      await act(async () => { fireEvent.click(snd.getByRole('button', { name: 'Test tone' })); });
+      tick(TEST_TONE_MS);
+      fireEvent.click(screen.getByRole('button', { name: 'Yes, I heard it' }));
+      openSettings();
+      expect(soundRow()).toBe('Sound Sound on, volume 50%. Tone confirmed.');
+    });
+
+    it('runs ONE update loop per preview, and the sheet shares the Device previews\' controls', () => {
+      const loops = () => spy.mock.calls.filter((c) => c[1] === 16).length;
+      const spy = vi.spyOn(globalThis, 'setInterval');
+      render(<Harness svc={mk()} />);
+      const base = loops(); // Pitch check + Sonification check (+ the page's own 16 ms timers)
+      expect(base).toBeGreaterThanOrEqual(2);
+      openSettings();
+      press(screen.getByRole('button', { name: 'Check sound' }));
+      expect(screen.getAllByRole('region', { name: 'Sonification check' })).toHaveLength(2); // both surfaces render them
+      expect(loops()).toBe(base); // ...but opening the sheet started no second loop
+      const mode = (root: HTMLElement) => within(root).getByLabelText('Mode') as HTMLSelectElement;
+      const [onDevice, inSheet] = screen.getAllByRole('region', { name: 'Sonification check' }) as [HTMLElement, HTMLElement];
+      fireEvent.change(mode(inSheet), { target: { value: 'guided-dual' } });
+      expect(mode(onDevice).value).toBe('guided-dual'); // one state, two views
+      const axis = (root: HTMLElement) => within(root).getByLabelText('Axis') as HTMLSelectElement;
+      const [toneDevice, toneSheet] = screen.getAllByRole('region', { name: 'Audio check' }) as [HTMLElement, HTMLElement];
+      fireEvent.change(axis(toneDevice), { target: { value: 'throttle' } });
+      expect(axis(toneSheet).value).toBe('throttle');
+      const mute = (root: HTMLElement) => within(root).getByRole('switch', { name: 'Preview mute' });
+      fireEvent.click(mute(toneSheet));
+      expect(mute(toneDevice).getAttribute('aria-checked')).toBe('true');
+      spy.mockRestore();
     });
 
     it('Yes on Device shows in Settings, and volume changed in one place shows in the other', async () => {

@@ -209,6 +209,23 @@ describe('header icons', () => {
   });
 });
 
+describe('SourceDot (phones)', () => {
+  it('has the pill\'s accessible name and the same lamp state', async () => {
+    const { SourceDot } = await import('./App');
+    const { rerender } = render(<SourceDot source="gamepad" live />);
+    expect(screen.getByRole('img', { name: 'Input: Direct Device, connected' }).classList.contains('lamp--ok')).toBe(true);
+    rerender(<SourceDot source="gamepad" live={false} />);
+    expect(screen.getByRole('img', { name: 'Input: Direct Device, no input' }).classList.contains('lamp--ok')).toBe(false);
+    rerender(<SourceDot source="gt7" live={false} />);
+    expect(screen.getByRole('img', { name: 'Input: GT7 collector, not connected' })).toBeTruthy();
+  });
+  it('sits in the header next to the Menu button', () => {
+    render(<App />);
+    const dot = within(screen.getByRole('banner')).getByTestId('source-dot');
+    expect(dot.nextElementSibling).toBe(screen.getByRole('button', { name: 'Menu' }));
+  });
+});
+
 describe('SourcePill', () => {
   it('shows the source and its live state, never "unverified"', async () => {
     const { SourcePill } = await import('./App');

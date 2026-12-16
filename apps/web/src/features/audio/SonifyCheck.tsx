@@ -13,10 +13,8 @@ const MODES: AudioMode[] = ['freeform', 'guided-dual', 'guided-deviation', 'guid
 type Motion = 'static' | 'smooth' | 'jittery';
 
 /** Audition screen (audio setup, spec view 5). Mock values only; never real input. */
-export function SonifyCheck({ engine: injected }: { engine?: SonifyEngine }) {
-  const engine = useMemo(() => injected ?? new SonifyEngine(), [injected]);
-  const id = useId();
-  const [state, setState] = useState<EngineState>(engine.state);
+/** The audition controls and their ONE 16 ms update loop; see useTonePreview for who owns it. */
+export function useSonifyPreview(engine: SonifyEngine, active = true) {
   const [mode, setMode] = useState<AudioMode>('freeform');
   const [axis, setAxis] = useState<Axis>('brake');
   const [actual, setActual] = useState(0.5);
@@ -26,15 +24,11 @@ export function SonifyCheck({ engine: injected }: { engine?: SonifyEngine }) {
   const [vol, setVol] = useState(engine.volume);
   const [muted, setMuted] = useState(false);
   const [ducked, setDucked] = useState(false);
-  const pv = usePreview(engine, state);
+  const off = useState(false);
   const live = useRef({ mode, axis, actual, desired, terminal, motion });
   useEffect(() => { live.current = { mode, axis, actual, desired, terminal, motion }; });
-
-  const [bg, setBg] = useState(engine.backgroundRisk ?? false);
-  useEffect(() => engine.onState(setState), [engine]);
-  useEffect(() => engine.onBackgroundRisk?.(setBg), [engine]);
-  useEffect(() => () => { if (!injected) void engine.dispose(); }, [engine, injected]);
   useEffect(() => {
+    if (!active) return;
     let tick = 0;
     const t = setInterval(() => {
       const s = live.current, now = performance.now();
@@ -49,8 +43,28 @@ export function SonifyCheck({ engine: injected }: { engine?: SonifyEngine }) {
       engine.update(scene);
     }, 16);
     return () => { clearInterval(t); engine.silence(); };
-  }, [engine]);
+  }, [engine, active]);
+  return {
+    mode, setMode, axis, setAxis, actual, setActual, desired, setDesired, terminal, setTerminal, motion, setMotion, off,
+    vol, setVol: (v: number) => { setVol(v); engine.setVolume(v); },
+    muted, setMuted: (m: boolean) => { setMuted(m); engine.setMuted(m); },
+    ducked, setDucked: (d: boolean) => { setDucked(d); engine.duck(d); },
+  };
+}
+export type SonifyPreview = ReturnType<typeof useSonifyPreview>;
 
+export function SonifyCheck({ engine: injected, preview }: { engine?: SonifyEngine; preview?: SonifyPreview }) {
+  const engine = useMemo(() => injected ?? new SonifyEngine(), [injected]);
+  const id = useId();
+  const [state, setState] = useState<EngineState>(engine.state);
+  const own = useSonifyPreview(engine, !preview);
+  const { mode, setMode, axis, setAxis, actual, setActual, desired, setDesired, terminal, setTerminal, motion, setMotion, vol, setVol, muted, setMuted, ducked, setDucked } = preview ?? own;
+  const pv = usePreview(engine, state, (preview ?? own).off);
+
+  const [bg, setBg] = useState(engine.backgroundRisk ?? false);
+  useEffect(() => engine.onState(setState), [engine]);
+  useEffect(() => engine.onBackgroundRisk?.(setBg), [engine]);
+  useEffect(() => () => { if (!injected) void engine.dispose(); }, [engine, injected]);
   const lo = axis === 'steering' ? -1 : 0;
   const slider = (label: string, v: number, set: (n: number) => void) => (
     <Slider label={label} value={v} min={lo} max={1} step={0.01} format={(n) => n.toFixed(2)} onChange={set} />
@@ -93,10 +107,10 @@ export function SonifyCheck({ engine: injected }: { engine?: SonifyEngine }) {
       </div>
       <div className="scard__grid">
         <Slider label="Preview volume" value={vol} min={0} max={MAX_GAIN} step={0.01} format={(v) => v.toFixed(2)}
-          onChange={(v) => { setVol(v); engine.setVolume(v); }} />
-        <Switch label="Preview mute" checked={muted} onChange={(m) => { setMuted(m); engine.setMuted(m); }} />
+          onChange={setVol} />
+        <Switch label="Preview mute" checked={muted} onChange={setMuted} />
         <span className="scard__wide">
-          <Switch label="Duck tones (simulates speech; alerts stay audible)" checked={ducked} onChange={(d) => { setDucked(d); engine.duck(d); }} />
+          <Switch label="Duck tones (simulates speech; alerts stay audible)" checked={ducked} onChange={setDucked} />
         </span>
       </div>
     </section>

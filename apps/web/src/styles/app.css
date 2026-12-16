@@ -37,6 +37,9 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
 .hdr__status .lamp, .navsheet__status .lamp { color: var(--led-off); background: var(--muted); }
 .hdr__status .lamp--ok, .navsheet__status .lamp--ok { color: var(--led-g); background: var(--led-g); }
 .hdr__status .badge, .navsheet__status .badge { height: 40px; padding: 0 var(--s4); background: var(--surface); }
+.hdr__dot { display: none; width: 12px; height: 12px; border: 2px solid var(--bg); box-shadow: 0 0 0 1px var(--line); }
+.hdr__dot.lamp { color: var(--led-off); background: var(--muted); }
+.hdr__dot.lamp--ok { color: var(--led-g); background: var(--led-g); }
 .hdr__menu { display: none; margin-left: auto; --btn-h: 44px; }
 .hdr__gear { width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border-radius: var(--r-pill); background: var(--surface); border-color: var(--divider); }
 .hdr__gear:hover { border-color: var(--edge); }
@@ -143,6 +146,7 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
   .view > h1 { font-size: 34px; }
   .hdr__in { gap: var(--s2); height: 56px; }
   .hdr__status { display: none; }
+  .hdr__dot { display: block; flex: none; }
   .hdr__gear { margin-left: auto; }
   .hdr__menu { margin-left: 0; }
   .cmdbar {

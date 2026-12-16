@@ -1,11 +1,11 @@
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Axis, InputFrame } from '../../input/types';
 import { MAX_GAIN } from '../../audio/synth/mapping';
 import { fmtLatency } from '../../audio/synth/env';
 import { ToneEngine, type EngineState } from '../../audio/synth/ToneEngine';
 import { Button, Slider, Switch } from '../../ui/components';
 
-type Props = { getLatestFrame: () => InputFrame | null; engine?: ToneEngine };
+type Props = { getLatestFrame: () => InputFrame | null; engine?: ToneEngine; /** Shared controls and loop (App's); omitted: this card runs its own. */ preview?: TonePreview };
 type Stats = { count: number; p50: number; p95: number; max: number };
 const ms = (n: number) => `${n.toFixed(1)} ms`;
 
@@ -21,8 +21,9 @@ export function LatTiles({ stats, extra, samples }: { stats: Stats; extra: [stri
 }
 
 /** Preview audio on/off: off suspends the engine (unlock resumes). `off` = the user turned it off. */
-export function usePreview(engine: { state: EngineState; unlock: () => Promise<void>; suspend: () => Promise<void> }, state: EngineState) {
-  const [off, setOff] = useState(false);
+export function usePreview(engine: { state: EngineState; unlock: () => Promise<void>; suspend: () => Promise<void> }, state: EngineState, shared?: readonly [boolean, (b: boolean) => void]) {
+  const own = useState(false);
+  const [off, setOff] = shared ?? own;
   const on = state === 'running';
   const toggle = () => { setOff(on); void (on ? engine.suspend() : engine.unlock()); };
   const label = on ? 'Turn preview audio off' : 'Turn preview audio on';
@@ -30,33 +31,44 @@ export function usePreview(engine: { state: EngineState; unlock: () => Promise<v
   return { on, toggle, label, warn };
 }
 
-export function AudioCheck({ getLatestFrame, engine: injected }: Props) {
-  const engine = useMemo(() => injected ?? new ToneEngine(), [injected]);
-  const id = useId();
-  const [state, setState] = useState<EngineState>(engine.state);
+/**
+ * The Pitch check's controls and its ONE 16 ms update loop (no React render per sample). App owns one
+ * (useSoundCheck) so Device and the Settings Sound sheet show and drive the same preview; a standalone
+ * AudioCheck makes its own.
+ */
+export function useTonePreview(engine: ToneEngine, getLatestFrame: () => InputFrame | null, active = true) {
   const [axis, setAxis] = useState<Axis>('brake');
   const [vol, setVol] = useState(engine.volume);
   const [muted, setMuted] = useState(false);
+  const off = useState(false);
+  const frame = useRef(getLatestFrame);
+  useEffect(() => { frame.current = getLatestFrame; });
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => {
+      const f = frame.current();
+      if (f) engine.setFrame(f, axis);
+      else engine.silence();
+    }, 16);
+    return () => { clearInterval(t); engine.silence(); };
+  }, [engine, axis, active]);
+  return { axis, setAxis, vol, setVol: (v: number) => { setVol(v); engine.setVolume(v); }, muted, setMuted: (m: boolean) => { setMuted(m); engine.setMuted(m); }, off };
+}
+export type TonePreview = ReturnType<typeof useTonePreview>;
+
+export function AudioCheck({ getLatestFrame, engine: injected, preview }: Props) {
+  const engine = useMemo(() => injected ?? new ToneEngine(), [injected]);
+  const id = useId();
+  const [state, setState] = useState<EngineState>(engine.state);
+  const own = useTonePreview(engine, getLatestFrame, !preview);
+  const { axis, setAxis, vol, setVol, muted, setMuted } = preview ?? own;
   const [stats, setStats] = useState(() => engine.latency.summary());
-  const pv = usePreview(engine, state);
+  const pv = usePreview(engine, state, (preview ?? own).off);
 
   const [bg, setBg] = useState(engine.backgroundRisk ?? false);
   useEffect(() => engine.onState(setState), [engine]);
   useEffect(() => engine.onBackgroundRisk?.(setBg), [engine]);
   useEffect(() => () => { if (!injected) void engine.dispose(); }, [engine, injected]);
-
-  // Drive audio from the latest frame; no React render per sample.
-  useEffect(() => {
-    const t = setInterval(() => {
-      const f = getLatestFrame();
-      if (f) engine.setFrame(f, axis);
-      else engine.silence();
-    }, 16);
-    return () => {
-      clearInterval(t);
-      engine.silence();
-    };
-  }, [engine, axis, getLatestFrame]);
 
   useEffect(() => {
     const t = setInterval(() => setStats(engine.latency.summary()), 500);
@@ -77,7 +89,7 @@ export function AudioCheck({ getLatestFrame, engine: injected }: Props) {
       {pv.warn && <p role="alert">Audio is {state}. Turn preview audio on again; the browser or OS may have interrupted it.</p>}
       <div className="scard__grid">
         <Slider label="Preview volume" value={vol} min={0} max={MAX_GAIN} step={0.01} format={(v) => v.toFixed(2)}
-          onChange={(v) => { setVol(v); engine.setVolume(v); }} />
+          onChange={setVol} />
         <span className="field">
           <label className="label" htmlFor={`${id}-axis`}>Axis</label>
           <select id={`${id}-axis`} value={axis} onChange={(e) => setAxis(e.target.value as Axis)}>
@@ -86,7 +98,7 @@ export function AudioCheck({ getLatestFrame, engine: injected }: Props) {
             <option value="throttle">throttle</option>
           </select>
         </span>
-        <Switch label="Preview mute" checked={muted} onChange={(m) => { setMuted(m); engine.setMuted(m); }} />
+        <Switch label="Preview mute" checked={muted} onChange={setMuted} />
       </div>
       {bg && <p role="status">Tab is hidden: audio and input updates may be throttled in background tabs (unverified). Keep this tab visible.</p>}
       <h4 className="scard__h">Control-update latency</h4>

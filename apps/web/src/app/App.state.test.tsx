@@ -54,9 +54,11 @@ class FakeSocket extends EventTarget {
 
 const pad = { id: 'Fake pedals (Vendor: 1234 Product: 5678)', index: 0, connected: true, mapping: '', timestamp: 1, axes: [-1, 0, 0, 0], buttons: [{ value: 0, pressed: false }] };
 
+let pads: (typeof pad)[] = [];
 beforeEach(() => {
+  pads = [pad];
   history.replaceState(null, '', '/');
-  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [pad] });
+  Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => pads });
   vi.stubGlobal('WebSocket', FakeSocket);
 });
 afterEach(() => {
@@ -250,3 +252,17 @@ it('Settings → Keys opened while on Train leaves the session running and the l
   expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy(); // the session bar is still there
   expect(screen.getByRole('heading', { name: 'Train', level: 1 })).toBeTruthy();
 });
+
+it('the header pill follows real input: a disconnected pad (empty frames) reads no input, and it recovers', async () => {
+  await renderApp();
+  go('Device');
+  const brake = await screen.findByLabelText('Brake device') as HTMLSelectElement;
+  await waitFor(() => expect(brake.options.length).toBe(2));
+  fireEvent.change(brake, { target: { value: brake.options[1]!.value } });
+  const pillIs = (label: string) => waitFor(() => expect(screen.getByTestId('source-pill').getAttribute('aria-label')).toBe(label), { timeout: 3000 });
+  await pillIs('Input: Direct Device, connected');
+  pads = [];
+  await pillIs('Input: Direct Device, no input');
+  pads = [pad];
+  await pillIs('Input: Direct Device, connected');
+}, 20_000);

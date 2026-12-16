@@ -9,8 +9,9 @@ import { MAX_GAIN } from '../../audio/synth/mapping';
 import { fmtLatency } from '../../audio/synth/env';
 import type { InputFrame } from '../../input/types';
 import { Badge, Button, Disclosure, Slider } from '../../ui/components';
-import { AudioCheck, LatTiles } from '../audio/AudioCheck';
-import { SonifyCheck } from '../audio/SonifyCheck';
+import { AudioCheck, LatTiles, useTonePreview, type TonePreview } from '../audio/AudioCheck';
+import { SonifyCheck, useSonifyPreview, type SonifyPreview } from '../audio/SonifyCheck';
+import { gainPct } from './summaries';
 
 /** The tone plays, then we ask; "no" shows help. */
 export type Ask = 'idle' | 'playing' | 'ask' | 'no';
@@ -23,22 +24,27 @@ export type SoundCheckState = {
   bump: () => void;
   tone: ToneEngine;
   sonifyCheck: SonifyEngine;
+  /** The previews' controls and their single update loops, shared by every rendering. */
+  tonePreview: TonePreview;
+  sonifyPreview: SonifyPreview;
 };
 
 /** One instance, in App: lifting this keeps the two renderings in step. */
-export function useSoundCheck(): SoundCheckState {
+export function useSoundCheck(getLatestFrame: () => InputFrame | null): SoundCheckState {
   const [heard, setHeard] = useState(false);
   const [ask, setAsk] = useState<Ask>('idle');
   const [, setN] = useState(0);
   const tone = useMemo(() => new ToneEngine(), []);
   const sonifyCheck = useMemo(() => new SonifyEngine(), []);
   useEffect(() => () => { void tone.dispose(); void sonifyCheck.dispose(); }, [tone, sonifyCheck]);
+  const tonePreview = useTonePreview(tone, getLatestFrame);
+  const sonifyPreview = useSonifyPreview(sonifyCheck);
   useEffect(() => {
     if (ask !== 'playing') return;
     const t = setTimeout(() => setAsk('ask'), TEST_TONE_MS);
     return () => clearTimeout(t);
   }, [ask]);
-  return { heard, setHeard, ask, setAsk, bump: () => setN((n) => n + 1), tone, sonifyCheck };
+  return { heard, setHeard, ask, setAsk, bump: () => setN((n) => n + 1), tone, sonifyCheck, tonePreview, sonifyPreview };
 }
 
 /** Callback-ref helper: focus `el` once when `flag` was raised (after the render that shows it). */
@@ -95,7 +101,7 @@ export function SoundCheck({ sc, sonify, audioState, getLatestFrame, setup, okTe
         </Badge>
       </div>
       <span className="snd__vol">
-        <Slider label="Volume" value={vol} min={0} max={MAX_GAIN} step={0.01} format={(v) => v.toFixed(2)}
+        <Slider label="Volume" value={vol} min={0} max={MAX_GAIN} step={0.01} format={gainPct}
           onChange={(v) => { sonify.setVolume(v); sc.bump(); setup.changed(); }} />
       </span>
       <div className="snd__ask" aria-live="polite">
@@ -132,8 +138,8 @@ export function SoundCheck({ sc, sonify, audioState, getLatestFrame, setup, okTe
             <p className="hint">Reported latency is not acoustic end-to-end. The checks below use their own audio.</p>
           </div>
           <div className="sndmore__cards">
-            <AudioCheck getLatestFrame={getLatestFrame} engine={sc.tone} />
-            <SonifyCheck engine={sc.sonifyCheck} />
+            <AudioCheck getLatestFrame={getLatestFrame} engine={sc.tone} preview={sc.tonePreview} />
+            <SonifyCheck engine={sc.sonifyCheck} preview={sc.sonifyPreview} />
           </div>
         </div>
       </Disclosure>

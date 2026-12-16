@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import type { InputFrame } from '../input/types';
 import { GamepadHost, WithGamepad } from '../features/device/GamepadHost';
 import { SettingsSheet } from '../features/settings/SettingsSheet';
+import { isLive } from './live';
 import { useSoundCheck } from '../features/device/SoundCheck';
 import { DeviceView, SOURCE_NAME } from '../features/device/DeviceView';
 import type { DeviceInfo, Mappings } from '../input/gamepad/adapter';
@@ -87,11 +88,20 @@ function GearIcon() {
 }
 
 /** The single source pill: the source and its live state (frames inside the stale window); the e2e test driver says "test". */
+const sourceState = (source: SourceKind, live: boolean) => (source === 'test' ? 'test' : live ? 'connected' : source === 'gt7' ? 'not connected' : 'no input');
+const sourceLabel = (source: SourceKind, live: boolean) => `Input: ${SOURCE_NAME[source]}, ${sourceState(source, live)}`;
+const lampClass = (source: SourceKind, live: boolean) => (live && source !== 'test' ? 'lamp lamp--ok' : 'lamp');
+
+/** Phones (the pill is hidden there): just the status dot, with the same accessible name. */
+export function SourceDot({ source, live }: { source: SourceKind; live: boolean }) {
+  return <span className={`${lampClass(source, live)} hdr__dot`} role="img" aria-label={sourceLabel(source, live)} data-testid="source-dot" />;
+}
+
 export function SourcePill({ source, live }: { source: SourceKind; live: boolean }) {
-  const state = source === 'test' ? 'test' : live ? 'connected' : source === 'gt7' ? 'not connected' : 'no input';
+  const state = sourceState(source, live);
   return (
-    <span className="badge" data-testid="source-pill" role="group" aria-label={`Input: ${SOURCE_NAME[source]}, ${state}`}>
-      <span className={live && source !== 'test' ? 'lamp lamp--ok' : 'lamp'} aria-hidden="true" />
+    <span className="badge" data-testid="source-pill" role="group" aria-label={sourceLabel(source, live)}>
+      <span className={lampClass(source, live)} aria-hidden="true" />
       {SOURCE_NAME[source]}
       <span className="badge__suffix">{state}</span>
     </span>
@@ -103,7 +113,6 @@ export function App() {
   const [source, setSource] = useState<SourceKind>(svc.setup.source); // restored from the saved setup
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const sound = useSoundCheck(); // shared by Device step 3 and the Settings Sound sheet
   const [snap, setSnap] = useState<Snapshot>(IDLE_SNAP);
   const runState: SessionState = snap.state;
   const [view, setView] = useState<View | null>(null);
@@ -171,6 +180,7 @@ export function App() {
     const f = latest.current;
     return f && performance.now() - f.receivedMonoMs <= STALE_MS ? f : null;
   }, []);
+  const sound = useSoundCheck(getLatestFrame); // shared by Device step 3 and the Settings Sound sheet
   const onPads = useCallback((_: readonly DeviceInfo[], maps: Mappings) => svc.setTrainingMappings(maps), [svc]);
   const selectSource = (k: SourceKind) => {
     svc.hook?.driver?.stop(); // e2e only: a real source replaces the test driver
@@ -194,7 +204,7 @@ export function App() {
       }
       setView(
         f
-          ? { brake: f.brake.available ? f.brake.normalized : null, steering: f.steering.available ? f.steering.normalized : null, throttle: f.throttle.available ? f.throttle.normalized : null, hz, live: true }
+          ? { brake: f.brake.available ? f.brake.normalized : null, steering: f.steering.available ? f.steering.normalized : null, throttle: f.throttle.available ? f.throttle.normalized : null, hz, live: isLive(f) }
           : { brake: null, steering: null, throttle: null, hz, live: false },
       );
       setSnap(svc.runnerRef.current?.getSnapshot() ?? IDLE_SNAP);
@@ -252,6 +262,7 @@ export function App() {
           <button type="button" className="btn btn--outline hdr__gear" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
             <GearIcon />
           </button>
+          <SourceDot source={source} live={view?.live ?? false} />
           <Button variant="outline" size="sm" className="hdr__menu" onClick={() => setMenuOpen(true)}>
             <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>Menu
           </Button>

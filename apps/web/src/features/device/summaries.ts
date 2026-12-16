@@ -73,8 +73,11 @@ export function cardStatus(m: Mapping | undefined, capturing: boolean, connected
   return m.calibrated ? { label: 'calibrated', tone: 'ok' } : { label: 'uncalibrated', tone: 'warn' };
 }
 
-/** One line for the Settings Sound row. Volume is a percent of the hearing-safety cap. */
+/** Gain as a percent of the hearing-safety cap: the one way volume is shown (sliders and the Settings summary). */
+export const gainPct = (v: number) => `${Math.round((v / MAX_GAIN) * 100)}%`;
+
+/** One line for the Settings Sound row. */
 export function soundSummary({ audio, volume, heard }: { audio: string; volume: number; heard: boolean }) {
   if (audio !== 'running') return `Sound ${audio}. Press Check sound.`;
-  return heard ? `Sound on, volume ${Math.round((volume / MAX_GAIN) * 100)}%. Tone confirmed.` : 'Sound on, not confirmed yet.';
+  return heard ? `Sound on, volume ${gainPct(volume)}. Tone confirmed.` : 'Sound on, not confirmed yet.';
 }
