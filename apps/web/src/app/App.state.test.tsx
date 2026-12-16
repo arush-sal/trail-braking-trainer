@@ -21,6 +21,8 @@ vi.mock('../wasm/sessionBridge', async (orig) => ({
     presets: () => ({ apiVersion: 1, difficulties: {}, session: { rounds: 8, restMs: 5000, countdownMs: 3000, roundDurationMs: 10000 } }),
     validateDrill: () => ({ apiVersion: 1, events: [] }),
     results: () => fixture(),
+    previewSamples: () => ({ apiVersion: 1, timed: true, xUnit: 'ms', x: [0, 1000], values: { brake: [0.4, 0.4] }, phases: [] }),
+    subscribe: () => () => undefined,
     dispose: () => undefined,
   }),
 }));
@@ -120,20 +122,32 @@ it('the GT7 socket stays open across navigation and the sheet', async () => {
   expect((screen.getByLabelText('Collector URL') as HTMLInputElement).value).toBe('ws://127.0.0.1:9999/v1/inputs');
 });
 
-it('the session setup form survives navigation and the sheet', async () => {
+const openSession = async () => fireEvent.click(await screen.findByRole('button', { name: 'Change session' }, { timeout: 3000 }));
+const closeSession = () => fireEvent.click(within(screen.getByRole('dialog', { name: 'Session' })).getByRole('button', { name: 'Close' }));
+
+it('the session setup form survives navigation, the Menu sheet and closing/reopening the Change session sheet', async () => {
   history.replaceState(null, '', '/train');
   await renderApp();
-  fireEvent.click(await screen.findByRole('radio', { name: 'Guided' }, { timeout: 3000 }));
+  await openSession();
+  fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
+  fireEvent.change(screen.getByLabelText('Drill'), { target: { value: 'stage-bs' } });
   fireEvent.change(screen.getByLabelText('Rounds', { exact: true }), { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('switch', { name: 'Fluctuation alerts' }));
+  closeSession();
+  expect(screen.queryByRole('dialog')).toBeNull();
   tour('Train');
+  await waitFor(() => expect(screen.getByText(/rounds,/).closest('.setline')!.textContent).toMatch(/^Brake release into steering: 3 rounds/));
+  await openSession();
   expect((screen.getByRole('radio', { name: 'Guided' }) as HTMLInputElement).checked).toBe(true);
+  expect((screen.getByLabelText('Drill') as HTMLSelectElement).value).toBe('stage-bs');
   expect((screen.getByLabelText('Rounds', { exact: true }) as HTMLInputElement).value).toBe('3');
+  expect(screen.getByRole('switch', { name: 'Fluctuation alerts' }).getAttribute('aria-checked')).toBe('true');
 });
 
 it('results portalled into History survive navigation and the sheet', async () => {
   history.replaceState(null, '', '/train');
   await renderApp();
-  await screen.findByRole('radio', { name: 'Guided' }, { timeout: 3000 });
+  await screen.findByRole('button', { name: 'Change session' }, { timeout: 3000 });
   ctl.snap = { ...ctl.snap, state: 'COMPLETE', round: 1, rounds: 1, roundsDone: 1 };
   go('History');
   await waitFor(() => expect(region('History').getByRole('region', { name: 'Session results' })).toBeTruthy());

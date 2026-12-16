@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { WEBKIT_CSP } from './browsers';
-import { fakeGamepad, mapFakeBrake } from './input';
+import { fakeGamepad, mapFakeBrake, openCoreStatus, setupSession } from './input';
 import { extname, join, normalize } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -30,7 +30,7 @@ const headersFor = (rules: ReturnType<typeof loadRules>, path: string) =>
 
 async function serveDist(page: Page, tweakCsp: (csp: string) => string = (c) => c) {
   const rules = loadRules();
-  await page.route('http://localhost:4173/**', (route) => {
+  await page.route(`http://localhost:${process.env.E2E_PORT ?? 4173}/**`, (route) => {
     const path = new URL(route.request().url()).pathname;
     let file = join(DIST, normalize(path === '/' ? '/index.html' : path));
     try {
@@ -57,8 +57,10 @@ test('production bundle loads under the _headers CSP: WASM core and audio run; o
   await serveDist(page);
   const res = await page.goto('/train'); // deep link: SPA fallback serves index.html
   expect(res!.headers()['content-security-policy']).toContain("'wasm-unsafe-eval'");
-  await expect(page.getByTestId('wasm-version')).toHaveText(/^(?!--$)(?!error)\S.*/, { timeout: 10_000 });
-  await page.getByRole('button', { name: 'Enable session audio' }).click();
+  const sheet = await openCoreStatus(page); // the Change session <dialog> sheet, More options
+  await expect(sheet.getByTestId('wasm-version')).toHaveText(/^(?!--$)(?!error)\S.*/, { timeout: 10_000 });
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Enable sound' }).click();
   await expect(page.getByTestId('session-audio')).toHaveText('running');
   expect(await violations(page)).toEqual([]);
 
@@ -85,13 +87,20 @@ test('a gamepad session runs to the results graphs under the CSP without violati
   await page.goto('/device');
   await mapFakeBrake(page);
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
-  await page.getByRole('button', { name: 'Enable session audio' }).click();
-  await page.getByLabel('Rounds', { exact: true }).fill('1');
-  await page.getByLabel('Countdown (s)').fill('0');
-  await page.getByLabel('Round length (s)').fill('1');
-  await expect(page.getByRole('radio', { name: 'Guided' })).toBeVisible({ timeout: 10_000 });
+  await page.getByRole('button', { name: 'Enable sound' }).click();
+  await setupSession(page, { rounds: 1, countdown: 0, roundLength: 2 }); // the Change session sheet opens and closes
+  // The native More menu opens and closes (Esc returns focus to its button).
+  const hero = page.getByRole('region', { name: 'Session', exact: true });
+  await hero.getByRole('button', { name: 'More' }).click();
+  await expect(page.getByRole('menu', { name: 'More commands' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('menu')).toHaveCount(0);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('g');
+  // The live chart renders (per-frame SVG attribute writes) and the gauges fill via CSSOM.
+  await expect(page.locator('.train path.c-actual.c-b')).toHaveAttribute('d', /^M[\d.]+ [\d.]+L/, { timeout: 10_000 });
+  await expect(page.locator('.train .c-playhead-label text')).toHaveText(/^\d+\.\d s$/);
+  expect(await violations(page)).toEqual([]);
   await page.getByRole('link', { name: 'open History' }).click({ timeout: 20_000 });
   const results = page.getByRole('region', { name: 'Session results' });
   await expect(results).toBeVisible({ timeout: 20_000 });

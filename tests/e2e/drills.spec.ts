@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FIREFOX_PW_CRASH } from './browsers';
-import { driver } from './input';
+import { driver, setupSession, type SessionOptions } from './input';
 
 // Phase 4 "done when": hold, full-range sweep, progressive and multi-stage guided sessions run end
 // to end with the test input driver (tests/e2e/input.ts) following the target, and the results graph actual vs desired for every
@@ -28,15 +28,11 @@ async function begin(page: Page, follow: boolean, offset = 0) {
   await page.goto('/device');
   await driver(page, 'start', follow ? { follow: true, noise: 0, offset } : {});
   await go(page, 'Train');
-  await expect(page.getByRole('radio', { name: 'Guided' })).toBeVisible({ timeout: 15_000 });
 }
 
-async function run(page: Page) {
-  await page.getByLabel('Rounds', { exact: true }).fill('1');
-  await page.getByLabel('Countdown (s)').fill('0');
-  await expect(page.getByRole('region', { name: 'Session', exact: true }).getByRole('alert')).toHaveCount(0); // drill accepted (other alerts, e.g. slow input, are environment warnings)
-  await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled();
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+async function run(page: Page, o: SessionOptions = {}) {
+  await setupSession(page, { rounds: 1, countdown: 0, ...o }); // fails on a drill alert (other alerts, e.g. slow input, are environment warnings)
+  await expect(page.getByRole('region', { name: 'Session', exact: true }).getByRole('button', { name: /^Start/ })).not.toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 20_000 }).toBe('COMPLETE');
   await page.getByRole('link', { name: 'open History' }).click();
@@ -69,9 +65,7 @@ for (const d of TIMED) {
     test.setTimeout(60_000);
     const foreign = trackOrigins(page);
     await begin(page, true);
-    await page.getByRole('radio', { name: 'Guided' }).click();
-    await page.getByRole('combobox', { name: /^Drill/ }).selectOption(d.id);
-    await run(page);
+    await run(page, { guided: true, drill: d.id });
     for (const a of d.controls) {
       await expect(page.getByTestId(`path-${a}-desired`).first()).toHaveAttribute('d', /^M[\d.]/);
       await expect(page.getByTestId(`path-${a}-actual`).first()).toHaveAttribute('d', /^M[\d.]/);
@@ -85,9 +79,7 @@ for (const d of TIMED) {
 test('a constant +10 pp driver offset is measured as ~10 pp mean error with a positive bias', async ({ page }) => {
   test.setTimeout(60_000);
   await begin(page, true, 0.1);
-  await page.getByRole('radio', { name: 'Guided' }).click();
-  await page.getByRole('combobox', { name: /^Drill/ }).selectOption('hold-brake-40');
-  await run(page);
+  await run(page, { guided: true, drill: 'hold-brake-40' });
   const m = await metric(page, 'Accuracy', mae('brake'));
   expect(m).toBeGreaterThan(8);
   expect(m).toBeLessThan(12);
@@ -98,11 +90,7 @@ test('a source gap mid-round marks that attempt invalid; the retried attempt is 
   test.skip(browserName === 'firefox', FIREFOX_PW_CRASH);
   test.setTimeout(60_000);
   await begin(page, true);
-  await page.getByRole('radio', { name: 'Guided' }).click();
-  await page.getByRole('combobox', { name: /^Drill/ }).selectOption('hold-brake-40');
-  await page.getByLabel('Rounds', { exact: true }).fill('1');
-  await page.getByLabel('Countdown (s)').fill('0');
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await setupSession(page, { guided: true, drill: 'hold-brake-40', rounds: 1, countdown: 0 });
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1000);
@@ -125,9 +113,7 @@ test('self-paced hold completes automatically and reports timing as N/A', async 
   test.setTimeout(60_000);
   const foreign = trackOrigins(page);
   await begin(page, true);
-  await page.getByRole('radio', { name: 'Guided' }).click();
-  await page.getByRole('combobox', { name: /^Drill/ }).selectOption('hold-brake-40-sp');
-  await run(page);
+  await run(page, { guided: true, drill: 'hold-brake-40-sp' });
   await expect(metricSection(page, 'Timing').getByRole('cell').first()).toHaveText(/^N\/A/);
   expect(foreign()).toEqual([]);
 });
@@ -136,8 +122,7 @@ test('freeform session reports accuracy as N/A', async ({ page }) => {
   test.setTimeout(60_000);
   const foreign = trackOrigins(page);
   await begin(page, false);
-  await page.getByLabel('Round length (s)').fill('2');
-  await run(page);
+  await run(page, { roundLength: 2 });
   await expect(page.getByTestId('path-brake-actual').first()).toHaveAttribute('d', /^M[\d.]/);
   await expect(metricSection(page, 'Accuracy').getByRole('cell').first()).toHaveText(/^N\/A/);
   expect(foreign()).toEqual([]);

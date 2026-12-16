@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fakeGamepad, mapFakeBrake } from './input';
+import { fakeGamepad, mapFakeBrake, openCoreStatus } from './input';
 
 // Runs on the e2e-mode bundle and, via `make test-dist`, on the production bundle (no hooks):
 // input comes from a fake Gamepad through the real Gamepad adapter.
@@ -26,7 +26,9 @@ test('app loads, gamepad input reads live, WASM core reports a version, no third
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
   await expect(page.getByRole('heading', { name: 'Train', level: 1 })).toBeFocused();
 
-  const version = page.getByTestId('wasm-version');
+  // Core (WASM) status sits under Change session > More options once the core is ready.
+  const sheet = await openCoreStatus(page);
+  const version = sheet.getByTestId('wasm-version');
   await expect(version).toHaveText(/^(?!--$)(?!error)\S.*/, { timeout: 10_000 });
 
   await page.getByRole('button', { name: 'Run overhead benchmark' }).click();

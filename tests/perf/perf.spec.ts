@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'n
 import { cpus, platform, release } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { driver } from '../e2e/input';
+import { driver, openCoreStatus, setupSession } from '../e2e/input';
 
 // Proposed gross-regression budgets (docs/performance.md). Deliberately loose: they catch a 2-3x
 // regression, not noise. Tighten only after measuring on target hardware.
@@ -50,14 +50,19 @@ async function heapUsed(cdp: CDPSession, gc: boolean) {
   return { heap: m.JSHeapUsedSize!, task: m.TaskDuration!, script: m.ScriptDuration!, ts: m.Timestamp! };
 }
 
+/** Navigate, wait for the core (the session setup line appears when it is ready), then read Core (WASM) from the Train sheet. */
 async function coldStart(page: Page, path = '/') {
   await page.goto(path);
-  await page.waitForFunction(() => document.querySelector('[data-testid=wasm-status]')?.textContent === 'ready', null, { timeout: 30_000 });
-  return page.evaluate(() => {
+  await page.waitForFunction(() => !!document.querySelector('[data-view=train] .setline'), null, { timeout: 30_000 });
+  const t = await page.evaluate(() => {
     const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
-    const load = [...document.querySelectorAll('dt')].find((d) => d.textContent === 'Load time')?.nextElementSibling?.textContent ?? '';
-    return { readyMs: performance.now(), domContentLoadedMs: nav.domContentLoadedEventEnd, loadMs: nav.loadEventEnd, wasmLoadMs: parseFloat(load) };
+    return { readyMs: performance.now(), domContentLoadedMs: nav.domContentLoadedEventEnd, loadMs: nav.loadEventEnd };
   });
+  if (path !== '/train') await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
+  await openCoreStatus(page);
+  const load = await page.getByRole('dialog', { name: 'Session' }).locator('dt', { hasText: 'Load time' }).locator('xpath=following-sibling::dd[1]').textContent();
+  await page.keyboard.press('Escape');
+  return { ...t, wasmLoadMs: parseFloat(load ?? '') };
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -98,9 +103,10 @@ test('cold start: navigation to WASM ready (3 fresh contexts)', async ({ browser
 });
 
 test('cross-language overhead: validateFrame JS->Go->JS (existing benchmark button)', async ({ page }) => {
-  await coldStart(page, '/train'); // Core (WASM) status lives on Train
-  await page.getByRole('button', { name: 'Run overhead benchmark' }).click();
-  const text = (await page.getByTestId('wasm-bench').textContent())!;
+  await coldStart(page, '/train'); // Core (WASM) status lives on Train, under Change session > More options
+  const sheet = await openCoreStatus(page);
+  await sheet.getByRole('button', { name: 'Run overhead benchmark' }).click();
+  const text = (await sheet.getByTestId('wasm-bench').textContent())!;
   const m = /mean ([\d.]+) us, p95 ([\d.]+) us \(n=(\d+)\)/.exec(text);
   expect(m, text).not.toBeNull();
   report.crossLanguage = { meanUs: Number(m![1]), p95Us: Number(m![2]), n: Number(m![3]), note: 'p95 comes from a coarse (0.1-1 ms) browser timer' };
@@ -120,13 +126,9 @@ test(`representative ${ROUNDS}-round guided session (test driver): heap, CPU, lo
   await coldStart(page, '/device');
   await driver(page, 'start', { follow: true });
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
-  await page.getByRole('radio', { name: 'Guided' }).click({ timeout: 15_000 });
-  await page.getByRole('combobox', { name: /^Drill/ }).selectOption({ label: 'Full trail brake (timed, B+S+T)' });
-  await page.getByLabel('Rounds', { exact: true }).fill(String(ROUNDS));
-  await page.getByLabel('Rest (s)').fill('1');
-  await page.getByLabel('Countdown (s)').fill('1');
+  await setupSession(page, { guided: true, drill: { label: 'Full trail brake (timed, B+S+T)' }, rounds: ROUNDS, rest: 1, countdown: 1 });
   await expect(page.getByRole('alert')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Enable session audio' }).click();
+  await page.getByRole('button', { name: 'Enable sound' }).click();
   await expect(page.getByTestId('session-audio')).toHaveText('running');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 

@@ -73,14 +73,30 @@ it('expires stale input: a source that stops turns the readout to n/a', async ()
   expect(screen.getByTestId('rate').textContent).toBe('0 Hz');
 });
 
-it('inactive views stay mounted: the source keeps updating the Train readout', async () => {
+it('inactive views stay mounted: the source keeps updating the Train inputs', async () => {
   const { App } = await import('./App');
   render(<App />);
+  tick(1000); // Device is shown; Train is mounted but hidden
+  const inputs = document.querySelector('[data-view="train"] .inputs')!;
+  expect(inputs.closest('[hidden]')).toBeTruthy();
+  expect(inputs.querySelector('.irow[data-ch="brake"] .irow__v')!.textContent).toBe('40%');
   history.pushState(null, '', '/train');
   act(() => { window.dispatchEvent(new PopStateEvent('popstate')); });
   tick(1000);
-  expect(dd('Train', 'Brake')).toBe('40%');
+  expect(inputs.querySelector('.irow[data-ch="brake"] .irow__v')!.textContent).toBe('40%');
   expect(within(screen.getByRole('region', { name: 'Train' })).queryByText('Frame rate')).toBeNull();
+});
+
+it('the Train inputs read n/a, never 0, when the source stops', async () => {
+  const { App } = await import('./App');
+  history.replaceState(null, '', '/train');
+  render(<App />);
+  tick(1000);
+  const v = () => screen.getByRole('region', { name: 'Inputs' }).querySelector('.irow[data-ch="brake"] .irow__v')!.textContent;
+  expect(v()).toBe('40%');
+  ctl.on = false;
+  tick(1000);
+  expect(v()).toBe('n/a');
 });
 
 it('warns visibly when input arrives slowly (10 Hz), not at the normal rate', async () => {

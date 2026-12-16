@@ -66,6 +66,7 @@ export function createSessionRunner(o: RunnerOptions) {
   const now = o.now ?? (() => performance.now());
   const staleMs = o.staleMs ?? 250;
   let setup: Setup | null = null;
+  let active: Setup | null = null; // the setup the current/last session was started with
   let latest: InputFrame | null = null;
   let lossSent = false;
   let goodStreak = 0;
@@ -211,6 +212,7 @@ export function createSessionRunner(o: RunnerOptions) {
     const availableAxes = AXES.filter((a) => value(f, a) !== null);
     const r = bridge.start({ ...setup.config, availableAxes } as SessionConfig);
     if (r.error) throw new Error(r.error);
+    active = setup;
     tally = { completed: 0, skipped: 0, invalid: 0 };
     lossSent = false;
     const c = setup.config;
@@ -223,6 +225,7 @@ export function createSessionRunner(o: RunnerOptions) {
   // Start needs a valid, settled setup (configure(null) while the drill is invalid or validation is pending).
   const allowed = (cmd: Command) => ALLOWED[cmd].includes(bridge.getSnapshot().state) && (cmd !== 'start' || setup !== null);
   let lastError = '';
+  let failures = 0; // real rejections (core or start errors), for the UI's "Last command failed"
   const dispatcher = createDispatcher({
     allowed,
     now,
@@ -234,6 +237,7 @@ export function createSessionRunner(o: RunnerOptions) {
         if (r.error) throw new Error(r.error);
       } catch (e) {
         lastError = e instanceof Error ? e.message : String(e);
+        failures++;
         throw e;
       }
     },
@@ -244,8 +248,13 @@ export function createSessionRunner(o: RunnerOptions) {
     dispatcher,
     allowed,
     get lastError() { return lastError; },
+    get failures() { return failures; },
     /** null = no valid setup right now (invalid or still validating): start is refused aloud. */
     configure(s: Setup | null) { setup = s; },
+    /** The setup for the next start (null while invalid or validating). */
+    get setup() { return setup; },
+    /** The setup the current (or last) session started with; later edits never change it. */
+    get active() { return active; },
     /** Every frame from the active source, unfiltered (unavailable/stale included). */
     pushFrame(f: InputFrame) {
       latest = f;

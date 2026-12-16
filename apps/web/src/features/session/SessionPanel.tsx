@@ -1,29 +1,28 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Axis } from '../../input/types';
-import type { Command } from '../../controls/dispatcher';
 import type { Difficulty, Recommendation, SessionBridge, SessionResults, Snapshot } from '../../wasm/sessionBridge';
 import { ResultsView } from '../results/ResultsView';
 import type { AudioChoice, SessionRunner, Setup } from './sessionRunner';
 import { PRESETS } from '../drills/presets';
 import { LEGAL, SHORT, buildDrill, fromDrill, type FormState } from '../drills/form';
-import { DrillEditor, NumField, parseCoreError } from '../drills/DrillEditor';
+import { DrillEditor, FieldError, errId, parseCoreError } from '../drills/DrillEditor';
+import { Button, Disclosure, NumberStepper, SegmentedControl, Sheet, Switch } from '../../ui/components';
 import { SetupPreview, type PreviewSamples } from '../drills/SetupPreview';
 import { useDrillValidation } from '../drills/useDrillValidation';
-import { startHelp } from '../../app/recovery';
 
 // Freeform offers only the legal contiguous selections (spec 3.2); B+T is deliberately absent.
 const SELECTIONS: Axis[][] = LEGAL;
 const short = SHORT;
-const BUTTONS: [Command, string][] = [['start', 'Start'], ['pause', 'Pause'], ['resume', 'Resume'], ['complete', 'Complete round'], ['skip', 'Skip round'], ['stop', 'Stop']];
-const REFRESH_MS = 200; // 5 Hz; the panel is not required to be looked at
+const AUDIO_LABEL: Record<AudioChoice, string> = { dual: 'Dual tone', deviation: 'Deviation' };
+const REFRESH_MS = 200; // 5 Hz: only watches for finished rounds (results)
 const CUSTOM = 'custom';
 const EDIT_DEBOUNCE_MS = 150;
 // Results are fetched from the core once per finished round / session end (never per refresh).
 const resultsKey = (s: Snapshot) => (s.state === 'REST' || s.state === 'COMPLETE' || s.state === 'ABORTED' ? `${s.state}:${s.roundsDone}` : null);
 
 export type SessionPanelProps = {
-  runner: Pick<SessionRunner, 'configure' | 'getSnapshot' | 'lastError'> & { dispatcher: Pick<SessionRunner['dispatcher'], 'dispatch'> };
+  runner: Pick<SessionRunner, 'configure' | 'getSnapshot'>;
   bridge: Pick<SessionBridge, 'presets' | 'validateDrill' | 'results'>;
   /** Core sampler for the setup preview (bridge.previewSamples); without it the preview says it is unavailable. */
   previewSamples?: PreviewSamples;
@@ -31,10 +30,17 @@ export type SessionPanelProps = {
   resultsTarget?: HTMLElement | null;
   /** Told whether results exist whenever that changes (e.g. for the History empty state). */
   onResults?: (has: boolean) => void;
+  /** Core (WASM) status, shown under More options in the sheet. */
+  coreStatus?: ReactNode;
 };
 
-/** Setup + active view: freeform, or guided from the preset catalog / parameter editor. All commands go through the shared dispatcher. */
-export function SessionPanel({ runner, bridge, previewSamples, resultsTarget, onResults }: SessionPanelProps) {
+/**
+ * Session setup owner: freeform, or guided from the preset catalog / parameter editor. Renders the
+ * one-line summary plus a Change session sheet. The form state lives here, not in the sheet, so it
+ * survives closing the sheet and navigation; the runner is configured whether the sheet is open or not.
+ * Results are fetched once per finished round and portalled into History.
+ */
+export const SessionPanel = memo(function SessionPanel({ runner, bridge, previewSamples, resultsTarget, onResults, coreStatus }: SessionPanelProps) {
   const presets = useMemo(() => bridge.presets(), [bridge]);
   const defaults = presets.session ?? {};
   const [mode, setMode] = useState<'freeform' | 'guided'>('freeform');
@@ -47,8 +53,8 @@ export function SessionPanel({ runner, bridge, previewSamples, resultsTarget, on
   const [fluct, setFluct] = useState(false);
   const [spoken, setSpoken] = useState(true);
   const [roundS, setRoundS] = useState((defaults.roundDurationMs ?? 10000) / 1000);
-  const [snap, setSnap] = useState<Snapshot>(runner.getSnapshot());
-  const [err, setErr] = useState('');
+  const [open, setOpen] = useState(false);
+  const drillId = useId();
   const [results, setResults] = useState<SessionResults | null>(null);
   const resKey = useRef<string | null>(null);
   // Typing in the parameter editor is debounced; presets and the common numbers apply on the next tick.
@@ -89,8 +95,6 @@ export function SessionPanel({ runner, bridge, previewSamples, resultsTarget, on
   useEffect(() => {
     const id = setInterval(() => {
       const s = runner.getSnapshot();
-      setSnap(s);
-      setErr(runner.lastError);
       const k = resultsKey(s);
       if (k !== resKey.current) {
         resKey.current = k;
@@ -106,71 +110,70 @@ export function SessionPanel({ runner, bridge, previewSamples, resultsTarget, on
     };
   }, [runner, bridge, onResults]);
 
+  const summary = mode === 'freeform' ? `Freeform ${SELECTIONS[sel]!.join(' and ')}` : (drill.name ?? 'Guided drill');
+  const numErr = (path: string) => (coreError?.path === path ? { invalid: true, describedBy: errId(path) } : {});
   return (
-    <section aria-labelledby="session-h">
-      <h2 id="session-h">Session</h2>
-      <fieldset>
-        <legend>Mode</legend>
-        <label><input type="radio" name="mode" aria-label="Freeform" checked={mode === 'freeform'} onChange={() => setMode('freeform')} /> Freeform</label>
-        <label><input type="radio" name="mode" aria-label="Guided" checked={mode === 'guided'} onChange={() => setMode('guided')} /> Guided</label>
-      </fieldset>
-      {mode === 'freeform' ? (
-        <fieldset>
-          <legend>Controls (B = brake, S = steering, T = throttle; B+T is not a valid selection)</legend>
-          {SELECTIONS.map((c, i) => (
-            <label key={short(c)}><input type="radio" name="controls" aria-label={short(c)} checked={sel === i} onChange={() => setSel(i)} /> {short(c)}</label>
-          ))}
-        </fieldset>
-      ) : (
-        <>
-          <p>
-            <label>
-              Drill{' '}
-              <select value={presetId} onChange={(e) => (e.target.value === CUSTOM ? setPresetId(CUSTOM) : choosePreset(e.target.value))}>
-                {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.def.name} ({p.def.timing === 'timed' ? 'timed' : 'self-paced'}, {short(p.def.controls)})</option>)}
-                <option value={CUSTOM}>{form.name} (custom: {form.timing === 'timed' ? 'timed' : 'self-paced'}, {short(LEGAL[form.selection]!)})</option>
-              </select>
-            </label>
-          </p>
-          <p>{preset?.description ?? 'Custom drill built from the parameters below.'} Preset numbers are proposed examples, not coaching advice.</p>
-          <details>
-            <summary>Customize drill parameters</summary>
+    <>
+      <p className="setline">
+        <span className="setline__text"><strong>{summary}</strong>: {form.rounds} {form.rounds === 1 ? 'round' : 'rounds'}, {AUDIO_LABEL[audio].toLowerCase()}</span>
+        {blocked && drillError && <span className="setline__warn">Drill rejected: fix it under Change session.</span>}
+        <Button variant="outline" onClick={() => setOpen(true)}>Change session</Button>
+      </p>
+      <Sheet title="Session" open={open} onClose={() => setOpen(false)}>
+        <div className="sheet__group">
+          <h3 className="sheet__h">Drill</h3>
+          <SegmentedControl legend="Mode" name="mode" value={mode} onChange={setMode} options={[{ value: 'freeform', label: 'Freeform' }, { value: 'guided', label: 'Guided' }]} />
+          {mode === 'freeform' ? (
+            <>
+              <SegmentedControl legend="Controls" name="controls" value={String(sel)} onChange={(v) => setSel(Number(v))} options={SELECTIONS.map((c, i) => ({ value: String(i), label: short(c) }))} />
+              <p className="hint">B+T is not offered: overlap is what the trainer warns about.</p>
+            </>
+          ) : (
+            <>
+              <span className="field">
+                <label className="label" htmlFor={drillId}>Drill</label>
+                <select id={drillId} className="input" value={presetId} onChange={(e) => (e.target.value === CUSTOM ? setPresetId(CUSTOM) : choosePreset(e.target.value))}>
+                  {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.def.name} ({p.def.timing === 'timed' ? 'timed' : 'self-paced'}, {short(p.def.controls)})</option>)}
+                  <option value={CUSTOM}>{form.name} (custom: {form.timing === 'timed' ? 'timed' : 'self-paced'}, {short(LEGAL[form.selection]!)})</option>
+                </select>
+              </span>
+              <p className="hint">{preset?.description ?? 'Custom drill built from the parameters below.'} Preset numbers are proposed examples, not coaching advice.</p>
+              {drill.timing === 'selfPaced' && <p className="hint">Self-paced drill: audio gives position and movement feedback and an end-state cue. No live desired-vs-actual tone exists for a moving self-paced target; choose timed for that.</p>}
+              <SetupPreview def={drill} previewSamples={previewSamples} />
+            </>
+          )}
+          {drillError && guided && <p role="alert">Drill rejected by the core: {drillError}</p>}
+          {pending && guided && <p role="status">Checking drill...</p>}
+        </div>
+        {guided && (
+          <Disclosure summary="Customize drill parameters">
             <DrillEditor form={form} error={coreError} difficulties={presets.difficulties} onChange={(f) => { setDelayMs(EDIT_DEBOUNCE_MS); setForm(f); setPresetId(CUSTOM); }} />
-          </details>
-          <SetupPreview def={drill} previewSamples={previewSamples} />
-          {drill.timing === 'selfPaced' && <p>Self-paced drill: audio gives position and movement feedback and an end-state cue. No live desired-vs-actual tone exists for a moving self-paced target; choose timed for that.</p>}
-        </>
-      )}
-      {drillError && guided && <p role="alert">Drill rejected by the core: {drillError}</p>}
-      {pending && guided && <p role="status">Checking drill...</p>}
-      <fieldset>
-        <legend>Guided audio</legend>
-        <label><input type="radio" name="audio" aria-label="Dual tone" checked={audio === 'dual'} onChange={() => setAudio('dual')} /> Dual tone</label>
-        <label><input type="radio" name="audio" aria-label="Deviation" checked={audio === 'deviation'} onChange={() => setAudio('deviation')} /> Deviation</label>
-      </fieldset>
-      <p>
-        <label><input type="checkbox" checked={fluct} onChange={(e) => setFluct(e.target.checked)} /> Fluctuation alerts</label>{' '}
-        <label><input type="checkbox" checked={spoken} onChange={(e) => setSpoken(e.target.checked)} /> Spoken feedback</label>{' '}
-        <NumField label="Rounds" value={form.rounds} min={1} max={100} onChange={(v) => { setDelayMs(0); setForm({ ...form, rounds: Math.min(100, Math.max(1, v ?? 1)) }); }} path="rounds" error={coreError} />{' '}
-        <NumField label="Rest (s)" value={form.restS} min={0} max={600} step={0.5} onChange={(v) => { setDelayMs(0); setForm({ ...form, restS: Math.min(600, Math.max(0, v ?? 0)) }); }} path="restMs" error={coreError} />{' '}
-        <NumField label="Countdown (s)" value={form.countdownS} min={0} max={60} step={0.5} onChange={(v) => { setDelayMs(0); setForm({ ...form, countdownS: Math.min(60, Math.max(0, v ?? 0)) }); }} path="countdownMs" error={coreError} />{' '}
-        {mode === 'freeform' && <NumField label="Round length (s)" value={roundS} min={1} max={600} onChange={(v) => setRoundS(Math.min(600, Math.max(1, v ?? 1)))} />}
-      </p>
-      <p>
-        {BUTTONS.map(([c, label]) => (
-          <button key={c} type="button" disabled={c === 'start' && blocked} onClick={() => runner.dispatcher.dispatch(c, 'ui')}>{label}</button>
-        ))}
-      </p>
-      {err && <p role="status">Last command failed: {startHelp(err)}</p>}
-      <div aria-live="off">
-        <p className="big" data-testid="session-state">{snap.state}</p>
-        <p data-testid="session-status">
-          Round {snap.round} of {snap.rounds}, {snap.roundsDone} done. Primary: {snap.primary ?? 'n/a'}.
-        </p>
-      </div>
+          </Disclosure>
+        )}
+        <div className="sheet__group">
+          <h3 className="sheet__h">Sound</h3>
+          <SegmentedControl legend="Guided audio" name="audio" value={audio} onChange={setAudio} options={[{ value: 'dual', label: AUDIO_LABEL.dual }, { value: 'deviation', label: AUDIO_LABEL.deviation }]} />
+          <Switch label="Spoken feedback" checked={spoken} onChange={setSpoken} />
+        </div>
+        <div className="sheet__group">
+          <h3 className="sheet__h">Rounds</h3>
+          <div className="sheet__row">
+            <NumberStepper label="Rounds" value={form.rounds} min={1} max={100} onChange={(v) => { setDelayMs(0); setForm((f) => ({ ...f, rounds: v })); }} {...numErr('rounds')}><FieldError error={coreError} path="rounds" /></NumberStepper>
+            <NumberStepper label="Rest (s)" value={form.restS} min={0} max={600} step={0.5} onChange={(v) => { setDelayMs(0); setForm((f) => ({ ...f, restS: v })); }} {...numErr('restMs')}><FieldError error={coreError} path="restMs" /></NumberStepper>
+          </div>
+        </div>
+        <Disclosure summary="More options">
+          <div className="sheet__row">
+            <NumberStepper label="Countdown (s)" value={form.countdownS} min={0} max={60} step={0.5} onChange={(v) => { setDelayMs(0); setForm((f) => ({ ...f, countdownS: v })); }} {...numErr('countdownMs')}><FieldError error={coreError} path="countdownMs" /></NumberStepper>
+            {mode === 'freeform' && <NumberStepper label="Round length (s)" value={roundS} min={1} max={600} onChange={setRoundS} />}
+          </div>
+          <Switch label="Fluctuation alerts" checked={fluct} onChange={setFluct} />
+          {coreStatus}
+        </Disclosure>
+      </Sheet>
       {results && (resultsTarget
         ? createPortal(<ResultsView results={results} onApplyRecommendation={applyRecommendation} />, resultsTarget)
         : <ResultsView results={results} onApplyRecommendation={applyRecommendation} />)}
-    </section>
+    </>
   );
-}
+});

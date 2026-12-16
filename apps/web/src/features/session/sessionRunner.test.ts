@@ -423,3 +423,41 @@ describe('sessionRunner voice style', () => {
     expect(s.texts()).toEqual(['Round 1: completed.']);
   });
 });
+
+describe('sessionRunner active setup (Train hero reads it)', () => {
+  it('exposes the setup a session was started with, not later edits for the next session', () => {
+    const s = setup();
+    const a = { name: 'A', config: { controls: ['brake'] as const, session: { rounds: 1 } }, audioMode: 'dual' as const };
+    expect(s.runner.active).toBeNull();
+    s.runner.configure(a as never);
+    expect(s.runner.setup).toBe(a);
+    expect(s.runner.active).toBeNull(); // configured, not started
+    s.runner.pushFrame(frame(1000));
+    s.runner.dispatcher.dispatch('start', 'ui');
+    expect(s.runner.active).toBe(a);
+    const b = { ...a, name: 'B' };
+    s.runner.configure(b as never);
+    expect(s.runner.setup).toBe(b);
+    expect(s.runner.active).toBe(a);
+  });
+  it('a failed start keeps the previous active setup', () => {
+    const s = setup({ startError: 'nope' });
+    s.runner.configure({ name: 'A', config: { controls: ['brake'] }, audioMode: 'dual' });
+    s.runner.pushFrame(frame(1000));
+    s.runner.dispatcher.dispatch('start', 'ui');
+    expect(s.runner.active).toBeNull();
+  });
+});
+
+describe('sessionRunner failures counter', () => {
+  it('counts real rejections (core or start errors) so the UI can show each one once', () => {
+    const s = setup({ commandError: 'core said no' });
+    s.runner.configure({ name: 'A', config: { controls: ['brake'] }, audioMode: 'dual' });
+    expect(s.runner.failures).toBe(0);
+    s.runner.dispatcher.dispatch('start', 'ui'); // no live input -> start fails in prepare()
+    expect(s.runner.failures).toBe(1);
+    expect(s.runner.lastError).toMatch(/no live input/);
+    s.runner.dispatcher.dispatch('pause', 'ui'); // not allowed in IDLE: refused before the core, not a failure
+    expect(s.runner.failures).toBe(1);
+  });
+});

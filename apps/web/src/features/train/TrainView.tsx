@@ -1,0 +1,276 @@
+// Train view (Cockpit v3, DESIGN.md section 5): hero (stage chip, round, instruction, Next, commands),
+// the chart as the working surface, the Inputs panel and the one-line setup with its sheet. Session
+// state is read from the core snapshot (polled by App at 10 Hz); the trace is fed from the bridge's
+// step cadence and App's single ingestion boundary, so it keeps recording while this view is hidden.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Axis, InputFrame } from '../../input/types';
+import type { Command } from '../../controls/dispatcher';
+import type { Action, Bindings } from '../../controls/bindings';
+import type { SessionBridge, Snapshot } from '../../wasm/sessionBridge';
+import type { SessionRunner, Setup } from '../session/sessionRunner';
+import { SessionPanel } from '../session/SessionPanel';
+import { Button, Disclosure } from '../../ui/components';
+import { toast } from '../../ui/toast';
+import { Link } from '../../app/views';
+import { audioHelp, startHelp } from '../../app/recovery';
+import { StageChip } from './StageChip';
+import { MoreMenu, type MenuItem } from './MoreMenu';
+import { InputsPanel } from './InputsPanel';
+import { DeviationHeader, TrainChart, type TargetCurve } from './TrainChart';
+import { instruction, phaseAt, roundDurationMs, type ActiveConfig } from './instruction';
+import { deviation, overlapOf, type Values } from './live';
+import { createTrace, type Trace } from './trace';
+
+const FAIL_NOTE_MS = 6000;
+const SLOW_MS = 2000; // live summary and values table: at most every 2 s
+const IDLE_STATES = ['IDLE', 'COMPLETE', 'ABORTED'];
+const NAME: Record<Axis, string> = { brake: 'Brake', steering: 'Steering', throttle: 'Throttle' };
+const KEY_LABEL: Record<string, string> = { Space: 'Space', Escape: 'Esc', Enter: 'Enter' };
+const keyLabel = (code: string) => KEY_LABEL[code] ?? code.replace(/^(Key|Digit|Numpad)/, '');
+const KEY_ARIA: Record<string, string> = { Escape: 'Escape' };
+const pctText = (a: Axis, v: number | null) => (v === null ? 'n/a' : `${a === 'steering' && v > 0 ? '+' : ''}${Math.round(v * 100)}%`);
+
+type RunnerLike = Pick<SessionRunner, 'getSnapshot' | 'allowed' | 'dispatcher' | 'lastError'> & Partial<Pick<SessionRunner, 'setup' | 'active' | 'failures'>>;
+
+/** Key chip and aria-keyshortcuts for a command, from the live bindings (keys can be relearned). */
+export function keysFor(bindings: Pick<Bindings, 'list'> | null) {
+  const list = bindings?.list().keys ?? [];
+  const find = (...as: Action[]) => list.find((k) => as.includes(k.action))?.code;
+  const of = (...as: Action[]) => { const c = find(...as); return c ? { kbd: keyLabel(c), aria: KEY_ARIA[c] ?? keyLabel(c) } : { kbd: undefined, aria: undefined }; };
+  return { start: of('start'), pause: of('togglePause', 'pause'), resume: of('togglePause', 'resume'), complete: of('complete'), skip: of('skip'), stop: of('stop') };
+}
+
+/** The More menu items (also used by the phone command bar). */
+export function moreItems(runner: Pick<RunnerLike, 'allowed'> | null, keys: ReturnType<typeof keysFor>): MenuItem[] {
+  const ok = (c: Command) => runner?.allowed(c) ?? false;
+  return [
+    { id: 'start', label: 'Start', kbd: keys.start.kbd, disabled: !ok('start') },
+    { id: 'resume', label: 'Resume', kbd: keys.resume.kbd, disabled: !ok('resume') },
+    { id: 'complete', label: 'Complete round', kbd: keys.complete.kbd, disabled: !ok('complete') },
+    { id: 'skip', label: 'Skip round', kbd: keys.skip.kbd, disabled: !ok('skip') },
+  ];
+}
+
+const configOf = (s: Setup | null | undefined): ActiveConfig | null => (s ? (s.config as ActiveConfig) : null);
+const channelsOf = (c: ActiveConfig | null): Axis[] => (c ? ('drill' in c ? c.drill.controls : c.controls) : ['brake']);
+
+export type TrainViewProps = {
+  session: { runner: RunnerLike; bridge: SessionBridge } | null;
+  snap: Snapshot;
+  /** Latest live values (normalized; null = n/a), from App's display tick. */
+  values: Values;
+  getLatestFrame: () => InputFrame | null;
+  bindings: Pick<Bindings, 'list'> | null;
+  audioState: string;
+  audioInterrupted: boolean;
+  onEnableSound: () => void;
+  visible: boolean;
+  hasResults: boolean;
+  historyEl: HTMLElement | null;
+  onResults: (has: boolean) => void;
+  coreStatus: ReactNode;
+};
+
+export function TrainView(p: TrainViewProps) {
+  const { session, snap } = p;
+  const runner = session?.runner ?? null;
+  const [trace] = useState<Trace>(() => createTrace());
+  const [clock, setClock] = useState<{ countdown: number | null; restAt: number | null }>({ countdown: null, restAt: null });
+  const latest = useRef(p.getLatestFrame);
+  useEffect(() => { latest.current = p.getLatestFrame; });
+
+  // One subscription per bridge: trace + the stage clock (countdown seconds, rest start).
+  useEffect(() => {
+    if (!session?.bridge.subscribe) return;
+    return session.bridge.subscribe(({ events, snapshot }) => {
+      for (const e of events) {
+        if (e.kind === 'countdown') setClock((c) => ({ ...c, countdown: e.remaining }));
+        else if (e.kind === 'stateChanged') setClock((c) => ({ countdown: e.to === 'COUNTDOWN' ? null : c.countdown, restAt: e.to === 'REST' ? e.atMs : null }));
+      }
+      trace.step(snapshot, latest.current());
+    });
+  }, [session, trace]);
+
+  const state = snap.state;
+  const idle = IDLE_STATES.includes(state);
+  // The chart and inputs follow the running session's drill; at idle, the configured next one.
+  const running = configOf(runner?.active);
+  const shownCfg = state === 'IDLE' ? configOf(runner?.setup) : (running ?? configOf(runner?.setup));
+  const keys = keysFor(p.bindings);
+  const say = instruction(snap, state === 'IDLE' ? null : running, { resumeKey: keys.resume.kbd });
+  const channels = channelsOf(shownCfg);
+  const chKey = channels.join();
+  const drill = shownCfg && 'drill' in shownCfg ? shownCfg.drill : null;
+  const drillKey = drill ? JSON.stringify(drill) : '';
+  const preview = session?.bridge.previewSamples;
+  const targetCurve = useMemo<TargetCurve | null>(() => {
+    if (!drill || drill.timing !== 'timed' || !preview) return null;
+    try {
+      const r = preview(drill, 200);
+      return r.error || !r.timed ? null : { x: r.x, values: r.values };
+    } catch {
+      return null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the drill's content
+  }, [drillKey, preview]);
+  const durationMs = shownCfg ? roundDurationMs(shownCfg) : null;
+  const tolJson = JSON.stringify(snap.tolerance ?? (drill ? Object.fromEntries(drill.controls.map((a) => [a, drill.controlTolerance?.[a] ?? drill.tolerance ?? 0.08])) : {}));
+  const tolerance = useMemo(() => JSON.parse(tolJson) as Partial<Record<Axis, number>>, [tolJson]);
+
+  // Pause freezes the displayed values; source loss shows n/a (the frame is gone).
+  // Pause freezes what is shown: the values and the last deviation readout.
+  const last = trace.last();
+  const liveDev = deviation(snap, last);
+  const [frozen, setFrozen] = useState({ values: p.values, dev: liveDev });
+  if (state !== 'PAUSED' && (frozen.values !== p.values || frozen.dev?.pp !== liveDev?.pp || frozen.dev?.inTol !== liveDev?.inTol)) setFrozen({ values: p.values, dev: liveDev });
+  const values = state === 'PAUSED' ? frozen.values : p.values;
+  const dev = state === 'PAUSED' ? frozen.dev : liveDev;
+  const overlap = overlapOf(values);
+  const targets = state === 'ACTIVE' ? (snap.target?.values ?? (snap.selfPaced ? snap.terminalTargets : undefined) ?? null) : state === 'COUNTDOWN' && drill?.phases[0]?.targets ? Object.fromEntries(Object.entries(drill.phases[0].targets).map(([a, r]) => [a, r!.from])) : null;
+
+  // "Last command failed": only on a real rejection (the runner counts them): a toast plus a 6 s note.
+  const failures = runner?.failures ?? 0;
+  const seenFailures = useRef(failures);
+  const failTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [failNote, setFailNote] = useState('');
+  useEffect(() => {
+    const grew = failures > seenFailures.current;
+    seenFailures.current = failures;
+    if (!grew || !runner) return;
+    const msg = startHelp(runner.lastError);
+    toast({ title: 'Last command failed', body: msg, tone: 'err' });
+    setFailNote(msg);
+    clearTimeout(failTimer.current);
+    failTimer.current = setTimeout(() => setFailNote(''), FAIL_NOTE_MS);
+  }, [failures, runner]);
+  useEffect(() => () => clearTimeout(failTimer.current), []);
+
+  // Slow lane: polite value summary and the values table, at most every 2 s.
+  const [slow, setSlow] = useState(0);
+  useEffect(() => { const id = setInterval(() => setSlow((n) => n + 1), SLOW_MS); return () => clearInterval(id); }, []);
+  const summary = useMemo(() => {
+    if (state !== 'ACTIVE') return '';
+    const d = dev ? `${NAME[dev.axis]} ${dev.pp > 0 ? '+' : ''}${dev.pp} pp, ${dev.inTol ? 'in tolerance' : 'outside'}. ` : '';
+    return `${d}${channels.map((a) => `${NAME[a]} ${pctText(a, values[a])}`).join(', ')}.`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshed on the slow tick only
+  }, [slow, state]);
+  const table = useMemo(() => valuesTable(trace, targetCurve, channels, durationMs ?? (last ? Math.ceil(last.t / 1000) * 1000 : 0)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshed on the slow tick only
+    [slow, targetCurve, chKey]);
+
+  const can = (c: Command) => runner?.allowed(c) ?? false;
+  const run = (c: string) => runner?.dispatcher.dispatch(c as Command, 'ui');
+  const holding = state === 'PAUSED' || state === 'SOURCE_LOST';
+  const soundLocked = p.audioState !== 'running';
+  const help = audioHelp(p.audioState as Parameters<typeof audioHelp>[0], p.audioInterrupted);
+  const lost = state === 'SOURCE_LOST';
+  const phase = drill && state === 'ACTIVE' && drill.timing === 'timed' ? phaseAt(drill, snap.elapsedMs ?? 0) : state === 'COUNTDOWN' ? 0 : -1;
+  const [lead, tail] = splitEm(say.text, say.em);
+
+  return (
+    <div className="train" data-state={state.toLowerCase()} data-overlap={overlap ? '1' : '0'}>
+      <section className="hero" aria-label="Session">
+        <div className="hero__top">
+          <StageChip state={state} countdown={clock.countdown} restLeft={restLeft(clock.restAt, running)} round={snap.round} rounds={snap.rounds} />
+          {state !== 'IDLE' && <p className="hero__round">Round <span className="num">{snap.round}</span> of <span className="num">{snap.rounds}</span></p>}
+        </div>
+        <div className="hero__say">
+          <p className="instruction">{lead}<em>{say.em}</em>{tail}</p>
+          {say.next && <p className="next">Next: {say.next.charAt(0).toLowerCase() + say.next.slice(1)}</p>}
+          {p.hasResults && <p className="next">Results ready: <Link to="/history">open History</Link></p>}
+        </div>
+        <div className={idle ? 'hero__keys' : 'hero__keys is-running'}>
+          {idle ? (
+            <Button keycap="signal" keycapSize="lg" kbd={keys.start.kbd} aria-keyshortcuts={keys.start.aria} aria-disabled={!can('start')} onClick={() => run('start')}>Start</Button>
+          ) : (
+            <>
+              {holding
+                ? <Button keycap="signal" keycapSize="lg" kbd={keys.resume.kbd} aria-keyshortcuts={keys.resume.aria} aria-disabled={!can('resume')} onClick={() => run('resume')}>Resume</Button>
+                : <Button keycap="signal" keycapSize="lg" kbd={keys.pause.kbd} aria-keyshortcuts={keys.pause.aria} aria-disabled={!can('pause')} onClick={() => run('pause')}>Pause</Button>}
+              <Button keycap="danger" keycapSize="lg" kbd={keys.stop.kbd} aria-keyshortcuts={keys.stop.aria} onClick={() => run('stop')}>Stop</Button>
+            </>
+          )}
+          <MoreMenu items={moreItems(runner, keys)} onSelect={run} className="hero__more" />
+          {failNote && <p className="hero__fail">Last command failed: {failNote}</p>}
+        </div>
+        {lost && <p className="hero__alert" role="alert">Input lost. Check the connection; the round restarts when input returns.</p>}
+        <div className="hero__sound">
+          {soundLocked && <Button variant="primary" onClick={p.onEnableSound}>Enable sound</Button>}
+          <span className={soundLocked ? 'sound sound--off' : 'sound'}><span className="lamp" aria-hidden="true" />Sound <span data-testid="session-audio">{p.audioState}</span></span>
+        </div>
+        {help && <p className="hero__alert" role="alert">{help}</p>}
+      </section>
+
+      <div className="work">
+        <section className="chartp" aria-labelledby="h-chart">
+          <h2 id="h-chart" className="sr-only">Target vs actual</h2>
+          <DeviationHeader dev={dev} overlap={overlap} />
+          <TrainChart
+            channels={channels} drill={drill} durationMs={durationMs} targetCurve={targetCurve} tolerance={tolerance} trace={trace}
+            live={p.visible} playhead={state === 'ACTIVE' || holding ? 'live' : state === 'REST' || state === 'COMPLETE' || state === 'ABORTED' ? 'none' : 'zero'} currentPhase={phase}
+          />
+          <Disclosure summary="Chart details" className="chartp__details">
+            <ul className="legend" aria-label="Legend">
+              <li><svg className="legend__sw" viewBox="0 0 24 8" aria-hidden="true"><line className="lg-target" x1="0" y1="4" x2="24" y2="4" /></svg>Target (dashed)</li>
+              <li><svg className="legend__sw" viewBox="0 0 24 8" aria-hidden="true"><line className="lg-actual" x1="0" y1="4" x2="24" y2="4" /></svg>You (solid)</li>
+              {targetCurve && <li><span className="legend__band" aria-hidden="true" />Tolerance band</li>}
+              {channels.map((a) => <li key={a}><span className={`ch ch--${a[0]}`} aria-hidden="true">{a[0]!.toUpperCase()}</span>{NAME[a]}</li>)}
+            </ul>
+            {table.cols.length > 0 ? (
+              <div className="values" role="region" aria-label="Values table" tabIndex={0}>
+                <table className="table">
+                  <caption className="values__cap">Values every 0.5 s (this round)</caption>
+                  <thead><tr><th scope="col">Time (s)</th>{table.cols.map((t) => <th key={t} scope="col">{(t / 1000).toFixed(1)}</th>)}</tr></thead>
+                  <tbody>{table.rows.map(([h, ...vs]) => <tr key={h}><th scope="row">{h}</th>{vs.map((v, i) => <td key={i}>{v}</td>)}</tr>)}</tbody>
+                </table>
+              </div>
+            ) : <p className="hint">No values yet: they appear once a round runs.</p>}
+          </Disclosure>
+          <p className="sr-only" role="status">{summary}</p>
+        </section>
+        <InputsPanel channels={channels} values={values} targets={targets} overlap={overlap} />
+      </div>
+
+      {session ? (
+        <SessionPanel
+          runner={session.runner as SessionRunner} bridge={session.bridge} previewSamples={session.bridge.previewSamples}
+          resultsTarget={p.historyEl} onResults={p.onResults} coreStatus={p.coreStatus}
+        />
+      ) : (
+        <section className="nocore" aria-labelledby="session-h">
+          <h2 id="session-h">Session</h2>
+          <p>Sessions need the training core (WASM). It is loading, or it failed: see Core (WASM) below for the reason and Retry.</p>
+          {p.coreStatus}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function restLeft(at: number | null, c: ActiveConfig | null): number | null {
+  if (at === null) return null;
+  const ms = (c && ('drill' in c ? c.drill.restMs : c.session?.restMs)) ?? 5000;
+  return Math.max(0, Math.ceil((ms - (performance.now() - at)) / 1000));
+}
+
+function splitEm(text: string, em: string): [string, string] {
+  const i = text.indexOf(em);
+  return i < 0 ? [text, ''] : [text.slice(0, i), text.slice(i + em.length)];
+}
+
+/** Values table (transposed: one column per 0.5 s) from the trace and the target curve. */
+function valuesTable(trace: Trace, curve: TargetCurve | null, channels: Axis[], durationMs: number) {
+  const cols: number[] = [];
+  if (!trace.t.length && !curve) return { cols, rows: [] as string[][] };
+  for (let t = 0; t <= durationMs + 1; t += 500) cols.push(t);
+  const at = (ts: number[], t: number) => { let i = -1; for (let j = 0; j < ts.length && ts[j]! <= t; j++) i = j; return i; };
+  const lastT = trace.t.at(-1) ?? -1;
+  const rows: string[][] = [];
+  for (const a of channels) {
+    const L = a[0]!.toUpperCase();
+    const vs = curve?.values[a];
+    if (vs) rows.push([`${L} target`, ...cols.map((t) => { const i = at(curve!.x, t); return i < 0 ? '-' : pctText(a, vs[i]!); })]);
+    rows.push([`${L} you`, ...cols.map((t) => { if (t > lastT) return '-'; const i = at(trace.t, t); return i < 0 ? '-' : pctText(a, trace.actual[a][i]!); })]);
+  }
+  return { cols, rows };
+}

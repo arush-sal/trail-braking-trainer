@@ -1,22 +1,23 @@
-import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { InputFrame } from '../input/types';
 import { DevicesPanel } from '../features/devices/DevicesPanel';
 import { AudioCheck } from '../features/audio/AudioCheck';
 import { SonifyCheck } from '../features/audio/SonifyCheck';
 import { ControlsPanel } from '../features/controls/ControlsPanel';
-import { SessionPanel } from '../features/session/SessionPanel';
+import { TrainView, keysFor, moreItems } from '../features/train/TrainView';
+import { MoreMenu } from '../features/train/MoreMenu';
 import { createSessionRunner, type SessionRunner } from '../features/session/sessionRunner';
 import { WasmStatus } from '../wasm/WasmStatus';
 import { coreBridge } from '../wasm/coreBridge';
 import { createSessionBridge, type SessionBridge } from '../wasm/sessionBridge';
 import { createServices } from './services';
-import { audioHelp, slowInputHelp } from './recovery';
+import { slowInputHelp } from './recovery';
 import { Gt7Panel } from '../input/gt7/Gt7Panel';
 import { ROUTES, usePath, type Path } from './route';
 import { GuideContent, Link, MainContent } from './views';
 import { Button, Chev, Sheet } from '../ui/components';
 import { Toaster } from '../ui/toast';
-import type { SessionState } from '../wasm/sessionBridge';
+import type { SessionState, Snapshot } from '../wasm/sessionBridge';
 
 const VERSION = import.meta.env.VITE_APP_VERSION ?? 'dev';
 const COMMIT = (import.meta.env.VITE_APP_COMMIT ?? 'unknown').slice(0, 7);
@@ -32,9 +33,11 @@ type SourceKind = 'gamepad' | 'gt7' | 'test';
 const SOURCE_LABEL: Record<SourceKind, string> = { gamepad: 'Gamepad / wheel', gt7: 'GT7 collector', test: 'Test driver' };
 const RUNNING: SessionState[] = ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'PAUSED', 'REST', 'SOURCE_LOST'];
 
+/** Normalized live values (null = unavailable, rendered n/a, never 0: spec 4.1) and the frame rate. */
 type View = { brake: number | null; steering: number | null; throttle: number | null; hz: number };
-// Unavailable channels stay null and render as n/a, never 0 (spec 4.1).
 const pct = (v: number | null) => (v === null ? null : Math.round(v * 100));
+const IDLE_SNAP: Snapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
+const NO_VALUES = { brake: null, steering: null, throttle: null };
 const show = (v: number | null, signed = false) =>
   v === null ? 'n/a' : `${signed && v > 0 ? '+' : ''}${v}%`;
 const APP_NAME = 'Trail Braking Trainer';
@@ -54,11 +57,11 @@ function Readout({ view, rate }: { view: View | null; rate?: boolean }) {
   return (
     <dl className="readout" aria-live="off">
       <dt>Brake</dt>
-      <dd>{view ? show(view.brake) : '--'}</dd>
+      <dd>{view ? show(pct(view.brake)) : '--'}</dd>
       <dt>Steering</dt>
-      <dd>{view ? show(view.steering, true) : '--'}</dd>
+      <dd>{view ? show(pct(view.steering), true) : '--'}</dd>
       <dt>Throttle</dt>
-      <dd>{view ? show(view.throttle) : '--'}</dd>
+      <dd>{view ? show(pct(view.throttle)) : '--'}</dd>
       {rate && (
         <>
           <dt>Frame rate</dt>
@@ -83,7 +86,8 @@ export function SourcePill({ source }: { source: SourceKind }) {
 export function App() {
   const [source, setSource] = useState<SourceKind>('gamepad');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [runState, setRunState] = useState<SessionState>('IDLE');
+  const [snap, setSnap] = useState<Snapshot>(IDLE_SNAP);
+  const runState: SessionState = snap.state;
   const [view, setView] = useState<View | null>(null);
   const [svc] = useState(() => createServices());
   const [session, setSession] = useState<{ runner: SessionRunner; bridge: SessionBridge } | null>(null);
@@ -170,10 +174,10 @@ export function App() {
       }
       setView(
         f
-          ? { brake: pct(f.brake.normalized), steering: pct(f.steering.normalized), throttle: pct(f.throttle.normalized), hz }
+          ? { brake: f.brake.available ? f.brake.normalized : null, steering: f.steering.available ? f.steering.normalized : null, throttle: f.throttle.available ? f.throttle.normalized : null, hz }
           : { brake: null, steering: null, throttle: null, hz },
       );
-      setRunState(svc.runnerRef.current?.getSnapshot().state ?? 'IDLE');
+      setSnap(svc.runnerRef.current?.getSnapshot() ?? IDLE_SNAP);
     }, DISPLAY_MS);
     return () => clearInterval(tick);
   }, [source, getLatestFrame, svc]);
@@ -200,7 +204,9 @@ export function App() {
     }
   }, [svc, onFrame]);
 
-  const dispatch = (c: 'pause' | 'resume' | 'stop') => svc.runnerRef.current?.dispatcher.dispatch(c, 'ui');
+  const dispatch = (c: string) => svc.runnerRef.current?.dispatcher.dispatch(c as 'pause', 'ui');
+  const keys = keysFor(svc.bindings);
+  const coreStatus = useMemo(() => <WasmStatus />, []);
   const closeMenu = () => setMenuOpen(false);
   const pill = <SourcePill source={source} />;
 
@@ -283,34 +289,12 @@ export function App() {
         </View>
 
         <View at="/train" path={path} title="Train">
-          <p>
-            <button type="button" onClick={() => void svc.sonify.unlock()}>
-              Enable session audio
-            </button>{' '}
-            Session audio: <strong data-testid="session-audio">{audioState}</strong>
-          </p>
-          {audioHelp(audioState, svc.sonify.interrupted) && <p role="alert">{audioHelp(audioState, svc.sonify.interrupted)}</p>}
-          <Readout view={view} />
-          {hasResults && (
-            <p>
-              Results are ready: <Link to="/history">open History</Link>.
-            </p>
-          )}
-          {session ? (
-            <SessionPanel
-              runner={session.runner}
-              bridge={session.bridge}
-              previewSamples={session.bridge.previewSamples}
-              resultsTarget={historyEl}
-              onResults={setHasResults}
-            />
-          ) : (
-            <section aria-labelledby="session-h">
-              <h2 id="session-h">Session</h2>
-              <p>Sessions need the training core (WASM). It is loading, or it failed: see Core (WASM) at the end of this page for the reason and Retry.</p>
-            </section>
-          )}
-          <WasmStatus />
+          <TrainView
+            session={session} snap={snap} values={view ?? NO_VALUES} getLatestFrame={getLatestFrame} bindings={svc.bindings}
+            audioState={audioState} audioInterrupted={svc.sonify.interrupted} onEnableSound={() => void svc.sonify.unlock()}
+            visible={path === '/train'} hasResults={hasResults} historyEl={historyEl} onResults={setHasResults}
+            coreStatus={coreStatus}
+          />
         </View>
 
         <View at="/history" path={path} title="History">
@@ -335,6 +319,7 @@ export function App() {
           {runState === 'PAUSED'
             ? <Button keycap="signal" onClick={() => dispatch('resume')}>Resume</Button>
             : <Button keycap="signal" onClick={() => dispatch('pause')}>Pause</Button>}
+          <MoreMenu items={moreItems(svc.runnerRef.current, keys)} onSelect={dispatch} up className="cmdbar__more" />
           <Button keycap="danger" onClick={() => dispatch('stop')}>Stop</Button>
         </div>
       )}

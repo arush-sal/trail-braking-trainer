@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FIREFOX_VOICE_DOM } from './browsers';
-import { driver } from './input';
+import { driver, setupSession } from './input';
 
 // Phase 3 "done when": a synthetic input (the e2e test driver, tests/e2e/input.ts) completes a multi-round session eyes-free; overlap alerts
 // immediately and the session continues; commands work from the keyboard without visible controls.
@@ -34,14 +34,10 @@ async function setup(page: Page, drill: string, rounds: number, followOffset = 0
   // there so the summary assertions run; Chromium keeps the default (local voices only).
   if (page.context().browser()?.browserType().name() !== 'chromium') await page.getByRole('checkbox', { name: /Allow network voices/ }).check();
   await go(page, 'Train');
-  await page.getByRole('radio', { name: 'Guided' }).click({ timeout: 15_000 });
-  await page.getByRole('combobox', { name: /^Drill/ }).selectOption({ label: drill });
-  await page.getByLabel('Rounds', { exact: true }).fill(String(rounds));
-  await page.getByLabel('Rest (s)').fill('1');
-  await page.getByLabel('Countdown (s)').fill('1');
-  await expect(page.getByRole('region', { name: 'Session', exact: true }).getByRole('alert')).toHaveCount(0); // drill accepted
-  await page.getByRole('button', { name: 'Enable session audio' }).click();
+  await setupSession(page, { guided: true, drill: { label: drill }, rounds, rest: 1, countdown: 1 }); // fails on a drill alert
+  await page.getByRole('button', { name: 'Enable sound' }).click();
   await expect(page.getByTestId('session-audio')).toHaveText('running');
+  await expect(page.getByRole('button', { name: 'Enable sound' })).toHaveCount(0); // running: only a subtle state
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 }
 

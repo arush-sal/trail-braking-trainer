@@ -43,3 +43,46 @@ export async function mapFakeBrake(page: Page) {
   await brake.selectOption({ index: 1 });
   await expect(page.getByTestId('norm-brake')).toHaveText(/^\d+%$/);
 }
+
+export type SessionOptions = {
+  guided?: boolean;
+  /** Preset id (option value) or { label }. */
+  drill?: string | { label: string };
+  rounds?: number;
+  rest?: number;
+  countdown?: number;
+  /** Freeform round length (s). */
+  roundLength?: number;
+};
+
+/**
+ * Train: set the next session up in the Change session sheet (countdown and round length sit under
+ * More options), check the core accepted it, close the sheet with Esc and drop focus so later keys
+ * go to the page shortcuts. The form lives outside the sheet, so it survives the close.
+ */
+export async function setupSession(page: Page, o: SessionOptions) {
+  await page.getByRole('button', { name: 'Change session' }).click({ timeout: 15_000 });
+  const sheet = page.getByRole('dialog', { name: 'Session' });
+  if (o.guided) await sheet.getByText('Guided', { exact: true }).click();
+  if (o.drill) await sheet.getByLabel('Drill', { exact: true }).selectOption(o.drill);
+  if (o.rounds !== undefined) await sheet.getByLabel('Rounds', { exact: true }).fill(String(o.rounds));
+  if (o.rest !== undefined) await sheet.getByLabel('Rest (s)', { exact: true }).fill(String(o.rest));
+  if (o.countdown !== undefined || o.roundLength !== undefined) {
+    await sheet.getByText('More options', { exact: true }).click();
+    if (o.countdown !== undefined) await sheet.getByLabel('Countdown (s)', { exact: true }).fill(String(o.countdown));
+    if (o.roundLength !== undefined) await sheet.getByLabel('Round length (s)', { exact: true }).fill(String(o.roundLength));
+  }
+  await expect(sheet.getByText('Checking drill...')).toHaveCount(0);
+  await expect(sheet.getByRole('alert')).toHaveCount(0); // drill accepted by the core
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
+
+/** Train: open Change session > More options, where Core (WASM) lives once the core is ready. Returns the sheet. */
+export async function openCoreStatus(page: Page) {
+  await page.getByRole('button', { name: 'Change session' }).click({ timeout: 15_000 });
+  const sheet = page.getByRole('dialog', { name: 'Session' });
+  await sheet.getByText('More options', { exact: true }).click();
+  return sheet;
+}

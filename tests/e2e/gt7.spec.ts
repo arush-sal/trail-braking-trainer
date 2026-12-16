@@ -6,7 +6,8 @@ import type { MockCollector, MockCollectorOptions } from '../mock-collector/serv
 // Dynamic import: Playwright loads specs as CJS, and the mock is ESM (uses import.meta).
 const startMockCollector = async (o: MockCollectorOptions) => (await import('../mock-collector/server.mjs')).startMockCollector(o);
 
-const PAGE_ORIGIN = 'http://localhost:4173';
+// The page origin the collector must allow: the preview server (playwright.config.ts, E2E_PORT).
+const PAGE_ORIGIN = `http://localhost:${process.env.E2E_PORT ?? 4173}`;
 let mock: MockCollector | undefined;
 test.afterEach(async () => {
   await mock?.close();

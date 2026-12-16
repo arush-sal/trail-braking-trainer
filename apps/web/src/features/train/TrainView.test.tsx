@@ -1,0 +1,123 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { Snapshot } from '../../wasm/sessionBridge';
+import { DEFAULT_KEYS } from '../../controls/bindings';
+import { Toaster, clearToasts } from '../../ui/toast';
+import { PRESETS } from '../drills/presets';
+import { TrainView, type TrainViewProps } from './TrainView';
+
+afterEach(() => {
+  cleanup();
+  act(() => clearToasts());
+  vi.useRealTimers();
+});
+
+const snap = (s: Partial<Snapshot> = {}): Snapshot => ({ apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0, ...s });
+const bindings = { list: () => ({ keys: Object.entries(DEFAULT_KEYS).map(([code, action]) => ({ code, action })), buttons: [] }) };
+const drill = PRESETS.find((p) => p.id === 'stage-bs')!.def;
+
+function runner(o: { failures?: number; lastError?: string; allowed?: (c: string) => boolean } = {}) {
+  const dispatched: string[] = [];
+  const setup = { name: 'Brake release into steering', audioMode: 'dual' as const, config: { drill } };
+  return {
+    dispatched,
+    r: {
+      getSnapshot: () => snap(), allowed: o.allowed ?? (() => true), lastError: o.lastError ?? '', failures: o.failures ?? 0,
+      setup, active: setup,
+      dispatcher: { dispatch: (c: string) => (dispatched.push(c), { ok: true as const }) },
+    },
+  };
+}
+const props = (o: Partial<TrainViewProps> = {}): TrainViewProps => ({
+  session: null, snap: snap(), values: { brake: 0.2, steering: 0.1, throttle: 0 }, getLatestFrame: () => null, bindings,
+  audioState: 'locked', audioInterrupted: false, onEnableSound: () => undefined, visible: true, hasResults: false,
+  historyEl: null, onResults: () => undefined, coreStatus: <p>core status</p>, ...o,
+});
+// SessionPanel needs a real bridge; the hero is what is under test here.
+vi.mock('../session/SessionPanel', () => ({ SessionPanel: () => <p>setup line</p> }));
+const hero = () => within(screen.getByRole('region', { name: 'Session' }));
+
+describe('TrainView hero', () => {
+  it('idle: no chip, "Press Start", one large Start (G) keycap in place of Pause/Stop, More menu', () => {
+    const { r, dispatched } = runner();
+    render(<TrainView {...props({ session: { runner: r, bridge: {} as never } })} />);
+    expect(document.querySelector<HTMLElement>('.stage')!.hidden).toBe(true);
+    expect(hero().getByText(/when you're ready/).textContent).toBe("Press Start when you're ready");
+    const start = hero().getByRole('button', { name: /^Start/ });
+    expect(start.getAttribute('aria-keyshortcuts')).toBe('G');
+    expect(start.querySelector('kbd')!.textContent).toBe('G');
+    expect(hero().queryByRole('button', { name: /^Pause/ })).toBeNull();
+    expect(hero().queryByRole('button', { name: /^Stop/ })).toBeNull();
+    fireEvent.click(start);
+    expect(dispatched).toEqual(['start']);
+    expect(hero().getByRole('button', { name: 'More' })).toBeTruthy();
+  });
+
+  it('active: chip, round, the drill instruction and Next, Pause (Space) and Stop (Esc)', () => {
+    const { r, dispatched } = runner();
+    render(<TrainView {...props({ session: { runner: r, bridge: {} as never }, snap: snap({ state: 'ACTIVE', round: 3, rounds: 8, elapsedMs: 2400 }) })} />);
+    expect(document.querySelector<HTMLElement>('.stage')!.dataset.stage).toBe('active');
+    expect(hero().getByText(/Round/).textContent).toBe('Round 3 of 8');
+    expect(document.querySelector('.instruction')!.textContent).toBe('Release brake 60 to 0 while steering to +50');
+    expect(document.querySelector('.instruction em')!.textContent).toBe('Release brake 60 to 0');
+    expect(document.querySelector('.next')!.textContent).toBe('Next: steering to +50 and hold at 3.5 s');
+    const pause = hero().getByRole('button', { name: /^Pause/ });
+    expect(pause.getAttribute('aria-keyshortcuts')).toBe('Space');
+    expect(hero().getByRole('button', { name: /^Stop/ }).getAttribute('aria-keyshortcuts')).toBe('Escape');
+    fireEvent.click(pause);
+    expect(dispatched).toEqual(['pause']);
+  });
+
+  it('source lost: the chip, a persistent alert line, Resume instead of Pause', () => {
+    const { r } = runner();
+    render(<TrainView {...props({ session: { runner: r, bridge: {} as never }, snap: snap({ state: 'SOURCE_LOST', round: 2, rounds: 4 }) })} />);
+    expect(hero().getByRole('alert').textContent).toMatch(/Input lost/);
+    expect(hero().getByRole('button', { name: /^Resume/ })).toBeTruthy();
+  });
+
+  it('"Last command failed" only on a real rejection: a toast plus a note that goes after 6 s', () => {
+    vi.useFakeTimers();
+    const { r } = runner({ lastError: 'no live input source' });
+    const { rerender } = render(<><TrainView {...props({ session: { runner: r, bridge: {} as never } })} /><Toaster /></>);
+    expect(screen.queryByText(/Last command failed/)).toBeNull(); // existing count is not a new failure
+    const r2 = { ...r, failures: 1 };
+    rerender(<><TrainView {...props({ session: { runner: r2, bridge: {} as never } })} /><Toaster /></>);
+    expect(hero().getByText(/^Last command failed:/)).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Messages' })).getByText('Last command failed')).toBeTruthy();
+    act(() => void vi.advanceTimersByTime(6100));
+    expect(hero().queryByText(/^Last command failed:/)).toBeNull();
+  });
+
+  it('sound: one clear "Enable sound" while locked; only a subtle state while running', () => {
+    const onEnableSound = vi.fn();
+    const { rerender } = render(<TrainView {...props({ onEnableSound })} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Enable sound' }));
+    expect(onEnableSound).toHaveBeenCalled();
+    rerender(<TrainView {...props({ audioState: 'running' })} />);
+    expect(screen.queryByRole('button', { name: 'Enable sound' })).toBeNull();
+    expect(screen.getByTestId('session-audio').textContent).toBe('running');
+  });
+
+  it('paused: the instruction names the bound resume key', () => {
+    const { r } = runner();
+    const s = { session: { runner: r, bridge: {} as never } };
+    render(<TrainView {...props({ ...s, snap: snap({ state: 'PAUSED', round: 1, rounds: 2 }) })} />);
+    expect(document.querySelector('.instruction')!.textContent).toBe('Press Space to resume');
+  });
+
+  it('pause freezes the displayed values', () => {
+    const { r } = runner();
+    const s = { session: { runner: r, bridge: {} as never } };
+    const { rerender } = render(<TrainView {...props({ ...s, snap: snap({ state: 'ACTIVE' }), values: { brake: 0.3, steering: 0, throttle: 0 } })} />);
+    rerender(<TrainView {...props({ ...s, snap: snap({ state: 'PAUSED' }), values: { brake: 0.9, steering: 0, throttle: 0 } })} />);
+    expect(document.querySelector('.irow[data-ch="brake"] .irow__v')!.textContent).toBe('30%');
+    rerender(<TrainView {...props({ ...s, snap: snap({ state: 'ACTIVE' }), values: { brake: 0.9, steering: 0, throttle: 0 } })} />);
+    expect(document.querySelector('.irow[data-ch="brake"] .irow__v')!.textContent).toBe('90%');
+  });
+
+  it('without the core: a placeholder plus the core status inline', () => {
+    render(<TrainView {...props()} />);
+    expect(screen.getByText(/Sessions need the training core/)).toBeTruthy();
+    expect(screen.getByText('core status')).toBeTruthy();
+  });
+});

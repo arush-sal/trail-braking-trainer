@@ -110,3 +110,68 @@ Unit tests: `ui/ui.test.tsx`, `controls/bindings.test.ts` (overlay policy),
 `csp.spec.ts` (fonts load, a sheet opens and closes, a gamepad session reaches
 results, no CSP violations). No hardware, speech or sound claim changes:
 these stay unverified until recorded in `docs/validation-log.md`.
+
+## Phase B: Train view (2026-12-16)
+Requirements: R-001, R-005, R-018, R-027.
+
+- **Hero.** `features/train/`: a fused `StageChip` (hidden when IDLE; the
+  countdown variant is the 3x5 light sequence plus numeral, driven by the
+  core's `countdown` events; one persistent polite `role=status` announces each
+  stage once, countdown seconds replace its text, Rest does not tick), "Round X
+  of N", the instruction and Next cue, Pause/Resume and Stop keycaps (Start (G)
+  when idle), and a More menu. Key chips and `aria-keyshortcuts` come from the
+  live bindings. "Last command failed" appears only when the runner counts a
+  real rejection (`runner.failures`): a toast plus a 6 s note.
+- **Instruction source.** `instruction.ts` derives the text only from the
+  setup the runner started the session with (`runner.active`; `runner.setup`
+  is the edited-for-next form) and the core snapshot: timed phases from
+  `elapsedMs` and the phase durations (phase `name` wins, otherwise generated
+  from the target ramps), self-paced as the terminal target (no Next time),
+  freeform as a neutral instruction.
+- **More menu: native, no Radix.** A menu button plus a `role=menu` list with
+  a roving tabindex (arrows, Home/End), Esc closes and returns focus, Tab and
+  outside clicks close. Esc is consumed in the menu, and the bindings overlay
+  policy already ignores keys inside `[role=menu]`, so it never stops the
+  session. No new dependency; no CSP change.
+- **Chart.** Custom SVG in two stacked layers: the static layer (lanes per
+  drill channel, grid, ticks, phase bands, the core's desired trajectory from
+  `bridge.previewSamples` as the dashed target, tolerance band) is React-rendered
+  and memoized; the live layer (actual lines, playhead "2.4 s", riding labels
+  "B 21 / 18" with collision avoidance, future shade) is its own SVG and
+  compositing layer, written as SVG attributes with append-only path strings.
+  Live writes happen in `requestAnimationFrame`, requested by a timer at most
+  every 33 ms (100 ms under reduced motion) and only when the trace changed,
+  and stop when the view or the tab is hidden. An always-on 60 Hz rAF loop was
+  measured to starve the test driver's and the session bridge's timers under
+  CPU load (more source-gap invalid attempts in `eyes-free.spec`); the
+  timer-requested frame removed that regression.
+- **Trace buffer.** `trace.ts` is fed once per bridge step with the snapshot
+  and the latest frame from App's single ingestion boundary, so it records
+  while the view is hidden. Time is the core's `elapsedMs` (a pause freezes
+  it); stale, gap-flagged or missing frames are null points (the line breaks,
+  values read n/a); it resets on PREPARE/COUNTDOWN and halves resolution at
+  its cap (4096 points).
+- **Deviation, LEDs, Inputs.** Signed primary-channel pp plus "in tolerance"
+  or "outside", only while a timed round has a live target; the 15-LED strip
+  is `aria-hidden` and hidden without deviation or overlap; overlap lights the
+  three outer LEDs at each end steadily with text. Inputs show drill channels
+  only (throttle also on overlap), n/a never 0, gauges via CSSOM custom
+  properties and SVG attributes. Values update at App's 10 Hz display tick and
+  freeze while PAUSED. Chart details hold a legend and a values table (every
+  0.5 s); a polite text summary updates at most every 2 s.
+- **Setup.** `SessionPanel` now renders a one-line summary plus a Change
+  session `Sheet` holding the restyled form (mode, preset or controls, drill
+  editor, sound, spoken feedback, rounds/rest, and under More options the
+  countdown, round length, fluctuation alerts and the Core (WASM) status). The
+  form state stays in `SessionPanel` (always mounted), so it survives closing
+  the sheet and navigation, and the runner stays configured while the sheet is
+  closed. Numbers use a new `NumberStepper` (a labelled number input between
+  -/+ buttons) so they stay typeable. While the core is not ready, the Core
+  status is shown inline under a placeholder.
+- **Sound.** While the session audio is locked, one "Enable sound" button sits
+  in the hero; while running only a subtle "Sound running" state remains.
+- **Phones.** At 640 px and below the hero keys hide while a session runs; the
+  sticky bar carries Pause/Resume, More and Stop, so nothing is doubled.
+- **E2E port.** `playwright.config.ts` reads `E2E_PORT` (default 4173) for the
+  base URL and the preview server; `csp.spec` and `gt7.spec` derive the page
+  origin from it, so parallel worktrees do not share a server.

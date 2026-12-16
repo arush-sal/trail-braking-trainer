@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { driver } from './input';
+import { driver, setupSession } from './input';
 
 // Overlay and shortcut policy (ADR 0013) and the 390 px command bar. e2e-mode bundle (test driver).
 type Hook = { snapshot: () => { state: string } | null };
@@ -14,16 +14,15 @@ test('one Esc closes the Menu sheet only (the session keeps running); the next E
   await page.goto('/train');
   // Self-paced hold with the driver 0.3 above target: the round never auto-completes.
   await driver(page, 'start', { follow: true, offset: 0.3 });
-  await page.getByRole('radio', { name: 'Guided' }).click({ timeout: 15_000 });
-  await page.getByRole('combobox', { name: /^Drill/ }).selectOption({ label: 'Self-paced 40% brake hold (self-paced, B)' });
-  await page.getByLabel('Countdown (s)').fill('0');
-  await expect(page.getByRole('region', { name: 'Session', exact: true }).getByRole('alert')).toHaveCount(0);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await setupSession(page, { guided: true, drill: { label: 'Self-paced 40% brake hold (self-paced, B)' }, countdown: 0 });
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
 
   const bar = page.getByRole('group', { name: 'Session commands' });
   await expect(bar).toBeVisible();
+  // Phones: the sticky bar carries Pause / More / Stop, so the hero keys are not doubled up.
+  await expect(bar.getByRole('button', { name: 'More' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Session', exact: true }).getByRole('button', { name: /^Pause/ })).toBeHidden();
   await bar.getByRole('button', { name: 'Pause' }).click();
   await expect.poll(state(page)).toBe('PAUSED');
   await bar.getByRole('button', { name: 'Resume' }).click();

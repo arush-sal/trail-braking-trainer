@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { SessionPanel } from './SessionPanel';
 import type { Setup } from './sessionRunner';
 import type { SessionResults, Snapshot } from '../../wasm/sessionBridge';
@@ -29,11 +29,16 @@ function fakes(validateError?: string, results: SessionResults = fixture()) {
   return { runner, bridge, dispatched, setups, resultsCalls: () => resultsCalls, setSnap: (s: Partial<Snapshot>) => (snap = { ...snap, ...s }) };
 }
 
+/** Open the Change session sheet (the setup form lives in it). */
+const open = () => fireEvent.click(screen.getByRole('button', { name: 'Change session' }));
+const close = () => fireEvent.click(within(screen.getByRole('dialog', { name: 'Session' })).getByRole('button', { name: 'Close' }));
+
 describe('SessionPanel', () => {
   it('offers only legal control selections (never B+T) and configures freeform from preset defaults', () => {
     const f = fakes();
     render(<SessionPanel runner={f.runner} bridge={f.bridge} />);
-    const options = screen.getAllByRole('radio', { name: /^(B|S|T)(\+(B|S|T))*$/ }).map((r) => r.getAttribute('aria-label'));
+    open();
+    const options = within(screen.getByRole('group', { name: 'Controls' })).getAllByRole('radio').map((r) => r.closest('label')!.textContent);
     expect(options).toEqual(['B', 'S', 'T', 'B+S', 'S+T', 'B+S+T']);
     expect(f.setups.at(-1)).toMatchObject({ config: { controls: ['brake'], fluctuationAlerts: false, session: { rounds: 8, restMs: 5000, countdownMs: 3000 } } });
   });
@@ -42,19 +47,20 @@ describe('SessionPanel', () => {
     vi.useFakeTimers();
     const f = fakes();
     render(<SessionPanel runner={f.runner} bridge={f.bridge} />);
+    open();
     fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
     fireEvent.change(screen.getByLabelText('Drill'), { target: { value: 'stage-direct' } });
     fireEvent.change(screen.getByLabelText('Rounds', { exact: true }), { target: { value: '2' } });
     fireEvent.click(screen.getByRole('radio', { name: 'Deviation' }));
-    expect(screen.getByRole('button', { name: 'Start' }).hasAttribute('disabled')).toBe(true); // edit not validated yet
+    expect(f.setups.at(-1)).toBeNull(); // edit not validated yet: nothing can start
     act(() => void vi.advanceTimersByTime(200));
-    expect(screen.getByRole('button', { name: 'Start' }).hasAttribute('disabled')).toBe(false);
     expect(f.setups.at(-1)).toMatchObject({ name: 'Full trail brake', audioMode: 'deviation', config: { drill: { rounds: 2, restMs: 5000, controls: ['brake', 'steering', 'throttle'] } } });
   });
 
   it('lists every preset as "name (timing, controls)" in the Drill select', () => {
     const f = fakes();
     render(<SessionPanel runner={f.runner} bridge={f.bridge} />);
+    open();
     fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
     const labels = Array.from(screen.getByLabelText('Drill').querySelectorAll('option')).map((o) => o.textContent);
     expect(labels).toEqual(expect.arrayContaining(['Full trail brake (timed, B+S+T)', 'Self-paced 40% brake hold (self-paced, B)', '40% brake hold (timed, B)']));
@@ -64,6 +70,7 @@ describe('SessionPanel', () => {
     vi.useFakeTimers();
     const f = fakes();
     render(<SessionPanel runner={f.runner} bridge={f.bridge} />);
+    open();
     fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
     fireEvent.change(screen.getByLabelText('Drill'), { target: { value: 'hold-brake-40-sp' } });
     act(() => void vi.advanceTimersByTime(200));
@@ -71,17 +78,20 @@ describe('SessionPanel', () => {
     expect(screen.getByText(/No live desired-vs-actual tone/)).toBeTruthy();
   });
 
-  it('shows a drill validation error from the core and disables Start', () => {
+  it('shows a drill validation error from the core, and says so on the setup line after the sheet closes', () => {
     const f = fakes('bad drill');
     render(<SessionPanel runner={f.runner} bridge={f.bridge} />);
+    open();
     fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
-    expect(screen.getByRole('alert').textContent).toMatch(/bad drill/);
-    expect(screen.getByRole('button', { name: 'Start' }).hasAttribute('disabled')).toBe(true);
+    expect(within(screen.getByRole('dialog')).getByRole('alert').textContent).toMatch(/bad drill/);
+    close();
+    expect(screen.getByText(/Drill rejected: fix it under Change session/)).toBeTruthy();
   });
 
   it('an invalid drill clears the runner setup (configure(null)) so no input source can start a stale one', () => {
     const f = fakes('bad drill');
     render(<SessionPanel runner={f.runner} bridge={f.bridge} />);
+    open();
     fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
     expect(f.setups.at(-1)).toBeNull();
   });
@@ -110,6 +120,7 @@ describe('SessionPanel', () => {
     document.body.appendChild(target);
     const seen: boolean[] = [];
     const { container, unmount } = render(<SessionPanel runner={f.runner} bridge={f.bridge} resultsTarget={target} onResults={(has) => seen.push(has)} />);
+    open();
     fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
     act(() => void vi.advanceTimersByTime(200));
     f.setSnap({ state: 'COMPLETE', roundsDone: 2 });
@@ -132,6 +143,7 @@ describe('SessionPanel', () => {
     r.recommendations = [{ id: 'difficulty.harder', text: 'Consider intermediate.', change: { path: 'difficulty', from: 'beginner', to: 'intermediate' } }];
     const f = fakes(undefined, r);
     render(<SessionPanel runner={f.runner} bridge={f.bridge} />);
+    open();
     fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
     act(() => void vi.advanceTimersByTime(200));
     f.setSnap({ state: 'COMPLETE', roundsDone: 2 });
@@ -142,17 +154,47 @@ describe('SessionPanel', () => {
     expect(f.setups.at(-1)).toMatchObject({ config: { drill: { difficulty: 'intermediate' } } });
   });
 
-  it('buttons go through the same dispatcher; status renders the snapshot', () => {
+  it('summarises the setup in one line; Change session opens the sheet with focus inside', () => {
     vi.useFakeTimers();
     const f = fakes();
     render(<SessionPanel runner={f.runner} bridge={f.bridge} />);
-    for (const n of ['Start', 'Pause', 'Resume', 'Complete round', 'Skip round', 'Stop']) fireEvent.click(screen.getByRole('button', { name: n }));
-    expect(f.dispatched).toEqual(['start:ui', 'pause:ui', 'resume:ui', 'complete:ui', 'skip:ui', 'stop:ui']);
-    f.setSnap({ state: 'ACTIVE', round: 1, rounds: 2, primary: 'steering' });
-    act(() => {
-      vi.advanceTimersByTime(300);
-    });
-    expect(screen.getByTestId('session-state').textContent).toBe('ACTIVE');
-    expect(screen.getByTestId('session-status').textContent).toMatch(/Round 1 of 2.*steering/);
+    expect(screen.getByText(/rounds,/).closest('.setline')!.textContent).toMatch(/^Freeform brake: 8 rounds, dual toneChange session$/);
+    open();
+    fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
+    fireEvent.change(screen.getByLabelText('Drill'), { target: { value: 'stage-bs' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'Deviation' }));
+    act(() => void vi.advanceTimersByTime(200));
+    close();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(/rounds,/).closest('.setline')!.textContent).toMatch(/^Brake release into steering: 8 rounds, deviationChange session$/);
+  });
+
+  it('the form state survives closing and reopening the sheet (it lives in the panel, not the sheet)', () => {
+    vi.useFakeTimers();
+    const f = fakes();
+    render(<SessionPanel runner={f.runner} bridge={f.bridge} />);
+    open();
+    fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
+    fireEvent.change(screen.getByLabelText('Drill'), { target: { value: 'stage-direct' } });
+    fireEvent.change(screen.getByLabelText('Rounds', { exact: true }), { target: { value: '3' } });
+    fireEvent.click(screen.getByRole('switch', { name: 'Spoken feedback' }));
+    close();
+    act(() => void vi.advanceTimersByTime(200));
+    expect(f.setups.at(-1)).toMatchObject({ spokenFeedback: false, config: { drill: { rounds: 3, controls: ['brake', 'steering', 'throttle'] } } }); // still configured while closed
+    open();
+    expect((screen.getByRole('radio', { name: 'Guided' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('Drill') as HTMLSelectElement).value).toBe('stage-direct');
+    expect((screen.getByLabelText('Rounds', { exact: true }) as HTMLInputElement).value).toBe('3');
+    expect(screen.getByRole('switch', { name: 'Spoken feedback' }).getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('More options holds countdown, fluctuation alerts and the core status slot', () => {
+    const f = fakes();
+    render(<SessionPanel runner={f.runner} bridge={f.bridge} coreStatus={<p>core ok</p>} />);
+    open();
+    const more = screen.getByText('More options').closest('details')!;
+    expect(within(more).getByLabelText('Countdown (s)')).toBeTruthy();
+    expect(within(more).getByRole('switch', { name: 'Fluctuation alerts' })).toBeTruthy();
+    expect(within(more).getByText('core ok')).toBeTruthy();
   });
 });

@@ -1,6 +1,6 @@
 // Cockpit v3 base components (ADR 0013): native elements styled by src/styles/*.css. No runtime
 // style injection (CSP style-src 'self'); per-element custom properties are CSSOM writes.
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -75,6 +75,41 @@ export function Stepper({ label, value, min, max, step = 1, onChange }: { label:
         <output className="stepper__value" aria-live="polite">{value}</output>
         <button type="button" className="stepper__btn" aria-label={`Increase ${label}`} disabled={value >= max} onClick={() => set(value + step)}>+</button>
       </span>
+    </span>
+  );
+}
+
+/**
+ * Stepper with a typeable number input in the middle (session sheet: rounds, rest, countdown).
+ * A text draft lets the user clear the field while typing; committed values are clamped. `invalid`
+ * and `describedBy` link a field error (aria-invalid + aria-describedby), shown via `children`.
+ */
+export function NumberStepper({ label, value, min, max, step = 1, onChange, invalid, describedBy, children }: {
+  label: string; value: number; min: number; max: number; step?: number; onChange: (v: number) => void;
+  invalid?: boolean; describedBy?: string; children?: ReactNode;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const set = (v: number) => onChange(Math.min(max, Math.max(min, Math.round(v / step) * step)));
+  const shown = draft !== null && (draft === '' || Number(draft) === value) ? draft : String(value);
+  return (
+    <span className="field">
+      <label className="label" htmlFor={id}>{label}</label>
+      <span className="stepper">
+        <button type="button" className="stepper__btn" aria-label={`Decrease ${label}`} disabled={value <= min} onClick={() => set(value - step)}>-</button>
+        <input
+          id={id} className="stepper__input" type="number" inputMode="decimal" min={min} max={max} step={step} value={shown}
+          aria-invalid={invalid || undefined} aria-describedby={describedBy}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const n = Number(e.target.value);
+            if (e.target.value !== '' && Number.isFinite(n)) set(n);
+          }}
+          onBlur={() => setDraft(null)}
+        />
+        <button type="button" className="stepper__btn" aria-label={`Increase ${label}`} disabled={value >= max} onClick={() => set(value + step)}>+</button>
+      </span>
+      {children}
     </span>
   );
 }

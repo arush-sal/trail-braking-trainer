@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { Badge, Button, Disclosure, SegmentedControl, Sheet, Slider, Stepper, Switch } from './components';
+import { Badge, Button, Disclosure, NumberStepper, SegmentedControl, Sheet, Slider, Stepper, Switch } from './components';
 import { Toaster, clearToasts, toast } from './toast';
 
 afterEach(() => {
@@ -74,6 +74,24 @@ describe('Stepper', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Increase Rounds' }));
     expect(onChange).toHaveBeenCalledWith(2);
     expect(screen.getByRole('group', { name: 'Rounds' }).textContent).toContain('1');
+  });
+});
+
+describe('NumberStepper', () => {
+  it('is a labelled number input with step buttons, clamped to its bounds', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<NumberStepper label="Rest (s)" value={5} min={0} max={6} step={0.5} onChange={onChange} />);
+    const input = screen.getByLabelText('Rest (s)') as HTMLInputElement;
+    expect(input.type).toBe('number');
+    expect(input.value).toBe('5');
+    fireEvent.click(screen.getByRole('button', { name: 'Increase Rest (s)' }));
+    expect(onChange).toHaveBeenLastCalledWith(5.5);
+    fireEvent.change(input, { target: { value: '9' } });
+    expect(onChange).toHaveBeenLastCalledWith(6);
+    fireEvent.change(input, { target: { value: '' } }); // a blank draft is allowed while typing
+    expect(onChange).toHaveBeenCalledTimes(2);
+    rerender(<NumberStepper label="Rest (s)" value={0} min={0} max={6} step={0.5} onChange={onChange} />);
+    expect((screen.getByRole('button', { name: 'Decrease Rest (s)' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fakeGamepad, mapFakeBrake } from './input';
+import { fakeGamepad, mapFakeBrake, openCoreStatus } from './input';
 
 
 // Spec 8 error recovery paths that need a real browser. Runs against the e2e-mode bundle.
@@ -26,9 +26,10 @@ test('core.wasm fails to load: actionable alert, then Retry recovers without a r
 
   await page.unroute('**/assets/core-*.wasm');
   await page.getByRole('button', { name: 'Retry loading core' }).click();
-  await expect(page.getByTestId('wasm-status')).toHaveText('ready', { timeout: 10_000 });
-  await expect(page.getByRole('radio', { name: 'Guided' })).toBeVisible(); // session panel now available
+  await expect(page.getByRole('button', { name: 'Change session' })).toBeVisible({ timeout: 10_000 }); // session setup now available
   await expect(alert).toHaveCount(0);
+  const sheet = await openCoreStatus(page);
+  await expect(sheet.getByTestId('wasm-status')).toHaveText('ready');
 });
 
 test('app script fails to load (offline static resources): the boot message stays with a fix', async ({ page }) => {
@@ -44,10 +45,14 @@ test('no gamepad connected: the source explains how to connect, and start is ref
   await expect(page.getByText(/No gamepads detected/)).toBeVisible();
   await expect(page.getByText(/press a pedal or button/)).toBeVisible();
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
-  await expect(page.getByRole('radio', { name: 'Guided' })).toBeVisible({ timeout: 15_000 }); // core ready
+  await expect(page.getByRole('button', { name: 'Change session' })).toBeVisible({ timeout: 15_000 }); // core ready
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('g');
-  await expect(page.getByText(/Brake is not available from the current source.*map that control under Input devices on the Device page/)).toBeVisible();
+  const why = /Brake is not available from the current source.*map that control under Input devices on the Device page/;
+  // A real rejection: the 6 s note under the commands plus a toast.
+  await expect(page.getByRole('region', { name: 'Session', exact: true }).getByText(why)).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Messages' }).getByText(why)).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.__tbtTest!.phrases)).toContain('Cannot start. Brake not available from this source.');
-  await expect(page.getByTestId('session-state')).toHaveText('IDLE');
+  await expect(page.locator('.train')).toHaveAttribute('data-state', 'idle');
+  await expect(page.getByText("Press Start when you're ready")).toBeVisible();
 });
