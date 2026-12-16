@@ -18,7 +18,7 @@ export const DEFAULT_KEYS: Record<string, Action> = { Space: 'togglePause', KeyG
 const PRESS = 0.5;
 // Keys that would fight the browser/OS or are modifiers only. Escape keeps its default (stop) binding but is
 // never learnable: it cancels a learn and closes overlays.
-const RESERVED = /^(Escape|F\d{1,2}|Tab|ContextMenu|CapsLock|NumLock|ScrollLock|Pause|PrintScreen|Meta.*|OS.*|Shift.*|Control.*|Alt.*|AudioVolume.*|Media.*|Browser.*)$/;
+const RESERVED = /^(Escape|KeyP|F\d{1,2}|Tab|ContextMenu|CapsLock|NumLock|ScrollLock|Pause|PrintScreen|Meta.*|OS.*|Shift.*|Control.*|Alt.*|AudioVolume.*|Media.*|Browser.*)$/;
 
 export type KeyLike = {
   code: string; repeat: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean;
@@ -35,7 +35,13 @@ export type BindingsOptions = {
   /** True if this device input is mapped as a brake/steering/throttle training input. Kept separate from command buttons. */
   isTrainingInput: (deviceId: string, kind: 'axis' | 'button', index: number) => boolean;
   initialKeys?: Record<string, Action>;
+  /** P (reserved, like Esc): open or close the Change session sheet. Works inside overlays too. */
+  onChangeSession?: () => void;
 };
+/** Fixed key for Change session (DESIGN.md section 5). Never a command binding and never learnable. */
+export const CHANGE_SESSION_KEY = 'KeyP';
+/** Window event raised for P (services wire onChangeSession to it; SessionPanel listens). */
+export const CHANGE_SESSION_EVENT = 'tbt:change-session';
 
 // Enter/Space activate a focused link, button or disclosure natively; never steal them there.
 const ACTIVATES = new Set(['A', 'BUTTON', 'SUMMARY']);
@@ -120,6 +126,11 @@ export function createBindings(o: BindingsOptions) {
         }
         const r = api.bindKey(e.code, st.learning.action);
         set({ learning: null, message: explain(r, e.code) });
+        return true;
+      }
+      if (e.code === CHANGE_SESSION_KEY && o.onChangeSession) {
+        e.preventDefault();
+        if (!e.repeat) o.onChangeSession();
         return true;
       }
       if (overlay) return false;

@@ -5,6 +5,8 @@ import type { Difficulty, Recommendation, SessionBridge, SessionResults, Snapsho
 import { ResultsView } from '../results/ResultsView';
 import type { AudioChoice, SessionRunner, Setup } from './sessionRunner';
 import { PRESETS } from '../drills/presets';
+import { CHANGE_SESSION_EVENT } from '../../controls/bindings';
+export { CHANGE_SESSION_EVENT };
 import { LEGAL, SHORT, buildDrill, fromDrill, type FormState } from '../drills/form';
 import { DrillEditor, FieldError, errId, parseCoreError } from '../drills/DrillEditor';
 import { Button, Disclosure, NumberStepper, SegmentedControl, Sheet, Switch } from '../../ui/components';
@@ -29,7 +31,7 @@ export type SessionPanelProps = {
   /** Where results render (the History view); inline when absent. A portal keeps results state here. */
   resultsTarget?: HTMLElement | null;
   /** Told whether results exist whenever that changes (e.g. for the History empty state). */
-  onResults?: (has: boolean) => void;
+  onResults?: (has: boolean, results?: SessionResults | null) => void;
   /** Core (WASM) status, shown under More options in the sheet. */
   coreStatus?: ReactNode;
 };
@@ -54,6 +56,16 @@ export const SessionPanel = memo(function SessionPanel({ runner, bridge, preview
   const [spoken, setSpoken] = useState(true);
   const [roundS, setRoundS] = useState((defaults.roundDurationMs ?? 10000) / 1000);
   const [open, setOpen] = useState(false);
+  const line = useRef<HTMLParagraphElement>(null);
+  // P (controls/bindings): toggle this sheet. Ignored while the view is hidden or another overlay is open.
+  useEffect(() => {
+    const toggle = () => {
+      if (!line.current || line.current.closest('[hidden]')) return;
+      setOpen((o) => (o ? false : !document.querySelector('dialog[open], [role="menu"]')));
+    };
+    window.addEventListener(CHANGE_SESSION_EVENT, toggle);
+    return () => window.removeEventListener(CHANGE_SESSION_EVENT, toggle);
+  }, []);
   const drillId = useId();
   const [results, setResults] = useState<SessionResults | null>(null);
   const resKey = useRef<string | null>(null);
@@ -100,13 +112,13 @@ export const SessionPanel = memo(function SessionPanel({ runner, bridge, preview
         resKey.current = k;
         const r = k ? bridge.results() : null;
         setResults(r);
-        onResults?.(!!r);
+        onResults?.(!!r, r);
       }
     }, REFRESH_MS);
     return () => {
       clearInterval(id);
       resKey.current = null;
-      onResults?.(false); // results unmount with the panel (e.g. core reload)
+      onResults?.(false, null); // results unmount with the panel (e.g. core reload)
     };
   }, [runner, bridge, onResults]);
 
@@ -114,10 +126,10 @@ export const SessionPanel = memo(function SessionPanel({ runner, bridge, preview
   const numErr = (path: string) => (coreError?.path === path ? { invalid: true, describedBy: errId(path) } : {});
   return (
     <>
-      <p className="setline">
+      <p className="setline" ref={line}>
         <span className="setline__text"><strong>{summary}</strong>: {form.rounds} {form.rounds === 1 ? 'round' : 'rounds'}, {AUDIO_LABEL[audio].toLowerCase()}</span>
         {blocked && drillError && <span className="setline__warn">Drill rejected: fix it under Change session.</span>}
-        <Button variant="outline" onClick={() => setOpen(true)}>Change session</Button>
+        <Button variant="outline" kbd="P" aria-keyshortcuts="P" onClick={() => setOpen(true)}>Change session</Button>
       </p>
       <Sheet title="Session" open={open} onClose={() => setOpen(false)}>
         <div className="sheet__group">

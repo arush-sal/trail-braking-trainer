@@ -107,3 +107,21 @@ test('pause freezes the values, the trace and the playhead', async ({ page }) =>
   await expect.poll(state(page)).toBe('ACTIVE');
   await expect.poll(async () => (await read()).head).not.toBe(a.head);
 });
+
+test('P opens and closes the Change session sheet (also from inside it); it is not a session command', async ({ page }) => {
+  await page.goto('/train');
+  const btn = page.getByRole('button', { name: /^Change session/ });
+  await expect(btn).toHaveAttribute('aria-keyshortcuts', 'P');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('p');
+  const sheet = page.getByRole('dialog', { name: 'Session' });
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('p'); // focus is inside the sheet (its first button)
+  await expect(sheet).toHaveCount(0); // focus goes back where it was when P opened it
+  // Typing a "p" into a field never toggles it.
+  await btn.click();
+  await sheet.getByLabel('Rounds', { exact: true }).press('p');
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => window.__tbtTest!.snapshot()?.state ?? 'IDLE')).toBe('IDLE');
+});

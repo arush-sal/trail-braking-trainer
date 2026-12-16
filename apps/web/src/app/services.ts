@@ -6,7 +6,7 @@ import { createAnnouncer, type AnnouncerOptions } from '../audio/speech/announce
 import { audioSuspended, commandRejected, confirmStop, micState } from '../audio/speech/phrases';
 import type { CtxLike } from '../audio/synth/ToneEngine';
 import type { LatencySummary } from '../audio/synth/mapping';
-import { createBindings } from '../controls/bindings';
+import { CHANGE_SESSION_EVENT, createBindings } from '../controls/bindings';
 import { createVoice, type VoiceOptions } from '../controls/voice';
 import type { Command, CommandSource, DispatchResult } from '../controls/dispatcher';
 import { createGamepadAdapter, type AdapterOptions, type Mappings } from '../input/gamepad/adapter';
@@ -48,6 +48,7 @@ export function createServices(o: ServicesOptions = {}) {
   const bindings = createBindings({
     dispatch,
     allowed: (c) => runnerRef.current?.allowed(c) ?? false,
+    onChangeSession: () => globalThis.dispatchEvent?.(new Event(CHANGE_SESSION_EVENT)),
     isTrainingInput: (d, kind, i) => Object.values(trainingMaps).some((m) => m?.deviceId === d && m.kind === kind && m.index === i),
   });
   const voice = createVoice({

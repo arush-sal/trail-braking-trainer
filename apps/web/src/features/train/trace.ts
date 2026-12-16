@@ -5,7 +5,7 @@
 // - target: the snapshot's own target sample (timed guided only);
 // - a missing, stale or gap-flagged frame is a null point: the line breaks, never reads 0.
 import type { Axis, InputFrame } from '../../input/types';
-import type { Snapshot } from '../../wasm/sessionBridge';
+import type { SessionEvent, Snapshot } from '../../wasm/sessionBridge';
 
 const AXES: Axis[] = ['brake', 'steering', 'throttle'];
 type Series = Record<Axis, (number | null)[]>;
@@ -21,18 +21,26 @@ export function createTrace({ cap = 4096 } = {}) {
     target: series(),
     /** Bumped on every change; renderers redraw only when it moves. */
     version: 0,
+    /** Round of the recorded samples (a new round starts a new trace). */
+    round: -1,
     clear() {
       tr.t = [];
       tr.actual = series();
       tr.target = series();
       tr.version++;
     },
-    step(s: Snapshot, f: InputFrame | null) {
-      if (s.state === 'COUNTDOWN' || s.state === 'PREPARE') {
-        if (tr.t.length) tr.clear();
-        return;
-      }
+    /**
+     * One bridge step. A new attempt starts a fresh trace: a roundStarted event in this batch, a
+     * different round, or the core clock going back (a restarted session). PREPARE and COUNTDOWN are
+     * not relied on: with a 0 s countdown they are never published.
+     */
+    step(s: Snapshot, f: InputFrame | null, events: readonly SessionEvent[] = []) {
+      const restart = events.some((e) => e.kind === 'roundStarted') || (s.state === 'ACTIVE' && s.round !== tr.round)
+        || (s.state === 'ACTIVE' && s.elapsedMs !== undefined && tr.t.length > 0 && s.elapsedMs < tr.t.at(-1)!)
+        || s.state === 'COUNTDOWN' || s.state === 'PREPARE';
+      if (restart && tr.t.length) tr.clear();
       if (s.state !== 'ACTIVE' || s.elapsedMs === undefined) return;
+      tr.round = s.round;
       if (tr.t.length && s.elapsedMs <= tr.t.at(-1)!) return;
       if (tr.t.length >= cap) halve();
       tr.t.push(s.elapsedMs);
@@ -49,11 +57,13 @@ export function createTrace({ cap = 4096 } = {}) {
       return { t: tr.t[i]!, actual: pick(tr.actual), target: pick(tr.target) };
     },
   };
-  // ponytail: halving keeps every other point plus every gap point; a round long enough to fill
-  // the cap twice just gets coarser. Upgrade to min/max decimation if long self-paced rounds need it.
+  // ponytail: halving keeps every other point plus the first point of every gap, so a gap always
+  // keeps a null and the line still breaks there. If that frees nothing (gaps everywhere) the oldest
+  // half is cut off as a whole: the start is lost, never bridged. Upgrade to min/max decimation if
+  // long self-paced rounds need finer detail.
   function halve() {
     const keep = tr.t.map((_, i) => i % 2 === 0 || i === tr.t.length - 1 || AXES.some((a) => tr.actual[a][i] === null && tr.actual[a][i - 1] !== null));
-    if (keep.filter(Boolean).length >= cap) keep.fill(false, 1, Math.floor(cap / 2)); // all gaps: drop the oldest half
+    if (keep.filter(Boolean).length >= cap) keep.fill(false, 0, Math.floor(cap / 2)); // all gaps: drop the oldest half as a prefix
     const f = <T,>(xs: T[]) => xs.filter((_, i) => keep[i]);
     tr.t = f(tr.t);
     for (const a of AXES) {

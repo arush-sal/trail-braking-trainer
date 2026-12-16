@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { SessionPanel } from './SessionPanel';
+import { CHANGE_SESSION_EVENT, SessionPanel } from './SessionPanel';
 import type { Setup } from './sessionRunner';
 import type { SessionResults, Snapshot } from '../../wasm/sessionBridge';
 import { fixture } from '../results/fixtures';
@@ -30,7 +30,7 @@ function fakes(validateError?: string, results: SessionResults = fixture()) {
 }
 
 /** Open the Change session sheet (the setup form lives in it). */
-const open = () => fireEvent.click(screen.getByRole('button', { name: 'Change session' }));
+const open = () => fireEvent.click(screen.getByRole('button', { name: /^Change session/ }));
 const close = () => fireEvent.click(within(screen.getByRole('dialog', { name: 'Session' })).getByRole('button', { name: 'Close' }));
 
 describe('SessionPanel', () => {
@@ -119,7 +119,8 @@ describe('SessionPanel', () => {
     const target = document.createElement('div');
     document.body.appendChild(target);
     const seen: boolean[] = [];
-    const { container, unmount } = render(<SessionPanel runner={f.runner} bridge={f.bridge} resultsTarget={target} onResults={(has) => seen.push(has)} />);
+    const given: unknown[] = [];
+    const { container, unmount } = render(<SessionPanel runner={f.runner} bridge={f.bridge} resultsTarget={target} onResults={(has, res) => { seen.push(has); given.push(res); }} />);
     open();
     fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
     act(() => void vi.advanceTimersByTime(200));
@@ -128,6 +129,7 @@ describe('SessionPanel', () => {
     expect(target.querySelector('[aria-label="Session results"]')).toBeTruthy();
     expect(container.querySelector('[aria-label="Session results"]')).toBeNull();
     expect(seen.at(-1)).toBe(true);
+    expect(given.at(-1)).toBe(r); // the fetched results are handed over too (Train's rest debrief)
     fireEvent.click(screen.getByRole('button', { name: 'Apply to next session' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm apply' }));
     act(() => void vi.advanceTimersByTime(300));
@@ -158,7 +160,7 @@ describe('SessionPanel', () => {
     vi.useFakeTimers();
     const f = fakes();
     render(<SessionPanel runner={f.runner} bridge={f.bridge} />);
-    expect(screen.getByText(/rounds,/).closest('.setline')!.textContent).toMatch(/^Freeform brake: 8 rounds, dual toneChange session$/);
+    expect(screen.getByText(/rounds,/).closest('.setline')!.textContent).toMatch(/^Freeform brake: 8 rounds, dual toneChange sessionP$/);
     open();
     fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
     fireEvent.change(screen.getByLabelText('Drill'), { target: { value: 'stage-bs' } });
@@ -166,7 +168,7 @@ describe('SessionPanel', () => {
     act(() => void vi.advanceTimersByTime(200));
     close();
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByText(/rounds,/).closest('.setline')!.textContent).toMatch(/^Brake release into steering: 8 rounds, deviationChange session$/);
+    expect(screen.getByText(/rounds,/).closest('.setline')!.textContent).toMatch(/^Brake release into steering: 8 rounds, deviationChange sessionP$/);
   });
 
   it('the form state survives closing and reopening the sheet (it lives in the panel, not the sheet)', () => {
@@ -196,5 +198,34 @@ describe('SessionPanel', () => {
     expect(within(more).getByLabelText('Countdown (s)')).toBeTruthy();
     expect(within(more).getByRole('switch', { name: 'Fluctuation alerts' })).toBeTruthy();
     expect(within(more).getByText('core ok')).toBeTruthy();
+  });
+
+  it('P (via the change-session request) toggles the sheet; it does nothing while another dialog is open; the button shows the P chip', () => {
+    const f = fakes();
+    render(<SessionPanel runner={f.runner} bridge={f.bridge} />);
+    const btn = screen.getByRole('button', { name: /Change session/ });
+    expect(btn.getAttribute('aria-keyshortcuts')).toBe('P');
+    expect(btn.querySelector('kbd')!.textContent).toBe('P');
+    act(() => { window.dispatchEvent(new Event(CHANGE_SESSION_EVENT)); });
+    expect(screen.getByRole('dialog', { name: 'Session' })).toBeTruthy();
+    act(() => { window.dispatchEvent(new Event(CHANGE_SESSION_EVENT)); });
+    expect(screen.queryByRole('dialog', { name: 'Session' })).toBeNull();
+    const other = document.createElement('dialog');
+    other.setAttribute('open', '');
+    document.body.appendChild(other);
+    act(() => { window.dispatchEvent(new Event(CHANGE_SESSION_EVENT)); });
+    expect(screen.queryByRole('dialog', { name: 'Session' })).toBeNull();
+    other.remove();
+  });
+
+  it('P does nothing while the Train view is hidden', () => {
+    const f = fakes();
+    const host = document.createElement('section');
+    host.hidden = true;
+    document.body.appendChild(host);
+    render(<SessionPanel runner={f.runner} bridge={f.bridge} />, { container: host });
+    act(() => { window.dispatchEvent(new Event(CHANGE_SESSION_EVENT)); });
+    expect(host.querySelector('dialog')).toBeNull();
+    host.remove();
   });
 });

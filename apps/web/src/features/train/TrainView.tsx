@@ -2,14 +2,14 @@
 // the chart as the working surface, the Inputs panel and the one-line setup with its sheet. Session
 // state is read from the core snapshot (polled by App at 10 Hz); the trace is fed from the bridge's
 // step cadence and App's single ingestion boundary, so it keeps recording while this view is hidden.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Axis, InputFrame } from '../../input/types';
 import type { Command } from '../../controls/dispatcher';
 import type { Action, Bindings } from '../../controls/bindings';
-import type { SessionBridge, Snapshot } from '../../wasm/sessionBridge';
+import type { SessionBridge, SessionResults, Snapshot } from '../../wasm/sessionBridge';
 import type { SessionRunner, Setup } from '../session/sessionRunner';
 import { SessionPanel } from '../session/SessionPanel';
-import { Button, Disclosure } from '../../ui/components';
+import { Button, Chev } from '../../ui/components';
 import { toast } from '../../ui/toast';
 import { Link } from '../../app/views';
 import { audioHelp, startHelp } from '../../app/recovery';
@@ -18,7 +18,7 @@ import { MoreMenu, type MenuItem } from './MoreMenu';
 import { InputsPanel } from './InputsPanel';
 import { DeviationHeader, TrainChart, type TargetCurve } from './TrainChart';
 import { instruction, phaseAt, roundDurationMs, type ActiveConfig } from './instruction';
-import { deviation, overlapOf, type Values } from './live';
+import { INITIAL_CLOCK, debriefMetrics, deviation, overlapOf, restLeft, stageClock, valuesTable, type StageClock, type Values } from './live';
 import { createTrace, type Trace } from './trace';
 
 const FAIL_NOTE_MS = 6000;
@@ -75,7 +75,12 @@ export function TrainView(p: TrainViewProps) {
   const { session, snap } = p;
   const runner = session?.runner ?? null;
   const [trace] = useState<Trace>(() => createTrace());
-  const [clock, setClock] = useState<{ countdown: number | null; restAt: number | null }>({ countdown: null, restAt: null });
+  // The results SessionPanel fetches once per finished round, kept for the rest debrief.
+  const [results, setResults] = useState<SessionResults | null>(null);
+  const parentOnResults = p.onResults;
+  const onResults = useCallback((has: boolean, r?: SessionResults | null) => { parentOnResults(has); setResults(r ?? null); }, [parentOnResults]);
+  const [clock, setClock] = useState<StageClock>(INITIAL_CLOCK);
+  const restMsRef = useRef(5000);
   const latest = useRef(p.getLatestFrame);
   useEffect(() => { latest.current = p.getLatestFrame; });
 
@@ -83,11 +88,9 @@ export function TrainView(p: TrainViewProps) {
   useEffect(() => {
     if (!session?.bridge.subscribe) return;
     return session.bridge.subscribe(({ events, snapshot }) => {
-      for (const e of events) {
-        if (e.kind === 'countdown') setClock((c) => ({ ...c, countdown: e.remaining }));
-        else if (e.kind === 'stateChanged') setClock((c) => ({ countdown: e.to === 'COUNTDOWN' ? null : c.countdown, restAt: e.to === 'REST' ? e.atMs : null }));
-      }
-      trace.step(snapshot, latest.current());
+      const ms = restMsRef.current;
+      for (const e of events) if (e.kind === 'countdown' || e.kind === 'stateChanged') setClock((c) => stageClock(c, e, ms));
+      trace.step(snapshot, latest.current(), events);
     });
   }, [session, trace]);
 
@@ -97,6 +100,7 @@ export function TrainView(p: TrainViewProps) {
   const running = configOf(runner?.active);
   const shownCfg = state === 'IDLE' ? configOf(runner?.setup) : (running ?? configOf(runner?.setup));
   const keys = keysFor(p.bindings);
+  useEffect(() => { restMsRef.current = (running && ('drill' in running ? running.drill.restMs : running.session?.restMs)) ?? 5000; });
   const say = instruction(snap, state === 'IDLE' ? null : running, { resumeKey: keys.resume.kbd });
   const channels = channelsOf(shownCfg);
   const chKey = channels.join();
@@ -154,9 +158,11 @@ export function TrainView(p: TrainViewProps) {
     return `${d}${channels.map((a) => `${NAME[a]} ${pctText(a, values[a])}`).join(', ')}.`;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshed on the slow tick only
   }, [slow, state]);
-  const table = useMemo(() => valuesTable(trace, targetCurve, channels, durationMs ?? (last ? Math.ceil(last.t / 1000) * 1000 : 0)),
+  // The values table exists only while Chart details is open (refreshed on the slow tick).
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const table = useMemo(() => (detailsOpen ? valuesTable(trace, targetCurve, channels, durationMs) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refreshed on the slow tick only
-    [slow, targetCurve, chKey]);
+    [detailsOpen, slow, targetCurve, chKey, durationMs]);
 
   const can = (c: Command) => runner?.allowed(c) ?? false;
   const run = (c: string) => runner?.dispatcher.dispatch(c as Command, 'ui');
@@ -166,16 +172,31 @@ export function TrainView(p: TrainViewProps) {
   const lost = state === 'SOURCE_LOST';
   const phase = drill && state === 'ACTIVE' && drill.timing === 'timed' ? phaseAt(drill, snap.elapsedMs ?? 0) : state === 'COUNTDOWN' ? 0 : -1;
   const [lead, tail] = splitEm(say.text, say.em);
+  // The rest countdown reads the clock in a 4 Hz tick while resting (never during render).
+  const [restNow, setRestNow] = useState(0);
+  useEffect(() => {
+    if (state !== 'REST') return;
+    const tick = () => setRestNow(performance.now());
+    tick();
+    const id = setInterval(tick, 250);
+    return () => clearInterval(id);
+  }, [state]);
+  const debrief = state === 'REST' ? debriefMetrics(results, snap.roundsDone, channels) : [];
 
   return (
     <div className="train" data-state={state.toLowerCase()} data-overlap={overlap ? '1' : '0'}>
       <section className="hero" aria-label="Session">
         <div className="hero__top">
-          <StageChip state={state} countdown={clock.countdown} restLeft={restLeft(clock.restAt, running)} round={snap.round} rounds={snap.rounds} />
+          <StageChip state={state} countdown={clock.countdown} restLeft={state === 'REST' && restNow ? restLeft(clock, restNow) : null} round={snap.round} rounds={snap.rounds} />
           {state !== 'IDLE' && <p className="hero__round">Round <span className="num">{snap.round}</span> of <span className="num">{snap.rounds}</span></p>}
         </div>
         <div className="hero__say">
           <p className="instruction">{lead}<em>{say.em}</em>{tail}</p>
+          {debrief.length > 0 && (
+            <dl className="debrief" role="group" aria-label={`Round ${snap.roundsDone} debrief`}>
+              {debrief.map((m) => <div key={m.label} className="metric"><dt>{m.label}</dt><dd>{m.value}<small> {m.unit}</small></dd></div>)}
+            </dl>
+          )}
           {say.next && <p className="next">Next: {say.next.charAt(0).toLowerCase() + say.next.slice(1)}</p>}
           {p.hasResults && <p className="next">Results ready: <Link to="/history">open History</Link></p>}
         </div>
@@ -209,23 +230,26 @@ export function TrainView(p: TrainViewProps) {
             channels={channels} drill={drill} durationMs={durationMs} targetCurve={targetCurve} tolerance={tolerance} trace={trace}
             live={p.visible} playhead={state === 'ACTIVE' || holding ? 'live' : state === 'REST' || state === 'COMPLETE' || state === 'ABORTED' ? 'none' : 'zero'} currentPhase={phase}
           />
-          <Disclosure summary="Chart details" className="chartp__details">
+          <details className="disclose chartp__details" onToggle={(e) => setDetailsOpen(e.currentTarget.open)}>
+            <summary>Chart details<Chev /></summary>
+            <div className="disclose__body">
             <ul className="legend" aria-label="Legend">
               <li><svg className="legend__sw" viewBox="0 0 24 8" aria-hidden="true"><line className="lg-target" x1="0" y1="4" x2="24" y2="4" /></svg>Target (dashed)</li>
               <li><svg className="legend__sw" viewBox="0 0 24 8" aria-hidden="true"><line className="lg-actual" x1="0" y1="4" x2="24" y2="4" /></svg>You (solid)</li>
               {targetCurve && <li><span className="legend__band" aria-hidden="true" />Tolerance band</li>}
               {channels.map((a) => <li key={a}><span className={`ch ch--${a[0]}`} aria-hidden="true">{a[0]!.toUpperCase()}</span>{NAME[a]}</li>)}
             </ul>
-            {table.cols.length > 0 ? (
+            {table && table.cols.length > 0 ? (
               <div className="values" role="region" aria-label="Values table" tabIndex={0}>
                 <table className="table">
-                  <caption className="values__cap">Values every 0.5 s (this round)</caption>
+                  <caption className="values__cap">Values every {table.stepMs / 1000} s (this round)</caption>
                   <thead><tr><th scope="col">Time (s)</th>{table.cols.map((t) => <th key={t} scope="col">{(t / 1000).toFixed(1)}</th>)}</tr></thead>
                   <tbody>{table.rows.map(([h, ...vs]) => <tr key={h}><th scope="row">{h}</th>{vs.map((v, i) => <td key={i}>{v}</td>)}</tr>)}</tbody>
                 </table>
               </div>
             ) : <p className="hint">No values yet: they appear once a round runs.</p>}
-          </Disclosure>
+            </div>
+          </details>
           <p className="sr-only" role="status">{summary}</p>
         </section>
         <InputsPanel channels={channels} values={values} targets={targets} overlap={overlap} />
@@ -234,7 +258,7 @@ export function TrainView(p: TrainViewProps) {
       {session ? (
         <SessionPanel
           runner={session.runner as SessionRunner} bridge={session.bridge} previewSamples={session.bridge.previewSamples}
-          resultsTarget={p.historyEl} onResults={p.onResults} coreStatus={p.coreStatus}
+          resultsTarget={p.historyEl} onResults={onResults} coreStatus={p.coreStatus}
         />
       ) : (
         <section className="nocore" aria-labelledby="session-h">
@@ -247,30 +271,7 @@ export function TrainView(p: TrainViewProps) {
   );
 }
 
-function restLeft(at: number | null, c: ActiveConfig | null): number | null {
-  if (at === null) return null;
-  const ms = (c && ('drill' in c ? c.drill.restMs : c.session?.restMs)) ?? 5000;
-  return Math.max(0, Math.ceil((ms - (performance.now() - at)) / 1000));
-}
-
 function splitEm(text: string, em: string): [string, string] {
   const i = text.indexOf(em);
   return i < 0 ? [text, ''] : [text.slice(0, i), text.slice(i + em.length)];
-}
-
-/** Values table (transposed: one column per 0.5 s) from the trace and the target curve. */
-function valuesTable(trace: Trace, curve: TargetCurve | null, channels: Axis[], durationMs: number) {
-  const cols: number[] = [];
-  if (!trace.t.length && !curve) return { cols, rows: [] as string[][] };
-  for (let t = 0; t <= durationMs + 1; t += 500) cols.push(t);
-  const at = (ts: number[], t: number) => { let i = -1; for (let j = 0; j < ts.length && ts[j]! <= t; j++) i = j; return i; };
-  const lastT = trace.t.at(-1) ?? -1;
-  const rows: string[][] = [];
-  for (const a of channels) {
-    const L = a[0]!.toUpperCase();
-    const vs = curve?.values[a];
-    if (vs) rows.push([`${L} target`, ...cols.map((t) => { const i = at(curve!.x, t); return i < 0 ? '-' : pctText(a, vs[i]!); })]);
-    rows.push([`${L} you`, ...cols.map((t) => { if (t > lastT) return '-'; const i = at(trace.t, t); return i < 0 ? '-' : pctText(a, trace.actual[a][i]!); })]);
-  }
-  return { cols, rows };
 }

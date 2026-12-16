@@ -19,6 +19,15 @@
 .instruction { font-size: var(--fs-instruction); font-weight: 700; line-height: 1.04; letter-spacing: -.02em; text-wrap: balance; max-width: none !important; }
 .instruction em { font-style: normal; color: var(--signal); }
 .next { font-size: var(--fs-next); color: var(--muted); }
+/* rest debrief: one 16 px rise, 320 ms outQuart, 60 ms stagger; plays once on mount (no tickers).
+   Under prefers-reduced-motion it is not animated at all (no staggered delay either). */
+.debrief { display: flex; flex-wrap: wrap; gap: var(--s5) var(--s9); padding-top: var(--s2); margin: 0; }
+.debrief .metric { animation: debrief-in 320ms cubic-bezier(.25, 1, .5, 1) both; }
+.debrief .metric:nth-child(2) { animation-delay: 60ms; }
+.debrief .metric:nth-child(3) { animation-delay: 120ms; }
+.debrief .metric dd { font-size: 40px; margin: 0; }
+@keyframes debrief-in { from { opacity: 0; transform: translateY(16px); } }
+@media (prefers-reduced-motion: reduce) { .debrief .metric { animation: none; } }
 .next a { color: var(--text); font-weight: 700; }
 .hero__keys { grid-area: keys; position: relative; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s3); max-width: 460px; }
 .hero__fail { position: absolute; top: calc(100% + var(--s2)); right: 0; width: max-content; max-width: 100%; text-align: right; font-size: var(--fs-label); font-weight: 700; color: var(--led-r); }
@@ -195,6 +204,8 @@
   .hero__keys.is-running { display: none; }
   .hero__keys { margin-top: var(--s4); }
   .next { font-size: 15px; }
+  .debrief { gap: var(--s6); }
+  .debrief .metric dd { font-size: 28px; }
   .chartp { gap: var(--s2); }
   .chartp__head { min-height: 40px; gap: var(--s3); }
   .readout__v { font-size: 32px; }

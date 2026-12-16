@@ -122,7 +122,7 @@ it('the GT7 socket stays open across navigation and the sheet', async () => {
   expect((screen.getByLabelText('Collector URL') as HTMLInputElement).value).toBe('ws://127.0.0.1:9999/v1/inputs');
 });
 
-const openSession = async () => fireEvent.click(await screen.findByRole('button', { name: 'Change session' }, { timeout: 3000 }));
+const openSession = async () => fireEvent.click(await screen.findByRole('button', { name: /^Change session/ }, { timeout: 3000 }));
 const closeSession = () => fireEvent.click(within(screen.getByRole('dialog', { name: 'Session' })).getByRole('button', { name: 'Close' }));
 
 it('the session setup form survives navigation, the Menu sheet and closing/reopening the Change session sheet', async () => {
@@ -147,7 +147,7 @@ it('the session setup form survives navigation, the Menu sheet and closing/reope
 it('results portalled into History survive navigation and the sheet', async () => {
   history.replaceState(null, '', '/train');
   await renderApp();
-  await screen.findByRole('button', { name: 'Change session' }, { timeout: 3000 });
+  await screen.findByRole('button', { name: /^Change session/ }, { timeout: 3000 });
   ctl.snap = { ...ctl.snap, state: 'COMPLETE', round: 1, rounds: 1, roundsDone: 1 };
   go('History');
   await waitFor(() => expect(region('History').getByRole('region', { name: 'Session results' })).toBeTruthy());

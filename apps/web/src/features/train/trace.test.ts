@@ -24,12 +24,12 @@ describe('trace buffer', () => {
     expect(tr.last()).toMatchObject({ t: 16, actual: { brake: 0.58 }, target: { brake: 0.6 } });
   });
 
-  it('ignores repeated or older times (no duplicate points)', () => {
+  it('ignores a repeated time (no duplicate points)', () => {
     const tr = createTrace();
     tr.step(snap('ACTIVE', 10), frame(0.1));
     tr.step(snap('ACTIVE', 10), frame(0.2));
-    tr.step(snap('ACTIVE', 5), frame(0.3));
     expect(tr.t).toEqual([10]);
+    expect(tr.actual.brake).toEqual([0.1]);
   });
 
   it('resets per round: entering COUNTDOWN or PREPARE starts a fresh trace', () => {
@@ -73,6 +73,38 @@ describe('trace buffer', () => {
     expect(tr.t.at(-1)).toBe(190);
     expect(tr.t[0]).toBe(0);
     expect(tr.t.every((t, i) => i === 0 || t > tr.t[i - 1]!)).toBe(true);
+  });
+
+  it('countdown 0: a new round is detected from the round number (PREPARE/COUNTDOWN are never published)', () => {
+    const tr = createTrace();
+    tr.step(snap('ACTIVE', 0, undefined, 1), frame(0.1));
+    tr.step(snap('ACTIVE', 4000, undefined, 1), frame(0.1));
+    tr.step(snap('REST', undefined, undefined, 1), frame(0.1));
+    tr.step(snap('ACTIVE', 16, undefined, 2), frame(0.2)); // REST -> COUNTDOWN(0) -> ACTIVE in one step
+    expect(tr.t).toEqual([16]);
+    expect(tr.actual.brake).toEqual([0.2]);
+  });
+
+  it('a restarted session or retried attempt in the same round resets (roundStarted event, or time going back)', () => {
+    const tr = createTrace();
+    tr.step(snap('ACTIVE', 0), frame(0.1));
+    tr.step(snap('ACTIVE', 3000), frame(0.1));
+    tr.step(snap('ACTIVE', 3016), frame(0.3), [{ kind: 'roundStarted', atMs: 1, round: 1 }]); // fresh attempt that already ran 3 s cannot happen, but the event wins
+    expect(tr.t).toEqual([3016]);
+    tr.step(snap('ACTIVE', 10), frame(0.4)); // a new session started at round 1 again: time went back
+    expect(tr.t).toEqual([10]);
+    expect(tr.actual.brake).toEqual([0.4]);
+  });
+
+  it('compaction never bridges a recorded gap, even when every other sample is a gap', () => {
+    const tr = createTrace({ cap: 8 });
+    for (let n = 0; n < 40; n++) {
+      tr.step(snap('ACTIVE', n * 10), n % 2 ? null : frame(n / 100));
+      const b = tr.actual.brake;
+      expect(tr.t.length).toBeLessThanOrEqual(8);
+      for (let i = 1; i < b.length; i++) expect(b[i] !== null && b[i - 1] !== null, `step ${n}: points ${i - 1},${i} would be joined`).toBe(false);
+    }
+    expect(tr.t.at(-1)).toBe(390);
   });
 
   it('clear() empties it (a new session)', () => {

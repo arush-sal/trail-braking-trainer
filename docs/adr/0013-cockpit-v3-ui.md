@@ -175,3 +175,20 @@ Requirements: R-001, R-005, R-018, R-027.
 - **E2E port.** `playwright.config.ts` reads `E2E_PORT` (default 4173) for the
   base URL and the preview server; `csp.spec` and `gt7.spec` derive the page
   origin from it, so parallel worktrees do not share a server.
+- **Review follow-ups.** The trace resets on a `roundStarted` event, a new
+  round number or the core clock going back (with a 0 s countdown PREPARE and
+  COUNTDOWN are never published); compaction keeps the first point of every
+  gap and, if that frees nothing, cuts the oldest half as a prefix, so a gap is
+  never bridged. The rest countdown keeps its remaining time across a pause, as
+  the core does. The Chart details values table is built only while open, in
+  one pass, with at most 50 time columns.
+- **Rest debrief.** During REST the hero shows up to three numbers from the
+  finished round's real results (mean error, share in tolerance, start delay),
+  for the first drill channel that has them; metrics that are not applicable
+  are left out. One 320 ms rise with a 60 ms stagger, none under reduced
+  motion.
+- **P: Change session.** P opens or closes the Change session sheet, also from
+  inside it; it does nothing while the Train view is hidden or another dialog
+  or menu is open. P is reserved (never a command binding, never learnable),
+  handled in `controls/bindings` like Esc, and shown as a key chip on the
+  button.

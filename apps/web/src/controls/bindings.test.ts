@@ -70,9 +70,9 @@ describe('keyboard', () => {
     const { b, dispatch } = setup();
     b.learn('pause', 'keyboard');
     expect(b.state().learning).toEqual({ action: 'pause', kind: 'keyboard' });
-    b.handleKey(key('KeyP'));
+    b.handleKey(key('KeyK'));
     expect(b.state().learning).toBeNull();
-    expect(b.list().keys).toContainEqual({ code: 'KeyP', action: 'pause' });
+    expect(b.list().keys).toContainEqual({ code: 'KeyK', action: 'pause' });
     b.learn('resume', 'keyboard');
     b.handleKey(key('Enter')); // already complete
     expect(b.state().message).toMatch(/already/i);
@@ -254,26 +254,26 @@ describe('learn mode and overlays', () => {
     html('<button id="learn">Learn</button><dialog open><button id="in">x</button></dialog>');
     el('#learn').focus();
     b.learn('pause', 'keyboard');
-    expect(b.handleKey(key('KeyP', { target: el('#in') }))).toBe(false);
+    expect(b.handleKey(key('KeyK', { target: el('#in') }))).toBe(false);
     expect(b.state().learning).not.toBeNull();
-    expect(b.list().keys.find((k) => k.code === 'KeyP')).toBeUndefined();
+    expect(b.list().keys.find((k) => k.code === 'KeyK')).toBeUndefined();
   });
   it('a learn started inside an overlay captures keys from that same overlay only', () => {
     const { b } = setup();
     html('<dialog open id="a"><button id="learn">Learn</button><span id="in"></span></dialog><div role="menu"><span id="other"></span></div>');
     el('#learn').focus();
     b.learn('pause', 'keyboard');
-    expect(b.handleKey(key('KeyP', { target: el('#other') }))).toBe(false);
+    expect(b.handleKey(key('KeyK', { target: el('#other') }))).toBe(false);
     expect(b.state().learning).not.toBeNull();
-    expect(b.handleKey(key('KeyP', { target: el('#in') }))).toBe(true);
-    expect(b.list().keys.find((k) => k.code === 'KeyP')?.action).toBe('pause');
+    expect(b.handleKey(key('KeyK', { target: el('#in') }))).toBe(true);
+    expect(b.list().keys.find((k) => k.code === 'KeyK')?.action).toBe('pause');
   });
   it('a learn started inside an overlay does not capture page keys', () => {
     const { b } = setup();
     html('<dialog open><button id="learn">Learn</button></dialog><span id="page"></span>');
     el('#learn').focus();
     b.learn('pause', 'keyboard');
-    expect(b.handleKey(key('KeyP', { target: el('#page') }))).toBe(false);
+    expect(b.handleKey(key('KeyK', { target: el('#page') }))).toBe(false);
     expect(b.state().learning).not.toBeNull();
   });
   it('Space/Enter still activate a focused button or link during learn', () => {
@@ -293,7 +293,42 @@ describe('learn mode and overlays', () => {
   it('a defaultPrevented event is never captured by learn', () => {
     const { b } = setup();
     b.learn('pause', 'keyboard');
-    expect(b.handleKey(key('KeyP', { defaultPrevented: true }))).toBe(false);
+    expect(b.handleKey(key('KeyK', { defaultPrevented: true }))).toBe(false);
     expect(b.state().learning).not.toBeNull();
+  });
+});
+
+describe('P: Change session (allowed in overlays, never learnable)', () => {
+  const withSession = () => {
+    const onChangeSession = vi.fn();
+    const b = createBindings({ dispatch: vi.fn(() => ({ ok: true as const })), allowed: () => true, isTrainingInput: () => false, onChangeSession });
+    return { b, onChangeSession };
+  };
+  it('P is not a default command key and cannot be learned (reserved, like Esc)', () => {
+    const { b } = withSession();
+    expect(Object.keys(DEFAULT_KEYS)).not.toContain('KeyP');
+    expect(b.bindKey('KeyP', 'skip')).toEqual({ ok: false, reason: 'reserved' });
+  });
+  it('P asks for the Change session sheet, also from inside an open dialog; consumed', () => {
+    const { b, onChangeSession } = withSession();
+    const e = key('KeyP');
+    expect(b.handleKey(e)).toBe(true);
+    expect(e.preventDefault).toHaveBeenCalled();
+    document.body.innerHTML = '<dialog open><button id="t">x</button></dialog>';
+    expect(b.handleKey(key('KeyP', { target: document.getElementById('t') }))).toBe(true);
+    expect(onChangeSession).toHaveBeenCalledTimes(2);
+    document.body.innerHTML = '';
+  });
+  it('ignored while typing, with modifiers, on repeat, or during a keyboard learn', () => {
+    const { b, onChangeSession } = withSession();
+    document.body.innerHTML = '<input id="i">';
+    b.handleKey(key('KeyP', { target: document.getElementById('i') }));
+    b.handleKey(key('KeyP', { ctrlKey: true }));
+    b.handleKey(key('KeyP', { repeat: true }));
+    b.learn('skip', 'keyboard');
+    expect(b.handleKey(key('KeyP'))).toBe(true); // captured by the learn, refused as reserved
+    expect(b.state().message).toMatch(/reserved|cannot|not/i);
+    expect(onChangeSession).not.toHaveBeenCalled();
+    document.body.innerHTML = '';
   });
 });

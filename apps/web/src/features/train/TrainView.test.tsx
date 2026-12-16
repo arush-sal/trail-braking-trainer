@@ -34,7 +34,17 @@ const props = (o: Partial<TrainViewProps> = {}): TrainViewProps => ({
   historyEl: null, onResults: () => undefined, coreStatus: <p>core status</p>, ...o,
 });
 // SessionPanel needs a real bridge; the hero is what is under test here.
-vi.mock('../session/SessionPanel', () => ({ SessionPanel: () => <p>setup line</p> }));
+// The mock reports the fixture results the way SessionPanel does after a finished round.
+vi.mock('../session/SessionPanel', async () => {
+  const { useEffect } = await import('react');
+  const { fixture: fx } = await import('../results/fixtures');
+  return {
+    SessionPanel: ({ onResults }: { onResults?: (has: boolean, r?: unknown) => void }) => {
+      useEffect(() => { onResults?.(true, fx()); }, [onResults]);
+      return <p>setup line</p>;
+    },
+  };
+});
 const hero = () => within(screen.getByRole('region', { name: 'Session' }));
 
 describe('TrainView hero', () => {
@@ -113,6 +123,34 @@ describe('TrainView hero', () => {
     expect(document.querySelector('.irow[data-ch="brake"] .irow__v')!.textContent).toBe('30%');
     rerender(<TrainView {...props({ ...s, snap: snap({ state: 'ACTIVE' }), values: { brake: 0.9, steering: 0, throttle: 0 } })} />);
     expect(document.querySelector('.irow[data-ch="brake"] .irow__v')!.textContent).toBe('90%');
+  });
+
+  it('Chart details: the values table is built only while it is open', () => {
+    const { r } = runner();
+    render(<TrainView {...props({ session: { runner: r, bridge: { previewSamples: () => ({ apiVersion: 1, timed: true, xUnit: 'ms', x: [0, 5000], values: { brake: [0.6, 0] }, phases: [] }) } as never } })} />);
+    expect(screen.queryByRole('region', { name: 'Values table' })).toBeNull();
+    const details = screen.getByText('Chart details').closest('details')!;
+    act(() => { details.open = true; details.dispatchEvent(new Event('toggle')); });
+    const table = screen.getByRole('region', { name: 'Values table' });
+    expect(within(table).getByRole('rowheader', { name: 'B target' })).toBeTruthy();
+    expect(within(table).getAllByRole('columnheader').length).toBeLessThanOrEqual(51);
+    act(() => { details.open = false; details.dispatchEvent(new Event('toggle')); });
+    expect(screen.queryByRole('region', { name: 'Values table' })).toBeNull();
+  });
+
+  it('rest: a debrief of the finished round from its real results (N/A omitted), with Next', () => {
+    const { r } = runner();
+    render(<TrainView {...props({ session: { runner: r, bridge: {} as never }, snap: snap({ state: 'REST', round: 2, rounds: 3, roundsDone: 1 }) })} />);
+    const d = screen.getByRole('group', { name: 'Round 1 debrief' });
+    expect(within(d).getAllByRole('term').map((t) => t.textContent)).toEqual(['Brake error', 'Start delay']);
+    expect(within(d).getAllByRole('definition').map((t) => t.textContent)).toEqual(['4.2 pp', '+120 ms']);
+    expect(document.querySelector('.next')!.textContent).toMatch(/^Next: round 2:/);
+  });
+
+  it('no debrief outside rest', () => {
+    const { r } = runner();
+    render(<TrainView {...props({ session: { runner: r, bridge: {} as never }, snap: snap({ state: 'ACTIVE', round: 2, rounds: 3, roundsDone: 1, elapsedMs: 0 }) })} />);
+    expect(screen.queryByRole('group', { name: /debrief/ })).toBeNull();
   });
 
   it('without the core: a placeholder plus the core status inline', () => {
