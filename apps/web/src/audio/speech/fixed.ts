@@ -9,8 +9,8 @@ import * as say from './phrases';
 
 /** Highest countdown second with a clip (the session form allows up to 60 s; longer drills fall back). */
 export const COUNTDOWN_MAX = 60;
-/** Engineer variants that take no arguments. Fragments (mega) are rendered for later stitching. */
-const ENGINEER_STATIC = ['go', 'sessionDone', 'sourceLost', 'sourceRestored', 'stopped', 'paused', 'resumed', 'mega', 'goodSession', 'allClean'] as const satisfies readonly BankKey[];
+/** Engineer variants that take no arguments. Clause fragments never spoken alone (mega) wait for Phase 2 stitching. */
+const ENGINEER_STATIC = ['go', 'sessionDone', 'sourceLost', 'sourceRestored', 'stopped', 'paused', 'resumed', 'goodSession', 'allClean'] as const satisfies readonly BankKey[];
 const MIC: say.MicState[] = ['idle', 'listening', 'denied', 'unsupported', 'error', 'network'];
 const AXES: Axis[] = ['brake', 'steering', 'throttle'];
 const axes: (Axis | undefined)[] = [undefined, ...AXES];
@@ -33,11 +33,22 @@ const lines = [
 export const FIXED_LINES: readonly string[] = [...new Set(lines)];
 
 /**
- * Fetched and decoded as soon as audio is unlocked and never evicted (kept under 100 KB): the
- * countdown, every Go, the source-loss alert in every wording and the Plain restored/stopped lines,
- * and the stop confirmation. Everything else loads on first use.
+ * Fetched and decoded as soon as audio is unlocked and never evicted: the countdown, every Go,
+ * every wording (Engineer and Plain) of source lost, restored and stopped, and the stop
+ * confirmation (about 140 KB). Everything else loads on first use.
  */
 export const PRELOAD_LINES: readonly string[] = [
   '3', '2', '1', say.countdown(0), ...all('go'),
-  say.sourceLost(), ...all('sourceLost'), say.sourceRestored(), say.stopped(), say.confirmStop(),
+  say.sourceLost(), ...all('sourceLost'), say.sourceRestored(), ...all('sourceRestored'), say.stopped(), ...all('stopped'),
+  say.confirmStop(),
 ];
+
+/**
+ * Lines the Train view already announces to screen readers in its own regions (StageChip status:
+ * stage changes and countdown; TrainView alert: input lost). Screen reader mode does not repeat
+ * them while that view is shown. The countdown category (numbers and Go) is matched by category.
+ */
+export const STAGE_ANNOUNCED: ReadonlySet<string> = new Set([
+  ...axes.flatMap((a) => [say.sourceLost(a)]), ...all('sourceLost'),
+  say.paused(), ...all('paused'), say.resumed(), ...all('resumed'), say.stopped(), ...all('stopped'),
+]);

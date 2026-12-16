@@ -10,7 +10,7 @@ import index from './cori/index.json';
 
 const DIR = join(__dirname, 'cori');
 const MAX_TOTAL = 2 * 1024 * 1024;
-const MAX_PRELOAD = 100 * 1024;
+const MAX_PRELOAD = 192 * 1024; // every critical alert wording, Engineer and Plain (owner decision; ~160 KB, renders vary)
 const byText = new Map(manifest.clips.map((c) => [c.text, c]));
 
 describe('voice clip manifest', () => {

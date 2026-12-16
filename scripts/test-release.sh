@@ -17,6 +17,9 @@ expect_fail() { # desc, expected stderr fragment, cmd...
   if [[ $out == *"$frag"* ]]; then ok "$desc"; else bad "$desc: missing '$frag' in: $out"; fi
 }
 
+# The voice-clip completeness gate in check-dist.sh reads this index (the real one names ~150 clips).
+export VOICE_INDEX="$tmp/voice-index.json"
+echo '{}' >"$VOICE_INDEX"
 mkdir -p "$tmp/dist/assets"
 echo '<html></html>' >"$tmp/dist/index.html"
 echo 'console.log(1)' >"$tmp/dist/assets/app.js"
@@ -91,6 +94,12 @@ while IFS= read -r marker; do
 done <"$root/scripts/test-only-markers.txt"
 rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && echo 'u="data:audio/mpeg;base64,SUQz"' >>"$tmp/t/assets/app.js"
 expect_fail "check-dist rejects a voice clip inlined as a data: URL" "inlines audio" "$root/scripts/check-dist.sh" "$tmp/t"
+# Every clip in the index ships as a hashed file under assets/ (ADR 0015).
+printf '{\n"Go": "go.mp3",\n"Go, go!": "go-go.mp3"\n}\n' >"$tmp/vi.json"
+rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && touch "$tmp/t/assets/go-AbC_12-x.mp3" "$tmp/t/assets/go-go-Zz9_0-yQ.mp3"
+VOICE_INDEX="$tmp/vi.json" "$root/scripts/check-dist.sh" "$tmp/t" >/dev/null && ok "check-dist: every voice clip present passes" || bad "check-dist rejected a bundle with every clip"
+rm "$tmp/t/assets/go-AbC_12-x.mp3" # go-go-*.mp3 must not count for go.mp3
+expect_fail "check-dist rejects a bundle missing a voice clip" "missing voice clips: go.mp3" env VOICE_INDEX="$tmp/vi.json" "$root/scripts/check-dist.sh" "$tmp/t"
 rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && echo 'w.__tbtTest=h' >>"$tmp/t/assets/app.js"
 mkdir -p "$tmp/p" && cp "$tmp/a/${name}_web.spdx.json" "$tmp/a/${name}_source.spdx.json" "$tmp/p/"
 expect_fail "package refuses a bundle with test hooks" "test-only code" env DIST="$tmp/t" "$root/scripts/package-release.sh" "$V" "$tmp/p"

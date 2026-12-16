@@ -62,13 +62,18 @@ export const VOICE_MODES: VoiceMode[] = ['builtin', 'system', 'screenreader'];
 /** How a line was delivered (test tap). */
 export type SpeechPath = 'clip' | 'synth' | 'live';
 /** Longest wait for a clip that is still loading before speechSynthesis takes the line (the countdown is time-bound). */
-const CLIP_WAIT_MS = { countdown: 150, critical: 500, normal: 1500 };
+const CLIP_WAIT_MS = { countdown: 150, critical: 500, normal: 1500, noFallback: 15000 };
 
 export type AnnouncerOptions = {
   /** Built-in voice clips (absent: speechSynthesis only). */
   clips?: ClipPlayer;
   /** Screen reader mode: sends each line to an aria-live region (critical = assertive). */
   live?: (text: string, critical: boolean) => void;
+  /**
+   * Screen reader mode: true when the page already announces this line in its own live region
+   * (the Train view's stage status and input-lost alert), so it is not announced twice.
+   */
+  shownElsewhere?: (text: string, cat: Category) => boolean;
   /** Every line as it starts, with how it was delivered. */
   onUtter?: (text: string, path: SpeechPath) => void;
   /** undefined = use window.speechSynthesis if present; null = unsupported. */
@@ -101,7 +106,10 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   const stopClip = () => { playing?.stop(); playing = null; };
   /** Stop whatever the current item is sounding (a clip fades out; speech is cancelled). */
   const stopCurrent = () => { stopClip(); try { synth?.cancel(); } catch { /* ignore */ } };
-  const clipFor = (text: string) => mode === 'builtin' && !!o.clips?.has(text) && o.clips.ready();
+  const hasClip = (text: string) => mode === 'builtin' && !!o.clips?.has(text);
+  /** Network-voice consent applies to every speechSynthesis line that has a fallback. */
+  const synthUsable = () => synth !== null && !networkOnly();
+  const toLive = (item: { text: string; critical: boolean }) => { o.live?.(item.text, item.critical); o.onUtter?.(item.text, 'live'); };
   let rate = 1;
   let style: VoiceStyle = 'engineer';
   let radioBlip = true;
@@ -145,7 +153,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   function next() {
     while (!current && queue.length) {
       const item = queue.shift()!;
-      const clip = clipFor(item.text);
+      const clip = hasClip(item.text);
       if (!clip && !synth) continue;
       // Handlers of a cancelled/replaced utterance or clip are ignored (browsers report 'interrupted' late).
       const done = () => {
@@ -166,7 +174,8 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       }
       current = item;
       setSpeaking(true);
-      if (clip) playClip(item, lead, done);
+      if (clip && o.clips!.ready()) playClip(item, lead, done);
+      else if (clip) fallback(item, lead, done);
       else if (!speakSynth(item, lead, done)) current = null;
     }
     if (!current && !queue.length) setSpeaking(false);
@@ -215,7 +224,23 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     return speakNow();
   }
 
-  /** Built-in clip path (prosody does not apply). A clip that is not decoded yet is awaited briefly, else speechSynthesis speaks the line. */
+  /**
+   * A clip line that cannot play as a clip: speechSynthesis when it is usable without sending text
+   * to a network voice the user has not allowed; otherwise the live region, so it is never dropped.
+   */
+  function fallback(item: Item, lead: number, done: () => void) {
+    if (synthUsable()) {
+      if (!speakSynth(item, lead, done)) { current = null; next(); }
+      return;
+    }
+    toLive(item);
+    done();
+  }
+
+  /**
+   * Built-in clip path (prosody does not apply). A clip that is not decoded yet is awaited briefly
+   * when speechSynthesis can take the line, else until it loads or fails (never dropped).
+   */
   function playClip(item: Item, lead: number, done: () => void) {
     const clips = o.clips!;
     let settled = false;
@@ -223,10 +248,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       if (settled || current !== item) return;
       settled = true;
       clearWd();
-      if (!buf || !clips.ready()) {
-        if (!speakSynth(item, 0, done)) { current = null; next(); }
-        return;
-      }
+      if (!buf || !clips.ready()) return fallback(item, 0, done);
       wd = setTimeout(() => { if (current === item) { stopClip(); done(); } }, buf.duration * 1000 + 1000);
       playing = clips.play(buf, done);
       o.onUtter?.(item.text, 'clip');
@@ -236,7 +258,9 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       blip = null;
       const hit = clips.peek(item.text);
       if (hit) return start(hit);
-      wd = setTimeout(() => start(null), CLIP_WAIT_MS[item.cat === 'countdown' ? 'countdown' : item.critical ? 'critical' : 'normal']);
+      // Without a usable fallback voice, wait for the load to finish (a fetch error or the safety cap fails it).
+      const wait = synthUsable() ? CLIP_WAIT_MS[item.cat === 'countdown' ? 'countdown' : item.critical ? 'critical' : 'normal'] : CLIP_WAIT_MS.noFallback;
+      wd = setTimeout(() => start(null), wait);
       void clips.load(item.text).then(start);
     };
     if (lead > 0) setTimeout(go, lead);
@@ -252,12 +276,12 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       const cat = opt.category ?? (critical ? 'alerts' : 'instructions');
       if (!text || (cat !== 'alerts' && !enabled[cat])) return false;
       if (mode === 'screenreader') {
-        o.live?.(text, critical);
-        o.onUtter?.(text, 'live');
+        // One source per message: the page's own region already announces it.
+        if (!o.shownElsewhere?.(text, cat)) toLive({ text, critical });
         return true;
       }
-      const clip = mode === 'builtin' && !!o.clips?.has(text);
-      if (!synth && !(clip && o.clips!.ready())) return false;
+      const clip = hasClip(text);
+      if (!synth && !clip) return false;
       // No local voice: the browser default may be a network voice, so never send results to it.
       if (!clip && networkOnly() && (cat === 'roundSummary' || cat === 'sessionSummary')) return false;
       const item: Item = { text, critical, cat, tone: opt.tone, earcon: opt.earcon === true };

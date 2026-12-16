@@ -20,7 +20,8 @@ sentence. Male voices were dropped; female only.
   countdown 1-60 and every Go, pause/resume/stop, source lost/restored (with and
   without each of the 3 axis names), mic states, stop confirmation, audio
   suspended, command rejections and failures per command, the Test voice line,
-  and the static Engineer sentences and praise fragments. 149 clips, 1.31 MB.
+  and the static Engineer sentences. 146 clips, 1.27 MB. Clause fragments that
+  are never spoken on their own (the "mega" praise) wait for Phase 2 stitching.
 - **Rendering is dev-only** (`make voice`, `tools/voice/render.py`): a venv from
   `tools/voice/requirements.txt` (exact versions, `--require-hashes`):
   piper-tts 1.9.2, numpy, imageio-ffmpeg (a pinned ffmpeg build). The model is
@@ -38,11 +39,12 @@ sentence. Male voices were dropped; female only.
   every render parameter. `manifest.test.ts` fails when a fixed line has no clip
   with the same text (a phrase changed without `make voice`), when a clip is
   stale, missing, altered or a stray file, when the total exceeds 2 MB, the
-  preload set exceeds 100 KB, or a countdown clip is 1 s or longer.
+  preload set exceeds 192 KB, or a countdown clip is 1 s or longer.
 - **Delivery:** clips are imported through `import.meta.glob(..., '?url')`, so
   they are content-hashed files under `/assets/` (immutable cache rule). Vite
   never inlines them (`assetsInlineLimit` excludes `.mp3`), and
-  `scripts/check-dist.sh` fails a bundle containing `data:audio/` or no clips.
+  `scripts/check-dist.sh` fails a bundle containing `data:audio/` or missing
+  any clip named in the runtime index (`assets/<name>-<hash>.mp3`).
   They are fetched with `fetch()` and decoded with `decodeAudioData`, which
   `connect-src 'self'` already allows: **no CSP or deploy change.** The runtime
   imports only a small text-to-file index (`index.json`), not the manifest.
@@ -54,18 +56,27 @@ sentence. Male voices were dropped; female only.
   (ducking, voice-command suppression), the radio blip before summaries.
   Prosody does not apply to clips. An interrupting line replaces a playing clip
   with a 15 ms fade (the countdown never drops a number; each countdown clip is
-  under 0.9 s). Countdown, every Go, every source-lost wording, the Plain
-  restored/stopped lines and the stop confirmation (88 KB) are decoded when
-  audio is unlocked and never evicted; other clips load on first use (cache of
-  32). A clip still loading is awaited at most 150 ms (countdown), 500 ms
-  (critical) or 1.5 s, then speechSynthesis speaks the line. Anything else
-  (lines with numbers or names, audio locked or suspended) uses speechSynthesis
-  as before (en-GB, local voices unless network voices are allowed).
+  under 1 s). Countdown 3/2/1, every Go, every wording (Engineer and Plain) of
+  source lost, restored and stopped, and the stop confirmation (about 160 KB)
+  are decoded when audio is unlocked and never evicted; other clips load on
+  first use (cache of 32). A clip still loading is awaited at most 150 ms
+  (countdown), 500 ms (critical) or 1.5 s, then speechSynthesis speaks the
+  line. Lines with numbers or names use speechSynthesis as before (en-GB, local
+  voices unless network voices are allowed).
+- **A clip line is never dropped.** When it cannot play as a clip (audio locked
+  or suspended, fetch or decode failed), it falls back to speechSynthesis only
+  if that needs no network voice the user has not allowed; otherwise it goes to
+  the live region (assertive for critical lines). Without such a fallback voice
+  a loading clip is awaited until it loads or fails (safety cap 15 s), and the
+  queue waits for it.
 - **Voice setting** (Settings, Change speech): **Built-in** (default) /
   **System voice** (speechSynthesis only, today's behaviour with the voice
   picker and network consent) / **Screen reader** (no speech audio; each line is
   added to a visually hidden `aria-live` region, polite, or assertive for
-  critical lines). The voice style (Engineer/Plain) applies in every mode. Saved
+  critical lines). One source per message: while the Train view's stage chip is
+  shown, it (and its input-lost alert) already announce the countdown, Go,
+  pause/resume/stop and input lost, so those are not repeated. The voice style
+  (Engineer/Plain) applies in every mode. Saved
   in `tbt.setup.v1` as `speech.mode` (optional key, so no version bump). A setup
   saved before this loads as Built-in, or as System voice if the user had chosen
   a voice by name.

@@ -19,3 +19,15 @@ if hits="$(grep -rlE 'data:audio/' "$dist")"; then
   echo "$hits" >&2
   exit 1
 fi
+# Every Built-in voice clip in the runtime index ships as a content-hashed file (assets/<name>-<8-char hash>.mp3).
+# VOICE_INDEX overrides the index (scripts/test-release.sh uses a synthetic one).
+index="${VOICE_INDEX:-$root/apps/web/src/audio/voice/cori/index.json}"
+shipped="$(ls "$dist/assets" 2>/dev/null || true)"
+missing=""
+for f in $(grep -oE '"[A-Za-z0-9-]+\.mp3"' "$index" | tr -d '"'); do
+  grep -qxE "${f%.mp3}-[A-Za-z0-9_-]{8}\.mp3" <<<"$shipped" || missing+=" $f"
+done
+if [ -n "$missing" ]; then
+  echo "bundle $dist is missing voice clips:$missing" >&2
+  exit 1
+fi

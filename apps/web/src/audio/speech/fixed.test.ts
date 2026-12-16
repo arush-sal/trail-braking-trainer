@@ -13,7 +13,7 @@ describe('fixed lines (pre-rendered voice clips)', () => {
       'Say stop again to confirm.', 'Audio paused. Press enable audio.', 'Voice commands on.', 'Microphone denied. Use buttons.',
       'Cannot pause now.', 'Cannot skip right now.', 'Cannot stop at this point.', 'Cannot start. No live input.',
       'Cannot start. Steering not available from this source.', 'Speech test. One, two, three.', 'Chequered flag. Session complete.',
-      'mega, right on the trace', 'Clean every round.', 'Tidy session, that.'])
+      'Clean every round.', 'Tidy session, that.'])
       expect(FIXED_LINES).toContain(t);
     for (const c of COMMANDS) {
       expect(FIXED_LINES).toContain(say.commandRejected(c));
@@ -32,5 +32,11 @@ describe('fixed lines (pre-rendered voice clips)', () => {
   it('preloads a subset: countdown, Go and critical alerts', () => {
     for (const t of PRELOAD_LINES) expect(FIXED_LINES).toContain(t);
     expect(PRELOAD_LINES).toEqual(expect.arrayContaining(['3', '2', '1', 'Go', 'Go!', 'Input source lost.', 'Session stopped.']));
+    // Every wording of the critical alerts, Engineer and Plain.
+    for (const k of ['sourceLost', 'sourceRestored', 'stopped'] as const) for (const f of BANK[k]) expect(PRELOAD_LINES).toContain(f());
+    for (const t of [say.sourceRestored(), say.stopped(), say.confirmStop()]) expect(PRELOAD_LINES).toContain(t);
+  });
+  it('leaves out clause fragments never spoken on their own (mega praise: Phase 2 stitching)', () => {
+    for (const f of BANK.mega) expect(FIXED_LINES).not.toContain(f());
   });
 });

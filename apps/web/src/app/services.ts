@@ -4,7 +4,7 @@ import { SonifyEngine } from '../audio/sonify/SonifyEngine';
 import type { AudioAlert } from '../audio/sonify/types';
 import { createAnnouncer, type AnnouncerOptions, type SpeechPath } from '../audio/speech/announcer';
 import { createClipPlayer, type ClipCtx } from '../audio/voice/clips';
-import { PRELOAD_LINES } from '../audio/speech/fixed';
+import { PRELOAD_LINES, STAGE_ANNOUNCED } from '../audio/speech/fixed';
 import { createLiveRegion } from '../audio/speech/liveRegion';
 import { audioSuspended, commandRejected, confirmStop, micState } from '../audio/speech/phrases';
 import type { CtxLike } from '../audio/synth/ToneEngine';
@@ -59,6 +59,9 @@ export function createServices(o: ServicesOptions = {}) {
   const announcer = createAnnouncer({
     synth: o.synth, createUtterance: o.createUtterance, earcon: () => sonify.earcon(), onChange: () => store?.schedule(),
     clips, live: (t, c) => (live ??= createLiveRegion())(t, c), onUtter: (t, p) => utterTap?.(t, p),
+    // Screen reader: one source per message. While the Train view's stage chip is shown, it (and the
+    // input-lost alert) already announce these lines.
+    shownElsewhere: (t, cat) => (cat === 'countdown' || STAGE_ANNOUNCED.has(t)) && document.querySelector('[data-stage]') !== null,
   });
   const runnerRef: { current: SessionRunner | null } = { current: null };
   let trainingMaps: Mappings = {};

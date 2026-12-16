@@ -162,6 +162,26 @@ describe('saved setup (tbt.setup.v1)', () => {
     expect(document.querySelector('[aria-live="assertive"]')!.textContent).toBe('Input source lost.');
   });
 
+  it('Screen reader: each line is announced once; the Train view stage region owns countdown, Go, pause/resume/stop and input lost', () => {
+    const s = fakeSynth();
+    const a = createServices({ ...s.speech, storage: null });
+    a.announcer.setVoiceMode('screenreader');
+    const stage = document.createElement('span');
+    stage.dataset.stage = 'countdown'; // StageChip, mounted on the Train view during a session
+    document.body.append(stage);
+    const polite = () => [...document.querySelectorAll('[aria-live="polite"] p')].map((p) => p.textContent);
+    const assertive = () => [...document.querySelectorAll('[aria-live="assertive"] p')].map((p) => p.textContent);
+    const before = [polite().length, assertive().length];
+    for (const t of ['3', 'Go!']) a.announcer.say(t, { category: 'countdown' });
+    for (const t of ['Input source lost. Check the device.', 'Brake input lost.', 'Session stopped.']) a.announcer.say(t, { priority: 'critical' });
+    for (const t of ['Paused. Take your time.', 'Resumed.']) a.announcer.say(t);
+    a.announcer.say('Cannot pause now.', { category: 'alerts' });
+    expect([polite().slice(before[0]), assertive().slice(before[1])]).toEqual([['Cannot pause now.'], []]);
+    stage.remove(); // another view: nothing else announces the countdown, so the live region does
+    a.announcer.say('2', { category: 'countdown' });
+    expect(polite().at(-1)).toBe('2');
+  });
+
   it('the test source is never saved; consent is not invented', () => {
     vi.useFakeTimers();
     const { m, storage } = store();

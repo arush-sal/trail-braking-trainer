@@ -470,21 +470,21 @@ describe('announcer voice style, prosody and radio blip', () => {
 describe('announcer voice modes: Built-in clips, System voice, Screen reader', () => {
   const urls = new Map([['3', '/c/3.mp3'], ['2', '/c/2.mp3'], ['1', '/c/1.mp3'], ['Go', '/c/go.mp3'], ['Input source lost.', '/c/lost.mp3'], ['Paused.', '/c/p.mp3']]);
   const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); };
-  function clipSetup(o: { preload?: string[] } = {}) {
+  function clipSetup(o: { preload?: string[]; noSynth?: boolean; networkOnly?: boolean; shownElsewhere?: (t: string, c: string) => boolean } = {}) {
     const f = fakeClipCtx();
     const clips = createClipPlayer({ urls, ctx: () => f.ctx, fetch: f.fetch, preload: o.preload });
     const spoken: UtteranceLike[] = [];
-    const synth = {
+    const synth = o.noSynth ? null : {
       speaking: false, speak: vi.fn((u: UtteranceLike) => { spoken.push(u); }), cancel: vi.fn(),
-      getVoices: () => [{ name: 'A', lang: 'en-GB', localService: true }],
+      getVoices: () => [{ name: 'A', lang: 'en-GB', localService: !o.networkOnly }],
     };
     const live: [string, boolean][] = [];
     const paths: [string, string][] = [];
     const a = createAnnouncer({
-      synth, clips, live: (t, c) => live.push([t, c]), onUtter: (t, p) => paths.push([t, p]),
+      synth, clips, live: (t, c) => live.push([t, c]), onUtter: (t, p) => paths.push([t, p]), shownElsewhere: o.shownElsewhere,
       createUtterance: (text) => ({ text, rate: 1, pitch: 0, volume: 0, lang: '', voice: null, onstart: null, onend: null, onerror: null }),
     });
-    return { a, f, clips, synth, spoken, live, paths };
+    return { a, f, clips, synth: synth!, spoken, live, paths };
   }
   const bufText = (s: { buffer: unknown }) => (s.buffer as { text: string }).text;
 
@@ -611,5 +611,80 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
     a.setVoiceMode('system');
     expect(a.voiceMode).toBe('system');
     expect(changed).toHaveBeenCalled();
+  });
+  describe('critical lines are never dropped; fallbacks keep network-voice consent', () => {
+    const slow = (f: ReturnType<typeof fakeClipCtx>) => {
+      let resolve!: (ok: boolean) => void;
+      f.fetch.mockImplementationOnce((url: string) => new Promise((r) => { resolve = (ok) => r({ ok, arrayBuffer: async () => new TextEncoder().encode(url).buffer as ArrayBuffer }); }));
+      return (ok: boolean) => resolve(ok);
+    };
+    it('no speechSynthesis: a slow critical clip is waited for and played when it arrives; the queue waits for it', async () => {
+      vi.useFakeTimers();
+      const { a, f, live, paths } = clipSetup({ noSynth: true });
+      const arrive = slow(f);
+      expect(a.say('Input source lost.', { priority: 'critical' })).toBe(true);
+      expect(a.say('Paused.')).toBe(true);
+      await vi.advanceTimersByTimeAsync(3000); // far past the 500 ms critical budget
+      expect(f.sources).toEqual([]);
+      expect(a.speaking).toBe(true);
+      arrive(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.sources.map(bufText)).toEqual(['/c/lost.mp3']);
+      f.sources[0]!.end();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(f.sources.map(bufText)).toEqual(['/c/lost.mp3', '/c/p.mp3']);
+      expect(live).toEqual([]);
+      expect(paths.map((p) => p[1])).toEqual(['clip', 'clip']);
+    });
+    it('no speechSynthesis: a clip that fails goes to the live region (assertive for critical lines)', async () => {
+      const { a, f, live, paths } = clipSetup({ noSynth: true });
+      f.fetch.mockResolvedValueOnce({ ok: false, arrayBuffer: async () => new ArrayBuffer(0) });
+      a.say('Input source lost.', { priority: 'critical' });
+      await flush();
+      expect(live).toEqual([['Input source lost.', true]]);
+      expect(paths).toEqual([['Input source lost.', 'live']]);
+      expect(a.speaking).toBe(false);
+    });
+    it('no speechSynthesis and audio locked: a clip line is announced in the live region, not dropped', () => {
+      const { a, f, live } = clipSetup({ noSynth: true });
+      f.raw.state = 'suspended';
+      expect(a.say('Session stopped.', { priority: 'critical' })).toBe(false); // no clip either: not in this test's clip set
+      expect(a.say('Input source lost.', { priority: 'critical' })).toBe(true);
+      expect(live).toEqual([['Input source lost.', true]]);
+    });
+    it('only network voices and no consent: a clip line that falls back goes to the live region, never to the network voice', async () => {
+      const { a, f, spoken, live } = clipSetup({ networkOnly: true });
+      f.raw.state = 'suspended'; // clips cannot play
+      a.say('Input source lost.', { priority: 'critical' });
+      a.say('Paused.');
+      await flush();
+      expect(spoken).toEqual([]);
+      expect(live).toEqual([['Input source lost.', true], ['Paused.', false]]);
+      f.raw.state = 'running';
+      f.fetch.mockResolvedValueOnce({ ok: false, arrayBuffer: async () => new ArrayBuffer(0) }); // fetch failure: same rule
+      a.say('3', { category: 'countdown' });
+      await flush();
+      expect(spoken).toEqual([]);
+      expect(live.at(-1)).toEqual(['3', false]);
+    });
+    it('with consent, the same fallback uses speechSynthesis', async () => {
+      const { a, f, spoken } = clipSetup({ networkOnly: true });
+      a.setAllowNetwork(true);
+      f.raw.state = 'suspended';
+      a.say('Input source lost.', { priority: 'critical' });
+      expect(texts(spoken)).toEqual(['Input source lost.']);
+    });
+    it('Screen reader: lines the page already announces (stage region, input-lost alert) are not repeated in the live region', () => {
+      let stageShown = true;
+      const { a, live } = clipSetup({ shownElsewhere: (t, c) => stageShown && (c === 'countdown' || t === 'Input source lost.') });
+      a.setVoiceMode('screenreader');
+      expect(a.say('3', { category: 'countdown' })).toBe(true);
+      expect(a.say('Input source lost.', { priority: 'critical' })).toBe(true);
+      a.say('Cannot pause now.', { category: 'alerts' });
+      expect(live).toEqual([['Cannot pause now.', false]]);
+      stageShown = false; // e.g. another view: nothing else announces it, so the live region does
+      a.say('3', { category: 'countdown' });
+      expect(live.at(-1)).toEqual(['3', false]);
+    });
   });
 });
