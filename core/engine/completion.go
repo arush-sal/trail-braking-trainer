@@ -21,9 +21,9 @@ type CompletionConfig struct {
 }
 
 // DefaultCompletionConfig returns the PROPOSED defaults: exit band 1.25x
-// tolerance, 100 ms max frame gap.
+// tolerance, 500 ms max frame gap (session.DefaultConfig, ADR 0016).
 func DefaultCompletionConfig() CompletionConfig {
-	return CompletionConfig{ExitScale: 1.25, MaxFrameGapMs: 100}
+	return CompletionConfig{ExitScale: 1.25, MaxFrameGapMs: 500}
 }
 
 // CompletionDetector implements self-paced `auto` completion (spec 3.5):

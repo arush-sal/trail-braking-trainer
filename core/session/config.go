@@ -69,8 +69,9 @@ type Config struct {
 // DefaultConfig returns the proposed defaults: 8 rounds (R-019), 5 s rest and
 // 3 s countdown (spec 3.5, proposed), timed 10 s rounds (placeholder; drills
 // supply real durations), 18000 samples per round (5 min at 60 Hz), 3
-// attempts per round and a 100 ms max frame gap (PROPOSED: 6 frames at
-// 60 Hz; matches engine.CompletionConfig.MaxFrameGapMs).
+// attempts per round and a 500 ms max frame gap (owner decision, ADR 0016:
+// browser main-thread stalls must not void attempts; matches
+// engine.CompletionConfig.MaxFrameGapMs).
 func DefaultConfig() Config {
 	return Config{
 		Rounds:              8,
@@ -80,7 +81,7 @@ func DefaultConfig() Config {
 		RoundDurationMs:     10000,
 		MaxSamplesPerRound:  18000,
 		MaxAttemptsPerRound: 3,
-		MaxFrameGapMs:       100,
+		MaxFrameGapMs:       500,
 	}
 }
 

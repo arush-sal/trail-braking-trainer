@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import type { InputFrame } from '../input/types';
+import { MAX_FRAME_GAP_MS, type InputFrame } from '../input/types';
 import { GamepadHost, WithGamepad } from '../features/device/GamepadHost';
 import { SettingsSheet } from '../features/settings/SettingsSheet';
 import { isLive } from './live';
@@ -23,9 +23,9 @@ const COMMIT = (import.meta.env.VITE_APP_COMMIT ?? 'unknown').slice(0, 7);
 const DISPLAY_MS = 100; // ~10 Hz display refresh; samples never trigger renders
 const RATE_MS = 1000; // frame rate window: long enough that timer jitter does not fake a slow source
 // A frame older than this is treated as no input (source stopped/lost), so audio
-// and readout never present stale values as live (spec 4.4). ponytail: fixed
-// threshold; tune from hardware poll-rate evidence.
-const STALE_MS = 250;
+// and readout never present stale values as live (spec 4.4). The core's frame-gap
+// limit, so a frame it still accepts is never shown as stale (ADR 0016).
+const STALE_MS = MAX_FRAME_GAP_MS;
 
 // 'test' is only reachable from the e2e-mode test driver (src/testing/driver.ts); it has no UI option.
 type SourceKind = 'gamepad' | 'gt7' | 'test';

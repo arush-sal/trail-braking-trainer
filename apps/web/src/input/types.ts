@@ -1,3 +1,9 @@
+/**
+ * The core's MaxFrameGapMs (session.DefaultConfig, ADR 0016): the longest hole between frames that is
+ * still live input. Also the app's freshness window (n/a, loss) and the gamepad gap threshold.
+ */
+export const MAX_FRAME_GAP_MS = 500;
+
 export type Axis = 'brake' | 'steering' | 'throttle';
 export type InputSource = 'gamepad' | 'gt7' | 'mock';
 

@@ -51,11 +51,15 @@ commands; it holds no session state (it reads `Snapshot` every step):
   the snapshot (`primary`, `controls`, timed `target` -> desired, self-paced
   `terminalTargets`) + latest frame (`nowMs = receivedMonoMs`) ->
   `SonifyEngine.update` while COUNTDOWN/ACTIVE/REST; silence otherwise.
-- Source safety: no frame for > 250 ms, a stale frame, or a required
-  channel unavailable while running -> `sourceLost` command once; good
-  frames while `SOURCE_LOST` -> `sourceRestored`. A gap frame (samples
-  missing, e.g. a late poll) is not a lost source: it is never sonified, and
-  only the core acts on it, invalidating an ACTIVE attempt (ADR 0016).
+- Source safety: no frame for > 500 ms (`MAX_FRAME_GAP_MS`, the core's
+  frame-gap limit; also when the readout turns n/a), a stale frame, or a
+  required channel unavailable while running -> `sourceLost` command once;
+  good frames while `SOURCE_LOST` -> `sourceRestored`. A gap frame (samples
+  missing for > 500 ms) is not a lost source: it is never sonified, and only
+  the core acts on it, invalidating an ACTIVE attempt (ADR 0016).
+- Countdown speech: a countdown line starts within 250 ms of its event or is
+  dropped (never handed late to speechSynthesis); pause, stop, loss or a held
+  lead-in drops any pending countdown line (ADR 0016).
 - Commands: one `createDispatcher`; `allowed()` from `snapshot.state`, sink
   -> `bridge.command` (`complete`/`skip` -> `completeRound`/`skipRound`);
   `start` outside PREPARE first calls `bridge.start(setup)` with the axes the
@@ -119,6 +123,6 @@ and fails if the production `dist` contains the hook.
 - **Commands:** `start`, `pause`, `resume`, `completeRound`, `skipRound`,
   `stop`, plus source reports `sourceLost`, `sourceRestored`.
 - **Input coverage:** while ACTIVE the core needs a valid frame at least
-  every `session.maxFrameGapMs` (default 100 ms); otherwise the attempt
+  every `session.maxFrameGapMs` (default 500 ms, ADR 0016); otherwise the attempt
   becomes `invalidSourceLost` (SOURCE_LOST). Overlap/fluctuation alert state
   resets on every state change.

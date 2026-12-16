@@ -111,15 +111,15 @@ describe('adapter', () => {
     s.a.stop();
   });
 
-  it('a late poll within the core frame-gap limit (100 ms) is not a gap; a longer one is', () => {
+  it('a late poll within the core frame-gap limit (500 ms) is not a gap; a longer one is', () => {
     const s = setup();
     s.pads.push(pad('W', 0, [0]));
     s.a.setMapping('brake', defaultMapping('W#0', 'axis', 0));
     s.a.start();
     s.tick();
-    s.tick(90); // main-thread jank: a few rAF frames late, the device is fine
+    s.tick(500); // main-thread stall up to the limit: the device is fine
     expect(s.frames.at(-1)!.quality.gap).toBe(false);
-    s.tick(150); // samples really missing for longer than the core accepts
+    s.tick(501); // samples really missing for longer than the core accepts
     expect(s.frames.at(-1)!.quality.gap).toBe(true);
     s.a.stop();
   });

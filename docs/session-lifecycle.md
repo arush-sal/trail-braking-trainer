@@ -182,7 +182,7 @@ completed attempts are scored), see docs/metric-definitions.md.
 | `requiredAxes` | none | subset of `brake`/`steering`/`throttle` |
 | `maxSamplesPerRound` | 18000 (5 min at 60 Hz) | 1..216000 |
 | `maxAttemptsPerRound` | 3 | 1..10 |
-| `maxFrameGapMs` | 100 (proposed: 6 frames at 60 Hz) | (0, 3600000] |
+| `maxFrameGapMs` | 500 (owner decision, ADR 0016) | (0, 3600000] |
 | `AutoComplete` (Go only) | nil | required for `auto`/`either` |
 
 ## Events

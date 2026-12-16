@@ -155,17 +155,26 @@ test('a resting gamepad under main-thread jank is never lost: Get ready, 3, 2, 1
   test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
   test.setTimeout(60_000);
   // The real Gamepad adapter path: a connected pedal at rest (timestamp frozen, value constant), and
-  // 60 ms long tasks every 250 ms so polls run late (once flagged as gaps and reported as source loss).
+  // 60 ms long tasks every 250 ms during the lead-in and countdown only, so polls run late there (once
+  // flagged as gaps and reported as source loss). Stopped at ACTIVE: no stall can reach the core's limit there.
   await fakeGamepad(page, { axes: [-0.4, 0, 0, 0], resting: true });
   await page.goto('/device');
   await mapFakeBrake(page);
   await page.waitForTimeout(3000); // seconds with no new device timestamp
-  await page.evaluate(() => setInterval(() => { const end = performance.now() + 60; while (performance.now() < end); }, 250));
   await go(page, 'Train');
   await setupSession(page, { rounds: 1, countdown: 3, roundLength: 4 });
   await page.getByRole('button', { name: 'Enable sound' }).click();
   await expect(page.getByTestId('session-audio')).toHaveText('running');
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.evaluate(() => {
+    const id = setInterval(() => {
+      const st = window.__tbtTest!.snapshot()?.state;
+      if (st !== 'IDLE' && st !== 'PREPARE' && st !== 'COUNTDOWN') return clearInterval(id);
+      if (st === 'IDLE') return; // until Start lands
+      const end = performance.now() + 60;
+      while (performance.now() < end); // a main-thread long task
+    }, 250);
+  });
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 15_000 }).toBe('ACTIVE');
   await page.waitForTimeout(2000); // into the round

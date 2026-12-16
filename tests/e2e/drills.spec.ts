@@ -111,7 +111,7 @@ test('a source gap mid-round marks that attempt invalid; the retried attempt is 
   await go(page, 'History');
   await openResults(page);
   const rounds = roundButtons(page);
-  // Under CPU load a further >100 ms frame gap can invalidate a retry too; every attempt but the last must be invalid.
+  // Under CPU load a further >500 ms frame gap can invalidate a retry too; every attempt but the last must be invalid.
   const outcomes = await rounds.evaluateAll((bs) => bs.map((b) => b.getAttribute('data-outcome')));
   const labels = await rounds.allTextContents();
   expect(outcomes[0]).toBe('invalidSourceLost');

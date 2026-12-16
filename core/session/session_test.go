@@ -185,7 +185,7 @@ func checkFullSession(t *testing.T, s *Session) {
 }
 
 func TestFullTimedSessionStepped(t *testing.T) {
-	s := mustNew(t, withSilenceRule(timedCfg())) // frames every 100 ms: exactly at the gap limit
+	s := mustNew(t, withSilenceRule(timedCfg())) // frames every 100 ms: well inside the gap limit
 	var evs []Event
 	evs = append(evs, must(s.Dispatch(CmdStart, 0))...)
 	for now := 0.0; now <= fullSessionEndMs+1000; now += 100 {
@@ -826,10 +826,10 @@ func TestActiveElapsed(t *testing.T) {
 }
 
 // Timed completion requires valid input covering the whole round
-// (MaxFrameGapMs, default 100 ms).
+// (MaxFrameGapMs, default 500 ms).
 func TestTimedCompletionRequiresCoverage(t *testing.T) {
 	c := withSilenceRule(timedCfg())
-	c.Rounds, c.CountdownMs, c.RoundDurationMs = 1, 0, 1000
+	c.Rounds, c.CountdownMs, c.RoundDurationMs = 1, 0, 3000
 	c.RequiredAxes = []input.Axis{input.AxisBrake}
 	unavailable := func(t float64) input.Frame {
 		f := frame(t, 0.4)
@@ -843,60 +843,70 @@ func TestTimedCompletionRequiresCoverage(t *testing.T) {
 		wantEnd float64
 	}{
 		{"dense valid frames complete at the exact end", func(s *Session) {
+			for t := 0.0; t <= 3000; t += 10 {
+				must(s.Observe(frame(t, 0.4)))
+			}
+		}, OutcomeCompletedTimed, 3000},
+		{"valid frames then a late tick", func(s *Session) {
+			for t := 0.0; t <= 2550; t += 10 {
+				must(s.Observe(frame(t, 0.4)))
+			}
+			must(s.Tick(9000))
+		}, OutcomeCompletedTimed, 3000},
+		{"silence 600 ms before the end", func(s *Session) {
+			for t := 0.0; t <= 2400; t += 10 {
+				must(s.Observe(frame(t, 0.4)))
+			}
+			must(s.Tick(9000))
+		}, OutcomeInvalidSourceLost, 2900},
+		{"silence mid-round, detected by tick", func(s *Session) {
 			for t := 0.0; t <= 1000; t += 10 {
 				must(s.Observe(frame(t, 0.4)))
 			}
-		}, OutcomeCompletedTimed, 1000},
-		{"valid frames then a late tick", func(s *Session) {
-			for t := 0.0; t <= 950; t += 10 {
+			must(s.Tick(1550))
+		}, OutcomeInvalidSourceLost, 1500},
+		{"a 400 ms gap mid-round does not invalidate", func(s *Session) {
+			for t := 0.0; t <= 1000; t += 10 {
 				must(s.Observe(frame(t, 0.4)))
 			}
-			must(s.Tick(5000))
-		}, OutcomeCompletedTimed, 1000},
-		{"silence 200 ms before the end", func(s *Session) {
-			for t := 0.0; t <= 800; t += 10 {
+			for t := 1400.0; t <= 3000; t += 10 {
 				must(s.Observe(frame(t, 0.4)))
 			}
-			must(s.Tick(5000))
-		}, OutcomeInvalidSourceLost, 900},
-		{"silence mid-round, detected by tick", func(s *Session) {
-			for t := 0.0; t <= 300; t += 10 {
+		}, OutcomeCompletedTimed, 3000},
+		{"a 600 ms gap mid-round invalidates, detected by the next frame", func(s *Session) {
+			for t := 0.0; t <= 1000; t += 10 {
 				must(s.Observe(frame(t, 0.4)))
 			}
-			must(s.Tick(450))
-		}, OutcomeInvalidSourceLost, 400},
-		{"silence mid-round, detected by the next frame", func(s *Session) {
-			must(s.Observe(frame(0, 0.4)))
-			must(s.Observe(frame(500, 0.4)))
-		}, OutcomeInvalidSourceLost, 100},
+			must(s.Observe(frame(1600, 0.4)))
+		}, OutcomeInvalidSourceLost, 1500},
 		{"unavailable frame exactly at the end", func(s *Session) {
-			for t := 0.0; t < 1000; t += 10 {
+			for t := 0.0; t < 3000; t += 10 {
 				must(s.Observe(frame(t, 0.4)))
 			}
-			must(s.Observe(unavailable(1000)))
-		}, OutcomeInvalidSourceLost, 1000},
+			must(s.Observe(unavailable(3000)))
+		}, OutcomeInvalidSourceLost, 3000},
 		{"gap frame exactly at the end", func(s *Session) {
-			for t := 0.0; t < 1000; t += 10 {
+			for t := 0.0; t < 3000; t += 10 {
 				must(s.Observe(frame(t, 0.4)))
 			}
-			f := frame(1000, 0.4)
+			f := frame(3000, 0.4)
 			f.Quality.Gap = true
 			must(s.Observe(f))
-		}, OutcomeInvalidSourceLost, 1000},
+		}, OutcomeInvalidSourceLost, 3000},
 		{"frame exactly at the gap limit is fine", func(s *Session) {
-			for t := 0.0; t <= 1000; t += 100 {
+			for t := 0.0; t <= 3000; t += 500 {
 				must(s.Observe(frame(t, 0.4)))
 			}
-		}, OutcomeCompletedTimed, 1000},
+		}, OutcomeCompletedTimed, 3000},
 		{"paused time is not silence", func(s *Session) {
 			must(s.Observe(frame(0, 0.4)))
 			must(s.Observe(frame(50, 0.4)))
 			must(s.Dispatch(CmdPause, 60))
 			must(s.Dispatch(CmdResume, 5000))
-			for t := 5040.0; t <= 6000; t += 10 {
+			for t := 5040.0; t <= 8000; t += 10 {
 				must(s.Observe(frame(t, 0.4)))
 			}
-		}, OutcomeCompletedTimed, 5940},
+		}, OutcomeCompletedTimed, 7940},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -920,9 +930,11 @@ func TestSelfPacedSilenceLosesSource(t *testing.T) {
 	s := mustNew(t, c)
 	must(s.Dispatch(CmdStart, 0))
 	must(s.Observe(frame(50, 0.4)))
-	must(s.Tick(151))
+	must(s.Tick(550))
+	wantState(t, s, Active) // exactly at the 500 ms limit
+	must(s.Tick(551))
 	wantState(t, s, SourceLost)
-	if a := s.Attempts()[0]; a.Outcome != OutcomeInvalidSourceLost || a.EndMs != 150 {
+	if a := s.Attempts()[0]; a.Outcome != OutcomeInvalidSourceLost || a.EndMs != 550 {
 		t.Fatalf("got %s ending at %v", a.Outcome, a.EndMs)
 	}
 }

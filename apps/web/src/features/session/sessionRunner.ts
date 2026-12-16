@@ -2,7 +2,7 @@
 // No session state lives here: every decision reads the bridge snapshot (the Go core is the
 // source of truth). The only local memory is the latest frame, a "loss already reported" flag
 // and an outcome tally used for the spoken session summary.
-import type { Axis, InputFrame } from '../../input/types';
+import { MAX_FRAME_GAP_MS, type Axis, type InputFrame } from '../../input/types';
 import type { SessionBridge, SessionConfig, SessionEvent, SessionResults, SessionState, Snapshot, Command as CoreCommand, Outcome } from '../../wasm/sessionBridge';
 import { summaryText } from '../results/summaryText';
 import type { AudioAlert, AudioScene } from '../../audio/sonify/types';
@@ -17,7 +17,7 @@ import { commandFailed } from '../../app/recovery';
 export type RunnerBridge = Pick<SessionBridge, 'pushFrame' | 'command' | 'start' | 'getSnapshot' | 'subscribe'> & { results?: () => SessionResults };
 export type RunnerSonify = { update(s: AudioScene): void; alert(a: AudioAlert): void; duck(on: boolean): void; silence(): void; stop?(): void };
 /** style absent = Engineer (the default voice style). */
-export type RunnerAnnouncer = Pick<Announcer, 'say' | 'onStart' | 'onEnd'> & Partial<Pick<Announcer, 'stopNormal'>> & { readonly style?: VoiceStyle };
+export type RunnerAnnouncer = Pick<Announcer, 'say' | 'onStart' | 'onEnd'> & Partial<Pick<Announcer, 'stopNormal' | 'stopCountdown'>> & { readonly style?: VoiceStyle };
 export type RunnerVoice = { suppress(): void; release(): void };
 export type AudioChoice = 'dual' | 'deviation';
 /** What the setup UI hands over. availableAxes is filled in at start from the live source. */
@@ -81,7 +81,7 @@ const OUTCOME: Record<Outcome, 'complete' | 'skipped' | 'invalid' | null> = {
 export function createSessionRunner(o: RunnerOptions) {
   const { bridge, sonify, announcer, voice } = o;
   const now = o.now ?? (() => performance.now());
-  const staleMs = o.staleMs ?? 250;
+  const staleMs = o.staleMs ?? MAX_FRAME_GAP_MS;
   let setup: Setup | null = null;
   let active: Setup | null = null; // the setup the current/last session was started with
   let latest: InputFrame | null = null;
@@ -142,6 +142,7 @@ export function createSessionRunner(o: RunnerOptions) {
   }
   function hold(by: 'pause' | 'loss') {
     cancelLead();
+    announcer.stopCountdown?.(); // a Get ready still loading or playing is obsolete
     heldBy = by;
     leadIn = 'held';
   }
@@ -190,6 +191,8 @@ export function createSessionRunner(o: RunnerOptions) {
       }
       case 'stateChanged':
         cancelLead();
+        // Only COUNTDOWN (from PREPARE/REST/SOURCE_LOST) and its Go into ACTIVE keep countdown speech.
+        if (e.to !== 'COUNTDOWN' && !(e.from === 'COUNTDOWN' && e.to === 'ACTIVE')) announcer.stopCountdown?.();
         if (e.to === 'SOURCE_LOST' && outOfView) restoreHeld = true; // paused out of view, then the input dropped
         else if (e.to !== 'PAUSED') outOfView = false;
         if (e.to !== 'SOURCE_LOST') restoreHeld = false;

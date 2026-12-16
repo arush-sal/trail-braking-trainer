@@ -1,4 +1,4 @@
-import type { Axis, InputFrame, Measurement } from '../types';
+import { MAX_FRAME_GAP_MS, type Axis, type InputFrame, type Measurement } from '../types';
 import {
   applyRange, createRangeCapture, detectChange, normalize, setCenter,
   type Detected, type Mapping, type PadSnapshot, type RangeCapture,
@@ -33,7 +33,7 @@ export type AdapterOptions = {
   now?: () => number;
   /** setInterval cadence. Also the only poller while hidden, so hidden behavior is measured. */
   intervalMs?: number;
-  /** A poll interval above this is a gap (quality.gap). Default: the core's MaxFrameGapMs, so a few late rAF frames are not a gap. */
+  /** A poll interval above this is a gap (quality.gap). Default: the core's MaxFrameGapMs, so main-thread stalls are not a gap. */
   gapMs?: number;
   /** requestAnimationFrame impl; null disables rAF (interval only). */
   raf?: ((cb: () => void) => number) | null;
@@ -49,7 +49,7 @@ const keep = <T,>(a: T[], v: T, n = MAX_KEEP) => { a.push(v); if (a.length > n) 
 export function createGamepadAdapter(opts: AdapterOptions) {
   const now = opts.now ?? (() => performance.now());
   const intervalMs = opts.intervalMs ?? 16;
-  const gapMs = opts.gapMs ?? 100;
+  const gapMs = opts.gapMs ?? MAX_FRAME_GAP_MS;
   const raf = opts.raf === undefined ? (globalThis.requestAnimationFrame?.bind(globalThis) ?? null) : opts.raf;
   const caf = opts.caf ?? ((id: number) => globalThis.cancelAnimationFrame?.(id));
   const doc = opts.doc ?? (typeof document !== 'undefined' ? document : undefined);

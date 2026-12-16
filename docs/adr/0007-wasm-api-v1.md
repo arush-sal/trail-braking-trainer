@@ -31,7 +31,7 @@ time-ordered frames and fresh detectors per session.
   episode never suppresses an alert in a later attempt. Freeform primary
   sees every frame.
 - Input silence is detected in the core: `session.Config.maxFrameGapMs`
-  (default 100 ms) turns ACTIVE silence into `invalidSourceLost`, and a
+  (default 500 ms since ADR 0016) turns ACTIVE silence into `invalidSourceLost`, and a
   timed round only completes with valid coverage up to its end
   (docs/session-lifecycle.md). Ticks alone never complete a round.
 - Primary: timed guided = `GuidedPrimary` of the current phase (phase 0

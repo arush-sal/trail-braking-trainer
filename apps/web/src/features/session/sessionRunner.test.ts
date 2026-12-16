@@ -45,7 +45,9 @@ function setup(opts: { commandError?: string; startError?: string; results?: Ses
   const endCbs: (() => void)[] = [];
   // Existing expectations use Plain (today's wording); Engineer has its own tests below. null = no style (default).
   let normalStops = 0;
+  let countdownStops = 0;
   const announcer = {
+    stopCountdown: () => void countdownStops++,
     ...(opts.style === null ? {} : { style: opts.style ?? 'plain' }),
     stopNormal: () => void normalStops++,
     say: (text: string, opt?: SayOptions) => (said.push({ text, opt }), true),
@@ -57,7 +59,7 @@ function setup(opts: { commandError?: string; startError?: string; results?: Ses
   const runner = createSessionRunner({ bridge, sonify, announcer, voice, now: () => now, seed: opts.seed ?? 1 });
   return {
     runner, commands, starts, pushed, alerts, scenes, duck, said, voiceLog, step, startCbs, endCbs,
-    setNow: (t: number) => (now = t), silenced: () => silenced, stopped: () => stopped, normalStops: () => normalStops,
+    setNow: (t: number) => (now = t), silenced: () => silenced, stopped: () => stopped, normalStops: () => normalStops, countdownStops: () => countdownStops,
     texts: () => said.map((s) => s.text),
   };
 }
@@ -176,7 +178,10 @@ describe('sessionRunner source loss', () => {
     s.runner.pushFrame(frame(1000));
     s.step([], { ...active, state: 'REST' });
     expect(s.commands).toEqual([]);
-    s.setNow(1300);
+    s.setNow(1500); // exactly the 500 ms window (the core frame-gap limit)
+    s.step([], { ...active, state: 'REST' });
+    expect(s.commands).toEqual([]);
+    s.setNow(1501);
     s.step([], { ...active, state: 'REST' });
     expect(s.commands).toEqual(['sourceLost']);
 
@@ -612,14 +617,14 @@ describe('sessionRunner Get ready lead-in', () => {
 
   it('source loss during the first lead-in cancels it aloud; the restored source runs a fresh lead-in', () => {
     const s = started();
-    s.setNow(1400); // the source goes silent
+    s.setNow(1501); // the source goes silent
     s.step([], { state: 'PREPARE' });
     expect(s.texts().at(-1)).toBe('Input source lost.');
     expect(s.runner.leadIn).toBe('held');
     vi.advanceTimersByTime(60_000);
     expect(s.commands).toEqual([]);
     expect(countdowns(s)).toEqual([]);
-    for (let i = 0; i < 3; i++) s.runner.pushFrame(frame(1400 + i));
+    for (let i = 0; i < 3; i++) s.runner.pushFrame(frame(1501 + i));
     s.step([], { state: 'PREPARE' });
     expect(s.texts().at(-1)).toBe('Input source restored.');
     vi.advanceTimersByTime(LEAD_IN_MS);
@@ -636,6 +641,23 @@ describe('sessionRunner Get ready lead-in', () => {
     vi.advanceTimersByTime(LEAD_IN_MS);
     expect(s.commands).toEqual(['start']);
     expect(countdowns(s)).toEqual(['Get ready']);
+  });
+
+  it('a countdown line that became obsolete is dropped: pause, stop, loss or a held lead-in; never on COUNTDOWN -> ACTIVE', () => {
+    const s = started();
+    vi.advanceTimersByTime(LEAD_PAUSE_MS); // Get ready pending
+    s.runner.dispatcher.dispatch('pause', 'keyboard'); // round-1 lead-in held
+    expect(s.countdownStops()).toBe(1);
+    const t = (from: string, to: string) => s.step([{ kind: 'stateChanged', atMs: 1, from, to } as SessionEvent], { ...active, state: to as Snapshot['state'] });
+    t('PREPARE', 'COUNTDOWN');
+    t('COUNTDOWN', 'ACTIVE'); // Go may still finish (up to 250 ms, the announcer's limit)
+    t('REST', 'COUNTDOWN');
+    expect(s.countdownStops()).toBe(1);
+    t('COUNTDOWN', 'PAUSED'); // pause during a pending number
+    t('PAUSED', 'COUNTDOWN');
+    t('ACTIVE', 'SOURCE_LOST');
+    t('COUNTDOWN', 'ABORTED');
+    expect(s.countdownStops()).toBe(4);
   });
 
   it('pause, stop or source loss in REST cancels a pending Get ready; resume reschedules from the remaining rest', () => {
@@ -736,12 +758,12 @@ describe('sessionRunner pause when the chart leaves the view', () => {
     s.runner.configure(cfg);
     s.runner.pushFrame(frame(1000));
     s.runner.dispatcher.dispatch('start', 'keyboard');
-    s.setNow(1400); // the source goes silent: lead-in held by the loss
+    s.setNow(1501); // the source goes silent: lead-in held by the loss
     s.step([], { state: 'PREPARE' });
     expect(s.runner.leadIn).toBe('held');
     expect(s.runner.pauseOutOfView()).toBe(true); // Train hidden
     expect(s.runner.pausedOutOfView).toBe(true);
-    for (let i = 0; i < 5; i++) s.runner.pushFrame(frame(1400 + i)); // input back while hidden
+    for (let i = 0; i < 5; i++) s.runner.pushFrame(frame(1501 + i)); // input back while hidden
     s.step([], { state: 'PREPARE' });
     vi.advanceTimersByTime(60_000);
     expect(s.commands).toEqual([]);

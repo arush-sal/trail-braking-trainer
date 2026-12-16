@@ -61,11 +61,13 @@ export type VoiceMode = 'builtin' | 'system' | 'screenreader';
 export const VOICE_MODES: VoiceMode[] = ['builtin', 'system', 'screenreader'];
 /** How a line was delivered (test tap). */
 export type SpeechPath = 'clip' | 'synth' | 'live';
+/** Longest wait for a clip that is still loading before speechSynthesis takes the line. */
+const CLIP_WAIT_MS = { critical: 500, normal: 1500, noFallback: 15000 };
 /**
- * Longest wait for a clip that is still loading before speechSynthesis takes the line. A countdown
- * number waits one beat (played late beats a robotic voice); the next number interrupts it first.
+ * A countdown line ("Get ready", a number, Go) starts within this long of being said, or never: a
+ * late clip waits up to it (never handed to speechSynthesis), and a later number or Go is wrong.
  */
-const CLIP_WAIT_MS = { countdown: 1000, critical: 500, normal: 1500, noFallback: 15000 };
+export const COUNTDOWN_LATE_MS = 250;
 
 export type AnnouncerOptions = {
   /** Built-in voice clips (absent: speechSynthesis only). */
@@ -88,6 +90,8 @@ export type AnnouncerOptions = {
   earcon?: () => EarconHandle;
   /** Any user setting changed (saved setup). */
   onChange?: () => void;
+  /** Monotonic clock (ms) for the countdown deadline. */
+  now?: () => number;
 };
 
 export function createAnnouncer(o: AnnouncerOptions = {}) {
@@ -96,9 +100,10 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   const make = o.createUtterance ?? ((t: string) => new SpeechSynthesisUtterance(t) as unknown as UtteranceLike);
   const enabled: Record<Toggleable, boolean> = { instructions: true, countdown: true, roundSummary: true, sessionSummary: true };
   const changed = () => o.onChange?.();
+  const now = o.now ?? (() => performance.now());
   const startCbs = new Set<() => void>();
   const endCbs = new Set<() => void>();
-  type Item = { text: string; critical: boolean; cat: Category; tone?: Tone; earcon: boolean };
+  type Item = { text: string; critical: boolean; cat: Category; tone?: Tone; earcon: boolean; deadline?: number };
   const queue: Item[] = [];
   let current: Item | null = null;
   let wd: ReturnType<typeof setTimeout> | null = null;
@@ -158,6 +163,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       const item = queue.shift()!;
       const clip = hasClip(item.text);
       if (!clip && !synth) continue;
+      if (item.deadline !== undefined && now() > item.deadline) continue; // its moment has passed
       // Handlers of a cancelled/replaced utterance or clip are ignored (browsers report 'interrupted' late).
       const done = () => {
         if (current !== item) return;
@@ -242,7 +248,8 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
 
   /**
    * Built-in clip path (prosody does not apply). A clip that is not decoded yet is awaited briefly
-   * when speechSynthesis can take the line, else until it loads or fails (never dropped).
+   * when speechSynthesis can take the line, else until it loads or fails (never dropped). A countdown
+   * clip waits only until its deadline and is then dropped.
    */
   function playClip(item: Item, lead: number, done: () => void) {
     const clips = o.clips!;
@@ -251,6 +258,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       if (settled || current !== item) return;
       settled = true;
       clearWd();
+      if (item.deadline !== undefined && now() > item.deadline) return done(); // late: dropped, never robotic
       if (!buf || !clips.ready()) return fallback(item, 0, done);
       wd = setTimeout(() => { if (current === item) { stopClip(); done(); } }, buf.duration * 1000 + 1000);
       playing = clips.play(buf, done);
@@ -262,7 +270,8 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       const hit = clips.peek(item.text);
       if (hit) return start(hit);
       // Without a usable fallback voice, wait for the load to finish (a fetch error or the safety cap fails it).
-      const wait = synthUsable() ? CLIP_WAIT_MS[item.cat === 'countdown' ? 'countdown' : item.critical ? 'critical' : 'normal'] : CLIP_WAIT_MS.noFallback;
+      const wait = item.deadline !== undefined ? item.deadline - now() + 1
+        : synthUsable() ? CLIP_WAIT_MS[item.critical ? 'critical' : 'normal'] : CLIP_WAIT_MS.noFallback;
       wd = setTimeout(() => start(null), wait);
       void clips.load(item.text).then(start);
     };
@@ -287,7 +296,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       if (!synth && !clip) return false;
       // No local voice: the browser default may be a network voice, so never send results to it.
       if (!clip && networkOnly() && (cat === 'roundSummary' || cat === 'sessionSummary')) return false;
-      const item: Item = { text, critical, cat, tone: opt.tone, earcon: opt.earcon === true };
+      const item: Item = { text, critical, cat, tone: opt.tone, earcon: opt.earcon === true, ...(cat === 'countdown' ? { deadline: now() + COUNTDOWN_LATE_MS } : {}) };
       const interrupt = opt.interrupt ?? critical;
       // Critical items and interrupting items go ahead of queued normal items (after earlier criticals).
       const firstNormal = queue.findIndex((q) => !q.critical);
@@ -308,6 +317,12 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     stopNormal() {
       for (let i = queue.length - 1; i >= 0; i--) if (!queue[i]!.critical) queue.splice(i, 1);
       if (current && !current.critical) { current = null; clearWd(); stopBlip(); stopCurrent(); next(); }
+    },
+    /** The countdown became obsolete (pause, stop, loss): drop its queued and current lines. */
+    stopCountdown() {
+      for (let i = queue.length - 1; i >= 0; i--) if (queue[i]!.cat === 'countdown') queue.splice(i, 1);
+      if (current?.cat === 'countdown') { current = null; clearWd(); stopCurrent(); }
+      next();
     },
     test() { this.say(speechTest(), { category: 'alerts' }); },
     setEnabled(c: Toggleable, on: boolean) { enabled[c] = on; changed(); },

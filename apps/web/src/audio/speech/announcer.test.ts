@@ -481,7 +481,7 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
     const live: [string, boolean][] = [];
     const paths: [string, string][] = [];
     const a = createAnnouncer({
-      synth, clips, live: (t, c) => live.push([t, c]), onUtter: (t, p) => paths.push([t, p]), shownElsewhere: o.shownElsewhere,
+      synth, clips, live: (t, c) => live.push([t, c]), onUtter: (t, p) => paths.push([t, p]), shownElsewhere: o.shownElsewhere, now: () => Date.now(),
       createUtterance: (text) => ({ text, rate: 1, pitch: 0, volume: 0, lang: '', voice: null, onstart: null, onend: null, onerror: null }),
     });
     return { a, f, clips, synth: synth!, spoken, live, paths };
@@ -558,37 +558,85 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
     expect(texts(spoken)).toEqual(['Paused.', '3']);
     expect(paths.map((p) => p[1])).toEqual(['synth', 'synth']);
   });
-  it('a countdown clip still decoding is waited for (played late), never handed to speechSynthesis', async () => {
-    vi.useFakeTimers();
-    const { a, f, spoken, paths } = clipSetup();
+  const slow = (f: ReturnType<typeof fakeClipCtx>) => {
     let resolve!: () => void;
     f.fetch.mockImplementationOnce((url: string) => new Promise((r) => { resolve = () => r({ ok: true, arrayBuffer: async () => new TextEncoder().encode(url).buffer as ArrayBuffer }); }));
+    return () => resolve();
+  };
+  it('a countdown clip decoding within 250 ms of its event plays late as a clip, never speechSynthesis', async () => {
+    vi.useFakeTimers();
+    const { a, f, spoken, paths } = clipSetup();
+    const resolve = slow(f);
     a.say('3', { category: 'countdown' });
-    vi.advanceTimersByTime(400);
-    expect(spoken).toEqual([]);
+    vi.advanceTimersByTime(200);
     resolve();
     await vi.advanceTimersByTimeAsync(0);
+    expect(spoken).toEqual([]);
     expect(paths).toEqual([['3', 'clip']]);
-    expect(f.sources.map(bufText)).toEqual(['/c/3.mp3']);
   });
-  it('the next countdown number supersedes a clip that never decoded: still no speechSynthesis', async () => {
+  it('a late Go (clip ready only after 250 ms) is dropped: no clip, no speechSynthesis', async () => {
     vi.useFakeTimers();
-    const { a, f, spoken, paths } = clipSetup({ preload: ['2'] });
-    f.fetch.mockImplementationOnce(() => new Promise(() => {}));
-    a.say('3', { category: 'countdown' });
-    vi.advanceTimersByTime(999);
-    a.say('2', { category: 'countdown', interrupt: true });
+    const { a, f, spoken, paths } = clipSetup();
+    const resolve = slow(f);
+    a.say('Go', { category: 'countdown', interrupt: true, tone: 'go' });
+    vi.advanceTimersByTime(350); // Codex repro: round at 502 ms, Go at 853 ms
+    resolve();
     await vi.advanceTimersByTimeAsync(5000);
     expect(spoken).toEqual([]);
-    expect(paths).toEqual([['2', 'clip']]);
+    expect(paths).toEqual([]);
+    expect(a.speaking).toBe(false);
   });
-  it('a countdown clip is not waited for beyond one countdown beat', async () => {
+  it('a countdown line held in the queue past 250 ms (behind a critical) is dropped', async () => {
     vi.useFakeTimers();
-    const { a, f, spoken } = clipSetup();
-    f.fetch.mockImplementationOnce(() => new Promise(() => {}));
-    a.say('3', { category: 'countdown' });
-    vi.advanceTimersByTime(1000);
-    expect(texts(spoken)).toEqual(['3']);
+    const { a, f, paths } = clipSetup({ preload: ['Input source lost.', 'Paused.', '3'] });
+    f.fetch.mockClear();
+    a.say('Input source lost.', { priority: 'critical', interrupt: false });
+    a.say('Paused.', { priority: 'critical', interrupt: false }); // queued: a countdown line goes after earlier criticals
+    await vi.advanceTimersByTimeAsync(0);
+    a.say('3', { category: 'countdown', interrupt: true }); // stops the lost line; Paused. plays first
+    await vi.advanceTimersByTimeAsync(400);
+    f.sources.at(-1)!.end(); // Paused. ends after the 3 is stale
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(paths.map((p) => p[0])).toEqual(['Input source lost.', 'Paused.']);
+    expect(a.speaking).toBe(false);
+  });
+  it('speechSynthesis countdown lines (no clip) queued past 250 ms are dropped too', async () => {
+    vi.useFakeTimers();
+    const { a, spoken } = clipSetup();
+    a.say('long line', { priority: 'critical' });
+    a.say('4', { category: 'countdown' }); // no clip: speechSynthesis, queued behind the critical
+    vi.advanceTimersByTime(400);
+    spoken[0]!.onend?.();
+    expect(texts(spoken)).toEqual(['long line']);
+  });
+  it('a stale number never plays after Go', async () => {
+    vi.useFakeTimers();
+    const { a, f, spoken, paths } = clipSetup();
+    const resolve = slow(f);
+    a.say('1', { category: 'countdown', interrupt: true });
+    vi.advanceTimersByTime(100);
+    a.say('Go', { category: 'countdown', interrupt: true, tone: 'go' });
+    await vi.advanceTimersByTimeAsync(0);
+    resolve();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(spoken).toEqual([]);
+    expect(paths).toEqual([['Go', 'clip']]);
+  });
+  it('stopCountdown() drops a pending or playing countdown line, keeps other speech', async () => {
+    vi.useFakeTimers();
+    const { a, f, paths } = clipSetup();
+    const resolve = slow(f);
+    a.say('2', { category: 'countdown', interrupt: true });
+    a.stopCountdown();
+    resolve();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(paths).toEqual([]);
+    expect(a.speaking).toBe(false);
+    a.say('Paused.');
+    await vi.advanceTimersByTimeAsync(0);
+    a.stopCountdown();
+    expect(paths).toEqual([['Paused.', 'clip']]);
+    expect(f.sources.at(-1)!.stopped).toEqual([]);
   });
   it('cancel() stops a playing clip', async () => {
     const { a, f } = clipSetup();

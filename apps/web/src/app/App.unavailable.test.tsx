@@ -79,6 +79,19 @@ it('expires stale input: a source that stops turns the readout to n/a', async ()
   expect(screen.getByTestId('rate').textContent).toBe('0 Hz');
 });
 
+it('a frame within the core frame-gap limit (500 ms) is still live; older is n/a', async () => {
+  const { App } = await import('./App');
+  history.replaceState(null, '', '/train');
+  render(<App />);
+  tick(1000);
+  const v = () => screen.getByRole('region', { name: 'Inputs' }).querySelector('.irow[data-ch="brake"] .irow__v')!.textContent;
+  ctl.on = false;
+  tick(400); // a long stall, not a lost source
+  expect(v()).toBe('40%');
+  tick(300);
+  expect(v()).toBe('n/a');
+});
+
 it('inactive views stay mounted: the source keeps updating the Train inputs', async () => {
   const { App } = await import('./App');
   render(<App />);
