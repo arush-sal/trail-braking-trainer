@@ -27,7 +27,8 @@ vi.mock('../wasm/sessionBridge', async (orig) => ({
     dispose: () => undefined,
   }),
 }));
-vi.mock('../features/session/sessionRunner', () => ({
+vi.mock('../features/session/sessionRunner', async (orig) => ({
+  isPaused: (await orig<typeof import('../features/session/sessionRunner')>()).isPaused,
   createSessionRunner: () => ({
     configure: () => undefined,
     getSnapshot: () => ctl.snap,

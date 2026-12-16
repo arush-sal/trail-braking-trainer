@@ -4,7 +4,7 @@ import type { Snapshot } from '../../wasm/sessionBridge';
 import { DEFAULT_KEYS } from '../../controls/bindings';
 import { Toaster, clearToasts } from '../../ui/toast';
 import { PRESETS } from '../drills/presets';
-import { TrainView, type TrainViewProps } from './TrainView';
+import { CommandBar, TrainView, type TrainViewProps } from './TrainView';
 
 afterEach(() => {
   cleanup();
@@ -233,6 +233,36 @@ describe('TrainView pauses when the chart leaves the view', () => {
     d.remove();
   });
 
+  it('one toast per pause: returning again while still paused keeps the note but adds no toast', () => {
+    const m = mount();
+    seen(1);
+    seen(0);
+    act(() => void vi.advanceTimersByTime(150));
+    m.rerender({ paused: true });
+    seen(1);
+    seen(0);
+    act(() => void vi.advanceTimersByTime(150));
+    seen(1);
+    expect(document.querySelectorAll('.toast').length).toBe(1);
+    expect(document.querySelector('.hero__outofview')).not.toBeNull();
+    // A new pause (after a resume) gets its own toast.
+    m.rerender({ paused: false });
+    seen(0);
+    act(() => void vi.advanceTimersByTime(150));
+    m.rerender({ paused: true });
+    seen(1);
+    expect(document.querySelectorAll('.toast').length).toBe(2);
+  });
+
+  it('held in SOURCE_LOST out of view: the chip reads Paused, the out-of-view note shows (not the input-lost line), Resume is offered', () => {
+    const { r } = runner();
+    render(<TrainView {...props({ session: { runner: { ...r, pausedOutOfView: true }, bridge: {} as never }, snap: { ...snap({ state: 'SOURCE_LOST', round: 1, rounds: 3 }), held: true } })} />);
+    expect(document.querySelector<HTMLElement>('.stage')!.dataset.stage).toBe('paused');
+    expect(document.querySelector('.hero__outofview')!.textContent).toMatch(/chart was out of view/);
+    expect(screen.queryByText(/the round restarts when input returns/)).toBeNull();
+    expect(hero().getByRole('button', { name: /^Resume/ })).toBeTruthy();
+  });
+
   it('back in view: no auto-resume, a note naming the resume key and one toast', () => {
     const m = mount();
     seen(1);
@@ -243,5 +273,20 @@ describe('TrainView pauses when the chart leaves the view', () => {
     expect(m.pauseOutOfView).toHaveBeenCalledTimes(1);
     expect(document.querySelector('.hero__outofview')!.textContent).toBe('Paused: chart was out of view. Press Space to resume.');
     expect(screen.getAllByText(/chart was out of view/).length).toBe(2); // the note and the toast
+  });
+});
+
+describe('CommandBar (phone)', () => {
+  it('a held round-1 lead-in (snapshot still PREPARE) shows Resume, not Pause', () => {
+    const sent: string[] = [];
+    const keys = { start: {}, pause: {}, resume: {}, complete: {}, skip: {}, stop: {} } as never;
+    const { rerender } = render(<CommandBar snap={{ ...snap({ state: 'PREPARE' }), held: true }} runner={null} keys={keys} dispatch={(c) => void sent.push(c)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+    rerender(<CommandBar snap={snap({ state: 'ACTIVE' })} runner={null} keys={keys} dispatch={(c) => void sent.push(c)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    rerender(<CommandBar snap={snap({ state: 'IDLE' })} runner={null} keys={keys} dispatch={(c) => void sent.push(c)} />);
+    expect(screen.queryByRole('group', { name: 'Session commands' })).toBeNull();
+    expect(sent).toEqual(['resume', 'pause']);
   });
 });

@@ -6,9 +6,8 @@ import { isLive } from './live';
 import { useSoundCheck } from '../features/device/SoundCheck';
 import { DeviceView, SOURCE_NAME } from '../features/device/DeviceView';
 import type { DeviceInfo, Mappings } from '../input/gamepad/adapter';
-import { TrainView, keysFor, moreItems } from '../features/train/TrainView';
-import { MoreMenu } from '../features/train/MoreMenu';
-import { createSessionRunner, type SessionRunner } from '../features/session/sessionRunner';
+import { CommandBar, TrainView, keysFor } from '../features/train/TrainView';
+import { createSessionRunner, type RunnerSnapshot, type SessionRunner } from '../features/session/sessionRunner';
 import { WasmStatus } from '../wasm/WasmStatus';
 import { coreBridge } from '../wasm/coreBridge';
 import { createSessionBridge, type SessionBridge } from '../wasm/sessionBridge';
@@ -17,7 +16,7 @@ import { ROUTES, usePath, type Path } from './route';
 import { GuideContent, HistoryEmpty, Link, MainContent } from './views';
 import { Button, Sheet } from '../ui/components';
 import { Toaster } from '../ui/toast';
-import type { SessionState, Snapshot } from '../wasm/sessionBridge';
+import type { Snapshot } from '../wasm/sessionBridge';
 
 const VERSION = import.meta.env.VITE_APP_VERSION ?? 'dev';
 const COMMIT = (import.meta.env.VITE_APP_COMMIT ?? 'unknown').slice(0, 7);
@@ -30,7 +29,6 @@ const STALE_MS = 250;
 
 // 'test' is only reachable from the e2e-mode test driver (src/testing/driver.ts); it has no UI option.
 type SourceKind = 'gamepad' | 'gt7' | 'test';
-const RUNNING: SessionState[] = ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'PAUSED', 'REST', 'SOURCE_LOST'];
 
 /** Normalized live values (null = unavailable, rendered n/a, never 0: spec 4.1) and the frame rate. */
 type View = { brake: number | null; steering: number | null; throttle: number | null; hz: number; live: boolean };
@@ -113,8 +111,7 @@ export function App() {
   const [source, setSource] = useState<SourceKind>(svc.setup.source); // restored from the saved setup
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [snap, setSnap] = useState<Snapshot>(IDLE_SNAP);
-  const runState: SessionState = snap.state;
+  const [snap, setSnap] = useState<RunnerSnapshot>(IDLE_SNAP);
   const [view, setView] = useState<View | null>(null);
   const [session, setSession] = useState<{ runner: SessionRunner; bridge: SessionBridge } | null>(null);
   const path = usePath();
@@ -326,15 +323,7 @@ export function App() {
       <footer className="foot">
         <p className="tnum" data-testid="app-version">Version {VERSION} ({COMMIT})</p>
       </footer>
-      {RUNNING.includes(runState) && (
-        <div className="cmdbar" role="group" aria-label="Session commands">
-          {runState === 'PAUSED'
-            ? <Button keycap="signal" onClick={() => dispatch('resume')}>Resume</Button>
-            : <Button keycap="signal" onClick={() => dispatch('pause')}>Pause</Button>}
-          <MoreMenu items={moreItems(svc.runnerRef.current, keys)} onSelect={dispatch} up className="cmdbar__more" />
-          <Button keycap="danger" onClick={() => dispatch('stop')}>Stop</Button>
-        </div>
-      )}
+      <CommandBar snap={snap} runner={svc.runnerRef.current} keys={keys} dispatch={dispatch} />
       <Toaster />
     </GamepadHost>
   );

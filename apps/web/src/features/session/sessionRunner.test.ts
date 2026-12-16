@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GET_READY_MS, LEAD_BEAT_MS, LEAD_IN_MS, LEAD_PAUSE_MS, createSessionRunner, type RunnerBridge } from './sessionRunner';
+import { GET_READY_MS, LEAD_BEAT_MS, LEAD_IN_MS, LEAD_PAUSE_MS, createSessionRunner, isPaused, type RunnerBridge } from './sessionRunner';
 import type { Result, RoundResult, SessionConfig, SessionEvent, SessionResults, Snapshot } from '../../wasm/sessionBridge';
 import { fixture } from '../results/fixtures';
 import type { AudioAlert, AudioScene } from '../../audio/sonify/types';
@@ -694,6 +694,108 @@ describe('sessionRunner pause when the chart leaves the view', () => {
       expect([s.commands, s.said, s.stopped()], state).toEqual([[], [], 0]);
     }
   });
+  it('is never swallowed by the command debounce: pause, resume, then hidden within 300 ms still pauses and silences', () => {
+    const s = setup();
+    s.runner.configure(cfg);
+    s.runner.pushFrame(frame(1000));
+    s.step([], { ...active, state: 'ACTIVE' });
+    s.runner.dispatcher.dispatch('pause', 'keyboard');
+    s.step([{ kind: 'stateChanged', atMs: 1000, from: 'ACTIVE', to: 'PAUSED' }], { ...active, state: 'PAUSED' });
+    s.setNow(1100);
+    s.runner.dispatcher.dispatch('resume', 'keyboard');
+    s.step([{ kind: 'stateChanged', atMs: 1100, from: 'PAUSED', to: 'ACTIVE' }], { ...active, state: 'ACTIVE' });
+    s.setNow(1200); // 200 ms after the user's pause: inside the debounce window
+    expect(s.runner.pauseOutOfView()).toBe(true);
+    expect(s.commands).toEqual(['pause', 'resume', 'pause']);
+    expect(s.stopped()).toBe(1);
+    expect(s.runner.pausedOutOfView).toBe(true);
+  });
+
+  it('input lost in the round-1 lead-in, then hidden, then restored: the core waits for an explicit resume', () => {
+    const s = setup();
+    s.runner.configure(cfg);
+    s.runner.pushFrame(frame(1000));
+    s.runner.dispatcher.dispatch('start', 'keyboard');
+    s.setNow(1400); // the source goes silent: lead-in held by the loss
+    s.step([], { state: 'PREPARE' });
+    expect(s.runner.leadIn).toBe('held');
+    expect(s.runner.pauseOutOfView()).toBe(true); // Train hidden
+    expect(s.runner.pausedOutOfView).toBe(true);
+    for (let i = 0; i < 5; i++) s.runner.pushFrame(frame(1400 + i)); // input back while hidden
+    s.step([], { state: 'PREPARE' });
+    vi.advanceTimersByTime(60_000);
+    expect(s.commands).toEqual([]);
+    expect(s.texts()).not.toContain('Get ready');
+    s.setNow(1500);
+    s.runner.pushFrame(frame(1500));
+    s.runner.dispatcher.dispatch('resume', 'keyboard'); // Space after returning
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    expect(s.commands).toEqual(['start']);
+  });
+
+  it('input lost (SOURCE_LOST), Train hidden, input restored: no restart until Resume, then the normal restored countdown', () => {
+    const s = setup();
+    s.runner.configure(cfg);
+    s.runner.pushFrame(frame(1000));
+    s.step([{ kind: 'stateChanged', atMs: 1000, from: 'ACTIVE', to: 'SOURCE_LOST' }], { ...active, state: 'SOURCE_LOST' });
+    expect(s.runner.pauseOutOfView()).toBe(true); // Train hidden
+    expect(s.stopped()).toBe(1);
+    expect(s.runner.pausedOutOfView).toBe(true);
+    expect(s.texts().filter((t) => t === 'Paused.')).toHaveLength(1);
+    expect(isPaused(s.runner.getSnapshot())).toBe(true); // every control shows Resume
+    expect(s.runner.allowed('resume')).toBe(true);
+    for (let i = 1; i <= 5; i++) { s.runner.pushFrame(frame(1000 + i)); s.step([], { ...active, state: 'SOURCE_LOST' }); } // input back while hidden
+    expect(s.commands).not.toContain('sourceRestored');
+    s.setNow(1500);
+    s.runner.pushFrame(frame(1500));
+    s.runner.dispatcher.dispatch('resume', 'keyboard'); // back on Train, Space
+    expect(s.commands.filter((c) => c === 'sourceRestored')).toHaveLength(1);
+    expect(s.runner.pausedOutOfView).toBe(false);
+    expect(isPaused(s.runner.getSnapshot())).toBe(false);
+  });
+
+  it('Resume while input is still lost clears the hold; the core restores by itself once input returns', () => {
+    const s = setup();
+    s.runner.configure(cfg);
+    s.runner.pushFrame(frame(1000));
+    s.step([{ kind: 'stateChanged', atMs: 1000, from: 'ACTIVE', to: 'SOURCE_LOST' }], { ...active, state: 'SOURCE_LOST' });
+    s.runner.pauseOutOfView();
+    s.setNow(2000); // input still gone
+    s.runner.dispatcher.dispatch('resume', 'keyboard');
+    expect(s.commands).not.toContain('sourceRestored');
+    expect(isPaused(s.runner.getSnapshot())).toBe(false);
+    for (let i = 1; i <= 3; i++) s.runner.pushFrame(frame(2000 + i));
+    s.setNow(2003);
+    s.step([], { ...active, state: 'SOURCE_LOST' });
+    expect(s.commands).toContain('sourceRestored');
+  });
+
+  it('paused out of view, then the input drops (PAUSED -> SOURCE_LOST): still held until Resume', () => {
+    const s = setup();
+    s.runner.configure(cfg);
+    s.runner.pushFrame(frame(1000));
+    s.step([], { ...active, state: 'ACTIVE' });
+    s.runner.pauseOutOfView();
+    s.step([{ kind: 'stateChanged', atMs: 1000, from: 'ACTIVE', to: 'PAUSED' }], { ...active, state: 'PAUSED' });
+    s.step([{ kind: 'stateChanged', atMs: 1100, from: 'PAUSED', to: 'SOURCE_LOST' }], { ...active, state: 'SOURCE_LOST' });
+    for (let i = 1; i <= 5; i++) { s.runner.pushFrame(frame(1100 + i)); s.step([], { ...active, state: 'SOURCE_LOST' }); }
+    expect(s.commands).not.toContain('sourceRestored');
+    expect(s.runner.pausedOutOfView).toBe(true);
+    expect(isPaused(s.runner.getSnapshot())).toBe(true);
+  });
+
+  it('the runner snapshot marks a held round-1 lead-in as paused (controls show Resume)', () => {
+    const s = setup();
+    s.runner.configure(cfg);
+    s.runner.pushFrame(frame(1000));
+    s.runner.dispatcher.dispatch('start', 'keyboard');
+    expect(isPaused(s.runner.getSnapshot())).toBe(false);
+    s.runner.dispatcher.dispatch('pause', 'keyboard');
+    expect(s.runner.getSnapshot().state).toBe('PREPARE');
+    expect(isPaused(s.runner.getSnapshot())).toBe(true);
+    expect(isPaused({ ...base, state: 'PAUSED' })).toBe(true);
+  });
+
   it('during the round-1 lead-in: cancels it (no Get ready, no start) and holds it', () => {
     const s = setup();
     s.runner.configure(cfg);

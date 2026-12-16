@@ -43,6 +43,10 @@ export type RunnerOptions = {
   trace?: (t: { alert: AudioAlert } | { say: string } | { event: SessionEvent }) => void;
 };
 
+/** held: paused by the runner while the core is not PAUSED (a held round-1 lead-in, or a source restore held out of view). */
+export type RunnerSnapshot = Snapshot & { held?: boolean };
+/** Paused for the controls (they show Resume): the core is PAUSED, or the runner holds the session. */
+export const isPaused = (s: RunnerSnapshot) => s.state === 'PAUSED' || s.held === true;
 const AXES: Axis[] = ['brake', 'steering', 'throttle'];
 /**
  * Lead-in before every round's countdown (owner request): a short pause, "Get ready", a beat, then
@@ -108,7 +112,8 @@ export function createSessionRunner(o: RunnerOptions) {
   let restEnd = 0;
   let pausedAt = 0;
   const later = (ms: number, fn: () => void) => void timers.push(setTimeout(fn, Math.max(0, ms)));
-  let outOfView = false; // the current pause came from the chart leaving the view (Train note)
+  let outOfView = false;
+  let restoreHeld = false; // SOURCE_LOST while out of view: sourceRestored waits for an explicit Resume // the current pause came from the chart leaving the view (Train note)
   /** Out of view the user may not be looking: the pause is an alert (never toggled off), said once. */
   const sayPaused = () => speak(line('paused', say.paused()), { category: outOfView ? 'alerts' : 'instructions' });
   const cancelLead = () => { timers.forEach(clearTimeout); timers = []; firstLead = false; heldBy = null; leadIn = null; };
@@ -124,6 +129,16 @@ export function createSessionRunner(o: RunnerOptions) {
       const r = bridge.command('start');
       if (r.error) { lastError = r.error; failures++; speak(commandFailed('start', r.error), { category: 'alerts' }); }
     });
+  }
+  /** Pause now: a round-1 lead-in is held (the core is still in PREPARE); otherwise the core pauses. Throws on a core error. */
+  function pauseNow() {
+    if (firstLead) {
+      hold('pause');
+      sayPaused();
+      return;
+    }
+    const r = bridge.command('pause');
+    if (r.error) throw new Error(r.error);
   }
   function hold(by: 'pause' | 'loss') {
     cancelLead();
@@ -174,7 +189,9 @@ export function createSessionRunner(o: RunnerOptions) {
       }
       case 'stateChanged':
         cancelLead();
-        if (e.to !== 'PAUSED') outOfView = false;
+        if (e.to === 'SOURCE_LOST' && outOfView) restoreHeld = true; // paused out of view, then the input dropped
+        else if (e.to !== 'PAUSED') outOfView = false;
+        if (e.to !== 'SOURCE_LOST') restoreHeld = false;
         if (e.to === 'PAUSED' && e.from === 'REST') pausedAt = e.atMs;
         if (e.to === 'REST') {
           restEnd = e.from === 'PAUSED' ? restEnd + e.atMs - pausedAt : e.atMs + restMs();
@@ -273,7 +290,7 @@ export function createSessionRunner(o: RunnerOptions) {
       bridge.command('sourceLost');
     } else if (ok) {
       lossSent = false;
-      if (s.state === 'SOURCE_LOST' && goodStreak >= RESTORE_FRAMES) bridge.command('sourceRestored');
+      if (s.state === 'SOURCE_LOST' && goodStreak >= RESTORE_FRAMES && !restoreHeld) bridge.command('sourceRestored');
     }
   }
   offs.push(bridge.subscribe(onStep));
@@ -300,6 +317,7 @@ export function createSessionRunner(o: RunnerOptions) {
     // Round-1 lead-in: pause holds it; Start/Resume run it again (the core is still in PREPARE).
     if (firstLead) return cmd === 'pause' || cmd === 'stop';
     if (heldBy && (cmd === 'resume' || cmd === 'start')) return setup !== null || cmd === 'resume';
+    if (restoreHeld && cmd === 'resume') return true;
     return ALLOWED[cmd].includes(bridge.getSnapshot().state) && (cmd !== 'start' || setup !== null);
   };
   let lastError = '';
@@ -310,9 +328,12 @@ export function createSessionRunner(o: RunnerOptions) {
     sink: (cmd) => {
       lastError = '';
       try {
-        if (cmd === 'pause' && firstLead) {
-          hold('pause');
-          sayPaused();
+        if (cmd === 'pause') return pauseNow();
+        if (cmd === 'resume' && restoreHeld) {
+          // Back from out of view: the normal restored path (a fresh countdown) if the input is back; else the core restores by itself when it returns.
+          restoreHeld = false;
+          outOfView = false;
+          if (complete(fresh()) && goodStreak >= RESTORE_FRAMES) bridge.command('sourceRestored');
           return;
         }
         if (cmd === 'start' || (cmd === 'resume' && heldBy)) {
@@ -348,20 +369,42 @@ export function createSessionRunner(o: RunnerOptions) {
       goodStreak = usable(f) && complete(f) ? goodStreak + 1 : 0;
       bridge.pushFrame(f);
     },
-    getSnapshot: () => bridge.getSnapshot(),
+    /** The core snapshot; held marks a runner hold (round-1 lead-in, or a restore held out of view): controls show Resume (isPaused). */
+    getSnapshot: (): RunnerSnapshot => {
+      const snap = bridge.getSnapshot();
+      return leadIn === 'held' || (restoreHeld && snap.state === 'SOURCE_LOST') ? { ...snap, held: true } : snap;
+    },
     /**
      * The Train chart left the view (scrolled away, another view, tab hidden) while a session runs:
      * the sound stops at once, non-critical speech is cut, and the session pauses through the normal
      * path (a round-1 lead-in is held). No auto-resume. False when there is nothing to pause.
      */
     pauseOutOfView() {
-      if (!allowed('pause')) return false;
+      const lossHeld = heldBy === 'loss'; // round-1 lead-in held by input loss: becomes a pause, so recovery waits for Resume
+      const lost = bridge.getSnapshot().state === 'SOURCE_LOST'; // the core cannot pause here: hold its restore instead
+      if (lost && restoreHeld) return false;
+      if (!lossHeld && !lost && !allowed('pause')) return false;
       outOfView = true;
       sonify.stop?.();
       announcer.stopNormal?.();
-      if (dispatcher.dispatch('pause', 'ui').ok) return true;
-      outOfView = false;
-      return false;
+      if (lost) {
+        restoreHeld = true;
+        sayPaused();
+        return true;
+      }
+      if (lossHeld) {
+        heldBy = 'pause';
+        sayPaused();
+        return true;
+      }
+      // Not through the dispatcher: its 300 ms duplicate guard must never swallow this pause.
+      try {
+        pauseNow();
+        return true;
+      } catch {
+        outOfView = false;
+        return false;
+      }
     },
     /** The current pause came from the chart leaving the view (the Train view says so). */
     get pausedOutOfView() { return outOfView; },

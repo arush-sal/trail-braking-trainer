@@ -6,8 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { Axis, InputFrame } from '../../input/types';
 import type { Command } from '../../controls/dispatcher';
 import type { Action, Bindings } from '../../controls/bindings';
-import type { SessionBridge, SessionResults, Snapshot } from '../../wasm/sessionBridge';
-import type { SessionRunner, Setup } from '../session/sessionRunner';
+import type { SessionBridge, SessionResults } from '../../wasm/sessionBridge';
+import { isPaused, type RunnerSnapshot, type SessionRunner, type Setup } from '../session/sessionRunner';
 import { SessionPanel } from '../session/SessionPanel';
 import { Button, Chev } from '../../ui/components';
 import { toast } from '../../ui/toast';
@@ -83,12 +83,27 @@ export function moreItems(runner: Pick<RunnerLike, 'allowed'> | null, keys: Retu
   ];
 }
 
+const BAR_STATES = ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'PAUSED', 'REST', 'SOURCE_LOST'];
+/** Phone command bar (every view, while a session runs): Pause or Resume, More, Stop. */
+export function CommandBar({ snap, runner, keys, dispatch }: { snap: RunnerSnapshot; runner: Pick<RunnerLike, 'allowed'> | null; keys: ReturnType<typeof keysFor>; dispatch: (c: Command) => void }) {
+  if (!BAR_STATES.includes(snap.state)) return null;
+  return (
+    <div className="cmdbar" role="group" aria-label="Session commands">
+      {isPaused(snap)
+        ? <Button keycap="signal" onClick={() => dispatch('resume')}>Resume</Button>
+        : <Button keycap="signal" onClick={() => dispatch('pause')}>Pause</Button>}
+      <MoreMenu items={moreItems(runner, keys)} onSelect={(c) => dispatch(c as Command)} up className="cmdbar__more" />
+      <Button keycap="danger" onClick={() => dispatch('stop')}>Stop</Button>
+    </div>
+  );
+}
+
 const configOf = (s: Setup | null | undefined): ActiveConfig | null => (s ? (s.config as ActiveConfig) : null);
 const channelsOf = (c: ActiveConfig | null): Axis[] => (c ? ('drill' in c ? c.drill.controls : c.controls) : ['brake']);
 
 export type TrainViewProps = {
   session: { runner: RunnerLike; bridge: SessionBridge } | null;
-  snap: Snapshot;
+  snap: RunnerSnapshot;
   /** Latest live values (normalized; null = n/a), from App's display tick. */
   values: Values;
   getLatestFrame: () => InputFrame | null;
@@ -128,7 +143,7 @@ export function TrainView(p: TrainViewProps) {
 
   const state = snap.state;
   // The Get ready lead-in (sessionRunner): the chip says Get ready while it is spoken; a held round-1 lead-in reads Paused.
-  const stage = runner?.leadIn === 'held' ? 'PAUSED' : runner?.leadIn === 'getReady' ? 'PREPARE' : state;
+  const stage = snap.held || runner?.leadIn === 'held' ? 'PAUSED' : runner?.leadIn === 'getReady' ? 'PREPARE' : state;
   const idle = IDLE_STATES.includes(state);
   // The chart and inputs follow the running session's drill; at idle, the configured next one.
   const running = configOf(runner?.active);
@@ -173,12 +188,18 @@ export function TrainView(p: TrainViewProps) {
   const runnerRef = useRef(runner);
   useEffect(() => { runnerRef.current = runner; });
   const wasShown = useRef(shown);
+  const toasted = useRef(false); // one toast per out-of-view pause; the note stays while paused
+  const pausedOut = runner?.pausedOutOfView ?? false;
+  useEffect(() => { if (!pausedOut) toasted.current = false; }, [pausedOut]);
   const outNote = `Paused: chart was out of view. Press ${keys.resume.kbd ?? 'Resume'} to resume.`;
   useEffect(() => {
     if (wasShown.current === shown) return;
     wasShown.current = shown;
     if (!shown) runnerRef.current?.pauseOutOfView?.();
-    else if (runnerRef.current?.pausedOutOfView) toast({ title: 'Training paused', body: outNote });
+    else if (runnerRef.current?.pausedOutOfView && !toasted.current) {
+      toasted.current = true;
+      toast({ title: 'Training paused', body: outNote });
+    }
   }, [shown, outNote]);
 
   // "Last command failed": only on a real rejection (the runner counts them): a toast plus a 6 s note.
@@ -218,7 +239,7 @@ export function TrainView(p: TrainViewProps) {
   const holding = stage === 'PAUSED' || state === 'SOURCE_LOST';
   const soundLocked = p.audioState !== 'running';
   const help = audioHelp(p.audioState as Parameters<typeof audioHelp>[0], p.audioInterrupted);
-  const lost = state === 'SOURCE_LOST';
+  const lost = state === 'SOURCE_LOST' && !snap.held; // held out of view: the out-of-view note says what to do
   const phase = drill && state === 'ACTIVE' && drill.timing === 'timed' ? phaseAt(drill, snap.elapsedMs ?? 0) : state === 'COUNTDOWN' ? 0 : -1;
   const [lead, tail] = splitEm(say.text, say.em);
   // The rest countdown reads the clock in a 4 Hz tick while resting (never during render).
