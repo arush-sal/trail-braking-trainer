@@ -15,9 +15,9 @@ import { commandFailed } from '../../app/recovery';
 
 /** results is optional: without it spoken feedback falls back to the short outcome cues. */
 export type RunnerBridge = Pick<SessionBridge, 'pushFrame' | 'command' | 'start' | 'getSnapshot' | 'subscribe'> & { results?: () => SessionResults };
-export type RunnerSonify = { update(s: AudioScene): void; alert(a: AudioAlert): void; duck(on: boolean): void; silence(): void };
+export type RunnerSonify = { update(s: AudioScene): void; alert(a: AudioAlert): void; duck(on: boolean): void; silence(): void; stop?(): void };
 /** style absent = Engineer (the default voice style). */
-export type RunnerAnnouncer = Pick<Announcer, 'say' | 'onStart' | 'onEnd'> & { readonly style?: VoiceStyle };
+export type RunnerAnnouncer = Pick<Announcer, 'say' | 'onStart' | 'onEnd'> & Partial<Pick<Announcer, 'stopNormal'>> & { readonly style?: VoiceStyle };
 export type RunnerVoice = { suppress(): void; release(): void };
 export type AudioChoice = 'dual' | 'deviation';
 /** What the setup UI hands over. availableAxes is filled in at start from the live source. */
@@ -44,6 +44,19 @@ export type RunnerOptions = {
 };
 
 const AXES: Axis[] = ['brake', 'steering', 'throttle'];
+/**
+ * Lead-in before every round's countdown (owner request): a short pause, "Get ready", a beat, then
+ * the core's own 3, 2, 1 and Go, which are never delayed. Round 1: the core start is held back by
+ * LEAD_IN_MS (state PREPARE, the chip shows "Get ready"). Later rounds: Get ready is scheduled in
+ * REST to end LEAD_BEAT_MS before the countdown (no pause: the rest is one).
+ */
+export const LEAD_PAUSE_MS = 375;
+/** The slot for the "Get ready" clip (manifest.test.ts checks the clip fits). */
+export const GET_READY_MS = 900;
+export const LEAD_BEAT_MS = 500;
+export const LEAD_IN_MS = LEAD_PAUSE_MS + GET_READY_MS + LEAD_BEAT_MS;
+/** Core default rest when the session config leaves it out. */
+const DEFAULT_REST_MS = 5000;
 /** Consecutive good frames needed before sourceRestored (debounces a flapping source). */
 const RESTORE_FRAMES = 3;
 const RUNNING: SessionState[] = ['COUNTDOWN', 'ACTIVE', 'REST', 'PAUSED'];
@@ -86,6 +99,47 @@ export function createSessionRunner(o: RunnerOptions) {
     o.trace?.({ alert: a });
   };
 
+  // Lead-in: pending timers; 'getReady' while it runs (chip shows Get ready); 'held' = round-1
+  // lead-in cancelled by pause or source loss (Start/Resume, or the restored source, runs it again).
+  let timers: ReturnType<typeof setTimeout>[] = [];
+  let leadIn: 'getReady' | 'held' | null = null;
+  let firstLead = false; // the pending lead-in ends with the core start
+  let heldBy: 'pause' | 'loss' | null = null;
+  let restEnd = 0;
+  let pausedAt = 0;
+  const later = (ms: number, fn: () => void) => void timers.push(setTimeout(fn, Math.max(0, ms)));
+  let outOfView = false; // the current pause came from the chart leaving the view (Train note)
+  /** Out of view the user may not be looking: the pause is an alert (never toggled off), said once. */
+  const sayPaused = () => speak(line('paused', say.paused()), { category: outOfView ? 'alerts' : 'instructions' });
+  const cancelLead = () => { timers.forEach(clearTimeout); timers = []; firstLead = false; heldBy = null; leadIn = null; };
+  const sayGetReady = () => { leadIn = 'getReady'; speak(say.getReady(), { category: 'countdown', interrupt: true }); };
+  function leadInStart() {
+    cancelLead();
+    outOfView = false;
+    firstLead = true;
+    leadIn = 'getReady';
+    later(LEAD_PAUSE_MS, sayGetReady);
+    later(LEAD_IN_MS, () => {
+      cancelLead();
+      const r = bridge.command('start');
+      if (r.error) { lastError = r.error; failures++; speak(commandFailed('start', r.error), { category: 'alerts' }); }
+    });
+  }
+  function hold(by: 'pause' | 'loss') {
+    cancelLead();
+    heldBy = by;
+    leadIn = 'held';
+  }
+  /** REST: Get ready ends a beat before the countdown; with a short rest it starts at once (shorter beat) or, if it cannot end before 3, is left out. */
+  function leadInRest(at: number) {
+    const t = Math.max(at, restEnd - GET_READY_MS - LEAD_BEAT_MS);
+    if (t + GET_READY_MS <= restEnd) later(t - now(), sayGetReady);
+  }
+  const restMs = () => {
+    const c = active?.config;
+    return (c && ('drill' in c ? c.drill.restMs : c.session?.restMs)) ?? DEFAULT_REST_MS;
+  };
+
   const offs: (() => unknown)[] = [
     announcer.onStart(() => { sonify.duck(true); voice?.suppress(); }),
     announcer.onEnd(() => { sonify.duck(false); voice?.release(); }),
@@ -119,13 +173,20 @@ export function createSessionRunner(o: RunnerOptions) {
         return speak(sessionLine(s.rounds, feedback()), { category: 'sessionSummary', earcon: true });
       }
       case 'stateChanged':
+        cancelLead();
+        if (e.to !== 'PAUSED') outOfView = false;
+        if (e.to === 'PAUSED' && e.from === 'REST') pausedAt = e.atMs;
+        if (e.to === 'REST') {
+          restEnd = e.from === 'PAUSED' ? restEnd + e.atMs - pausedAt : e.atMs + restMs();
+          leadInRest(e.atMs);
+        }
         if (e.to === 'SOURCE_LOST') {
           goodStreak = 0; // only frames arriving after the loss may restore it
           alert({ kind: 'source-lost', atMs: e.atMs });
           speak(line('sourceLost', say.sourceLost()), { priority: 'critical' });
         } else if (e.from === 'SOURCE_LOST' && e.to !== 'ABORTED') speak(line('sourceRestored', say.sourceRestored()), { priority: 'critical' });
         else if (e.to === 'ABORTED') speak(line('stopped', say.stopped()), { priority: 'critical' });
-        else if (e.to === 'PAUSED') speak(line('paused', say.paused()), { category: 'instructions' });
+        else if (e.to === 'PAUSED') sayPaused();
         else if (e.from === 'PAUSED') speak(line('resumed', say.resumed()), { category: 'instructions' });
         return;
       default: return; // primaryChanged: the planner follows snapshot.primary
@@ -195,6 +256,18 @@ export function createSessionRunner(o: RunnerOptions) {
     // Source safety (spec 4.4): the core invalidates an ACTIVE attempt on bad frames by itself;
     // here we also cover silence (no frames) and non-ACTIVE states, and report recovery.
     const ok = complete(f);
+    if (s.state === 'PREPARE' && (firstLead || heldBy === 'loss')) {
+      // Round-1 lead-in: the core is not running yet, so loss and recovery are handled here.
+      if (!ok && firstLead) {
+        hold('loss');
+        alert({ kind: 'source-lost', atMs: now() });
+        speak(line('sourceLost', say.sourceLost()), { priority: 'critical' });
+      } else if (ok && heldBy === 'loss' && goodStreak >= RESTORE_FRAMES) {
+        speak(line('sourceRestored', say.sourceRestored()), { priority: 'critical' });
+        leadInStart();
+      }
+      return;
+    }
     if (!ok && RUNNING.includes(s.state) && !lossSent) {
       lossSent = true;
       bridge.command('sourceLost');
@@ -223,7 +296,12 @@ export function createSessionRunner(o: RunnerOptions) {
   }
 
   // Start needs a valid, settled setup (configure(null) while the drill is invalid or validation is pending).
-  const allowed = (cmd: Command) => ALLOWED[cmd].includes(bridge.getSnapshot().state) && (cmd !== 'start' || setup !== null);
+  const allowed = (cmd: Command) => {
+    // Round-1 lead-in: pause holds it; Start/Resume run it again (the core is still in PREPARE).
+    if (firstLead) return cmd === 'pause' || cmd === 'stop';
+    if (heldBy && (cmd === 'resume' || cmd === 'start')) return setup !== null || cmd === 'resume';
+    return ALLOWED[cmd].includes(bridge.getSnapshot().state) && (cmd !== 'start' || setup !== null);
+  };
   let lastError = '';
   let failures = 0; // real rejections (core or start errors), for the UI's "Last command failed"
   const dispatcher = createDispatcher({
@@ -232,7 +310,16 @@ export function createSessionRunner(o: RunnerOptions) {
     sink: (cmd) => {
       lastError = '';
       try {
-        if (cmd === 'start' && bridge.getSnapshot().state !== 'PREPARE') prepare();
+        if (cmd === 'pause' && firstLead) {
+          hold('pause');
+          sayPaused();
+          return;
+        }
+        if (cmd === 'start' || (cmd === 'resume' && heldBy)) {
+          if (bridge.getSnapshot().state !== 'PREPARE') prepare();
+          leadInStart();
+          return;
+        }
         const r = bridge.command(CORE[cmd]);
         if (r.error) throw new Error(r.error);
       } catch (e) {
@@ -262,7 +349,25 @@ export function createSessionRunner(o: RunnerOptions) {
       bridge.pushFrame(f);
     },
     getSnapshot: () => bridge.getSnapshot(),
-    dispose() { offs.forEach((f) => f()); },
+    /**
+     * The Train chart left the view (scrolled away, another view, tab hidden) while a session runs:
+     * the sound stops at once, non-critical speech is cut, and the session pauses through the normal
+     * path (a round-1 lead-in is held). No auto-resume. False when there is nothing to pause.
+     */
+    pauseOutOfView() {
+      if (!allowed('pause')) return false;
+      outOfView = true;
+      sonify.stop?.();
+      announcer.stopNormal?.();
+      if (dispatcher.dispatch('pause', 'ui').ok) return true;
+      outOfView = false;
+      return false;
+    },
+    /** The current pause came from the chart leaving the view (the Train view says so). */
+    get pausedOutOfView() { return outOfView; },
+    /** 'getReady' while the lead-in runs (the stage chip shows Get ready); 'held' = round-1 lead-in paused or lost. */
+    get leadIn() { return leadIn; },
+    dispose() { cancelLead(); offs.forEach((f) => f()); },
   };
 }
 export type SessionRunner = ReturnType<typeof createSessionRunner>;

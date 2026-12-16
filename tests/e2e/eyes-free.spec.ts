@@ -27,7 +27,7 @@ function trackOrigins(page: Page) {
 }
 
 /** Screen-based setup (allowed by the spec), then focus is dropped: from here on only keys. */
-async function setup(page: Page, drill: string, rounds: number, followOffset = 0) {
+async function setup(page: Page, drill: string, rounds: number, followOffset = 0, countdown = 1) {
   await page.goto('/device');
   await driver(page, 'start', { follow: true, offset: followOffset });
   // Playwright's Firefox (speech-dispatcher) and WebKit builds on Linux report no local voice, so
@@ -40,7 +40,7 @@ async function setup(page: Page, drill: string, rounds: number, followOffset = 0
     await closeSettings(page);
   }
   await go(page, 'Train');
-  await setupSession(page, { guided: true, drill: { label: drill }, rounds, rest: 1, countdown: 1 }); // fails on a drill alert
+  await setupSession(page, { guided: true, drill: { label: drill }, rounds, rest: 1, countdown }); // fails on a drill alert
   await page.getByRole('button', { name: 'Enable sound' }).click();
   await expect(page.getByTestId('session-audio')).toHaveText('running');
   await expect(page.getByRole('button', { name: 'Enable sound' })).toHaveCount(0); // running: only a subtle state
@@ -63,8 +63,7 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1500); // into round 1
   const updatesBefore = (await hook(page)).audio.updates;
-  await go(page, 'Device'); // the session and audio keep running on another view
-  await driver(page, 'injectOverlap');
+  await driver(page, 'injectOverlap'); // from Train: leaving it pauses the session (ADR 0013)
   await expect.poll(state(page), { timeout: 30_000 }).toBe('COMPLETE');
 
   const t = await hook(page);
@@ -88,7 +87,7 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   // each graded round leads with one measured cue (a number backs corrections, praise needs none);
   // the metric dump stays on screen.
   expect(t.phrases[0]).toContain('Full trail brake. 2 rounds. 1 second rest.');
-  expect(t.phrases).toEqual(expect.arrayContaining(['1', expect.stringMatching(/^Go\b/)]));
+  expect(t.phrases).toEqual(expect.arrayContaining(['Get ready', '1', expect.stringMatching(/^Go\b/)]));
   // Each round summary is a graded line (not the outcome-only fallback): it carries a measured cue.
   for (const n of [1, 2]) {
     const line = t.phrases.find((p) => new RegExp(`\\bround ${n}\\b`, 'i').test(p) && !/session/i.test(p));
@@ -125,12 +124,31 @@ test('Built-in voice: the countdown and Go play as pre-rendered clips, never thr
   const synthSaid = await page.evaluate(() => (window as unknown as { __synthSaid: string[] }).__synthSaid);
   // The phrase tap still records the exact text; the path field says how it was delivered.
   expect(t.phrases).toEqual(expect.arrayContaining(['1', expect.stringMatching(/^Go\b/)]));
-  const countdown = t.voicePaths.filter((p) => p.text === '1' || /^Go\b/.test(p.text));
-  expect(countdown.map((p) => p.path)).toEqual(['clip', 'clip']);
-  expect(synthSaid.filter((x) => x === '1' || /^Go\b/.test(x))).toEqual([]);
+  const countdown = t.voicePaths.filter((p) => p.text === 'Get ready' || p.text === '1' || /^Go\b/.test(p.text));
+  expect(countdown.map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`)).toEqual(['Get ready:clip', '1:clip', 'Go:clip']);
+  expect(synthSaid.filter((x) => x === 'Get ready' || x === '1' || /^Go\b/.test(x))).toEqual([]);
   // Hashed same-origin files (never data: URLs).
   expect(clipRequests.length).toBeGreaterThan(0);
   expect(clipRequests.every((r) => /^200 \/assets\/[\w-]+\.mp3$/.test(r))).toBe(true);
+});
+
+test('every countdown opens with Get ready: pause, Get ready, then 3, 2, 1 on the core events, then Go', async ({ page, browserName }) => {
+  test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
+  test.setTimeout(60_000);
+  await setup(page, '40% brake hold (timed, B)', 1, 0, 3);
+  await page.keyboard.press('g');
+  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(() => page.evaluate(() => window.__tbtTest!.phrases.some((p) => /^Go\b/.test(p)))).toBe(true);
+  const t = await hook(page);
+  expect(t.phrases[0]).toContain('40% brake hold.');
+  // The lead-in and the countdown, in order, with nothing between them.
+  const lead = t.phrases.slice(1, 6).map((p) => p.replace(/^Go\b.*/, 'Go'));
+  expect(lead).toEqual(['Get ready', '3', '2', '1', 'Go']);
+  expect(t.phrases.filter((p) => p === 'Get ready')).toHaveLength(1);
+  // The numbers still come from the core's countdown events (one per second), Get ready from the app before them.
+  expect(t.events.filter((e) => e.kind === 'countdown')).toHaveLength(3);
+  const paths = t.voicePaths.filter((p) => p.text === 'Get ready');
+  expect(paths).toEqual([{ text: 'Get ready', path: 'clip' }]);
 });
 
 test('keyboard-only commands: pause, resume, complete (self-paced), skip, stop', async ({ page, browserName }) => {
@@ -143,6 +161,7 @@ test('keyboard-only commands: pause, resume, complete (self-paced), skip, stop',
 
   await page.keyboard.press('g');
   await expect.poll(s, { timeout: 10_000 }).toBe('ACTIVE');
+  await page.waitForTimeout(1000); // into round 1: enough of the attempt for a graded summary (never rely on poll timing)
   await page.keyboard.press('Space');
   await expect.poll(s).toBe('PAUSED');
   await page.keyboard.press('Space');
@@ -176,8 +195,7 @@ test('source loss mid-round invalidates the attempt (never completedTimed), is a
   await page.keyboard.press('g');
   await expect.poll(s, { timeout: 10_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1000);
-  await go(page, 'Device');
-  await driver(page, 'stop'); // the source goes silent
+  await driver(page, 'stop'); // the source goes silent (Train stays shown: leaving it would pause)
   await expect.poll(s).toBe('SOURCE_LOST');
   let t = await hook(page);
   expect(t.events.filter((e) => e.kind === 'roundEnded').map((e) => e.outcome)).toEqual(['invalidSourceLost']);

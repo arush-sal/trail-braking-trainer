@@ -22,6 +22,38 @@ import { INITIAL_CLOCK, debriefMetrics, deviation, overlapOf, restLeft, stageClo
 import { createTrace, type Trace } from './trace';
 
 const FAIL_NOTE_MS = 6000;
+/** The chart counts as out of view below this visible fraction, held this long (scroll jitter never pauses). */
+const IN_VIEW_RATIO = 0.25;
+const OUT_DEBOUNCE_MS = 150;
+
+/**
+ * True while the chart is on screen: this view shown, the tab visible and at least a quarter of the
+ * chart in the viewport (an out reading must last OUT_DEBOUNCE_MS). A sheet over Train leaves the
+ * chart intersecting, so it never counts as out.
+ */
+function useChartShown(el: HTMLElement | null, visible: boolean) {
+  const [inView, setInView] = useState(true);
+  const [tab, setTab] = useState(() => document.visibilityState !== 'hidden');
+  useEffect(() => {
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const io = new IntersectionObserver((es) => {
+      const e = es.at(-1);
+      if (!e) return;
+      clearTimeout(t);
+      if (e.isIntersecting && e.intersectionRatio >= IN_VIEW_RATIO) setInView(true);
+      else t = setTimeout(() => setInView(false), OUT_DEBOUNCE_MS);
+    }, { threshold: [0, IN_VIEW_RATIO, 1] });
+    io.observe(el);
+    return () => { clearTimeout(t); io.disconnect(); };
+  }, [el]);
+  useEffect(() => {
+    const on = () => setTab(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', on);
+    return () => document.removeEventListener('visibilitychange', on);
+  }, []);
+  return visible && tab && inView;
+}
 const SLOW_MS = 2000; // live summary and values table: at most every 2 s
 const IDLE_STATES = ['IDLE', 'COMPLETE', 'ABORTED'];
 const NAME: Record<Axis, string> = { brake: 'Brake', steering: 'Steering', throttle: 'Throttle' };
@@ -30,7 +62,7 @@ const keyLabel = (code: string) => KEY_LABEL[code] ?? code.replace(/^(Key|Digit|
 const KEY_ARIA: Record<string, string> = { Escape: 'Escape' };
 const pctText = (a: Axis, v: number | null) => (v === null ? 'n/a' : `${a === 'steering' && v > 0 ? '+' : ''}${Math.round(v * 100)}%`);
 
-type RunnerLike = Pick<SessionRunner, 'getSnapshot' | 'allowed' | 'dispatcher' | 'lastError'> & Partial<Pick<SessionRunner, 'setup' | 'active' | 'failures'>>;
+type RunnerLike = Pick<SessionRunner, 'getSnapshot' | 'allowed' | 'dispatcher' | 'lastError'> & Partial<Pick<SessionRunner, 'setup' | 'active' | 'failures' | 'leadIn' | 'pauseOutOfView' | 'pausedOutOfView'>>;
 
 /** Key chip and aria-keyshortcuts for a command, from the live bindings (keys can be relearned). */
 export function keysFor(bindings: Pick<Bindings, 'list'> | null) {
@@ -95,6 +127,8 @@ export function TrainView(p: TrainViewProps) {
   }, [session, trace]);
 
   const state = snap.state;
+  // The Get ready lead-in (sessionRunner): the chip says Get ready while it is spoken; a held round-1 lead-in reads Paused.
+  const stage = runner?.leadIn === 'held' ? 'PAUSED' : runner?.leadIn === 'getReady' ? 'PREPARE' : state;
   const idle = IDLE_STATES.includes(state);
   // The chart and inputs follow the running session's drill; at idle, the configured next one.
   const running = configOf(runner?.active);
@@ -132,6 +166,21 @@ export function TrainView(p: TrainViewProps) {
   const overlap = overlapOf(values);
   const targets = state === 'ACTIVE' ? (snap.target?.values ?? (snap.selfPaced ? snap.terminalTargets : undefined) ?? null) : state === 'COUNTDOWN' && drill?.phases[0]?.targets ? Object.fromEntries(Object.entries(drill.phases[0].targets).map(([a, r]) => [a, r!.from])) : null;
 
+  // The chart leaving the view pauses training (owner request; ADR 0013). No auto-resume: back in
+  // view, a note and a toast say why and which key resumes.
+  const [chartEl, setChartEl] = useState<HTMLElement | null>(null);
+  const shown = useChartShown(chartEl, p.visible);
+  const runnerRef = useRef(runner);
+  useEffect(() => { runnerRef.current = runner; });
+  const wasShown = useRef(shown);
+  const outNote = `Paused: chart was out of view. Press ${keys.resume.kbd ?? 'Resume'} to resume.`;
+  useEffect(() => {
+    if (wasShown.current === shown) return;
+    wasShown.current = shown;
+    if (!shown) runnerRef.current?.pauseOutOfView?.();
+    else if (runnerRef.current?.pausedOutOfView) toast({ title: 'Training paused', body: outNote });
+  }, [shown, outNote]);
+
   // "Last command failed": only on a real rejection (the runner counts them): a toast plus a 6 s note.
   const failures = runner?.failures ?? 0;
   const seenFailures = useRef(failures);
@@ -166,7 +215,7 @@ export function TrainView(p: TrainViewProps) {
 
   const can = (c: Command) => runner?.allowed(c) ?? false;
   const run = (c: string) => runner?.dispatcher.dispatch(c as Command, 'ui');
-  const holding = state === 'PAUSED' || state === 'SOURCE_LOST';
+  const holding = stage === 'PAUSED' || state === 'SOURCE_LOST';
   const soundLocked = p.audioState !== 'running';
   const help = audioHelp(p.audioState as Parameters<typeof audioHelp>[0], p.audioInterrupted);
   const lost = state === 'SOURCE_LOST';
@@ -187,7 +236,7 @@ export function TrainView(p: TrainViewProps) {
     <div className="train" data-state={state.toLowerCase()} data-overlap={overlap ? '1' : '0'}>
       <section className="hero" aria-label="Session">
         <div className="hero__top">
-          <StageChip state={state} countdown={clock.countdown} restLeft={state === 'REST' && restNow ? restLeft(clock, restNow) : null} round={snap.round} rounds={snap.rounds} />
+          <StageChip state={stage} countdown={clock.countdown} restLeft={state === 'REST' && restNow ? restLeft(clock, restNow) : null} round={snap.round} rounds={snap.rounds} />
           {state !== 'IDLE' && <p className="hero__round">Round <span className="num">{snap.round}</span> of <span className="num">{snap.rounds}</span></p>}
         </div>
         <div className="hero__say">
@@ -214,6 +263,7 @@ export function TrainView(p: TrainViewProps) {
           <MoreMenu items={moreItems(runner, keys)} onSelect={run} className="hero__more" />
           {failNote && <p className="hero__fail">Last command failed: {failNote}</p>}
         </div>
+        {stage === 'PAUSED' && runner?.pausedOutOfView && <p className="hero__outofview">{outNote}</p>}
         {lost && <p className="hero__alert" role="alert">Input lost. Check the connection; the round restarts when input returns.</p>}
         <div className="hero__sound">
           {soundLocked && <Button variant="primary" onClick={p.onEnableSound}>Enable sound</Button>}
@@ -223,7 +273,7 @@ export function TrainView(p: TrainViewProps) {
       </section>
 
       <div className="work">
-        <section className="chartp" aria-labelledby="h-chart">
+        <section className="chartp" aria-labelledby="h-chart" ref={setChartEl}>
           <h2 id="h-chart" className="sr-only">Target vs actual</h2>
           <DeviationHeader dev={dev} overlap={overlap} />
           <TrainChart

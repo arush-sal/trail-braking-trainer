@@ -22,7 +22,8 @@ Main, Device, Train, History, Guide.
   from the reference site.
 - All views stay mounted and the inactive ones are `hidden`. Input sources, the
   session runner, audio and keyboard/voice controls (R-018) keep running when
-  the user switches pages mid-session.
+  the user switches pages mid-session. (Amended 2026-12-17, ADR 0013: leaving
+  the Train view mid-session now pauses training.)
 - Results render on History through a React portal from `SessionPanel`, so the
   recommendation state stays local. History holds only the current session, in
   this tab's memory (R-027). It is not a stored log.

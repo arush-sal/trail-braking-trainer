@@ -301,6 +301,11 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       stopCurrent();
       setSpeaking(false);
     },
+    /** Drop queued and current non-critical speech; critical alerts keep playing (training paused out of view). */
+    stopNormal() {
+      for (let i = queue.length - 1; i >= 0; i--) if (!queue[i]!.critical) queue.splice(i, 1);
+      if (current && !current.critical) { current = null; clearWd(); stopBlip(); stopCurrent(); next(); }
+    },
     test() { this.say(speechTest(), { category: 'alerts' }); },
     setEnabled(c: Toggleable, on: boolean) { enabled[c] = on; changed(); },
     isEnabled(c: Category) { return c === 'alerts' || enabled[c]; },

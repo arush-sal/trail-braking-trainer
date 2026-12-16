@@ -3,7 +3,7 @@ import { driver, setupSession, type DriverOptions } from './input';
 
 // Train view (Cockpit v3 Phase B): the fused stage chip, the live chart, the Change session sheet and
 // pause. e2e-mode bundle: the test driver feeds frames through the app's single ingestion boundary.
-type Hook = { snapshot: () => { state: string } | null };
+type Hook = { snapshot: () => { state: string } | null; phrases: string[]; audio: () => { updates: number } };
 declare global {
   interface Window { __tbtTest?: Hook }
 }
@@ -23,6 +23,8 @@ async function start(page: Page, o: Parameters<typeof setupSession>[1], driverOp
 test('countdown shows the light sequence and numeral, then "Practising" with the drill instruction', async ({ page }) => {
   test.setTimeout(60_000);
   await start(page, { guided: true, drill: 'stage-bs', rounds: 1, countdown: 3 });
+  await expect(chip(page)).toHaveAttribute('data-stage', 'prepare'); // the Get ready lead-in first
+  await expect(chip(page)).toHaveText(/Get ready/);
   await expect(chip(page)).toHaveAttribute('data-stage', 'countdown');
   await expect(chip(page).locator('.stage__group')).toHaveCount(3);
   await expect(chip(page).locator('.stage__n')).toHaveText(/^[123]$/);
@@ -124,4 +126,55 @@ test('P opens and closes the Change session sheet (also from inside it); it is n
   await expect(sheet).toBeVisible();
   await page.keyboard.press('Escape');
   expect(await page.evaluate(() => window.__tbtTest!.snapshot()?.state ?? 'IDLE')).toBe('IDLE');
+});
+
+test('the chart leaving the view pauses training and stops the sound; no auto-resume; Space resumes', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 400 }); // short phone (landscape-like): the chart can scroll fully away
+  // Self-paced hold with the driver 0.3 above target: the round never auto-completes.
+  await start(page, { guided: true, drill: 'hold-brake-40-sp', countdown: 0 }, { follow: true, noise: 0.01, offset: 0.3 });
+  await page.getByRole('button', { name: 'Enable sound' }).click();
+  await expect(page.getByTestId('session-audio')).toHaveText('running');
+  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  const updates = () => page.evaluate(() => window.__tbtTest!.audio().updates);
+  await expect.poll(updates).toBeGreaterThan(0); // tones are being scheduled
+  // A tiny scroll that leaves the chart mostly visible does not pause.
+  await page.mouse.wheel(0, 40);
+  await page.waitForTimeout(400);
+  expect(await state(page)()).toBe('ACTIVE');
+  const said = await page.evaluate(() => window.__tbtTest!.phrases.length);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect.poll(state(page)).toBe('PAUSED');
+  await page.waitForTimeout(200);
+  const frozen = await updates();
+  await page.waitForTimeout(800);
+  expect(await updates()).toBe(frozen); // no tones scheduled while paused
+  expect(await page.evaluate((n) => window.__tbtTest!.phrases.slice(n), said)).toHaveLength(1); // the pause is announced once
+  await page.locator('.chartp').scrollIntoViewIfNeeded();
+  await expect(hero(page).locator('.hero__outofview')).toHaveText('Paused: chart was out of view. Press Space to resume.');
+  await expect(page.locator('.toast').filter({ hasText: 'chart was out of view' })).toHaveCount(1);
+  await page.waitForTimeout(500);
+  expect(await state(page)()).toBe('PAUSED'); // no auto-resume
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Space');
+  await expect.poll(state(page)).toBe('ACTIVE');
+  await expect(hero(page).locator('.hero__outofview')).toHaveCount(0);
+  await expect.poll(updates).toBeGreaterThan(frozen); // sound back
+});
+
+test('another view pauses training; a sheet over Train does not', async ({ page }) => {
+  test.setTimeout(60_000);
+  await start(page, { guided: true, drill: 'hold-brake-40-sp', countdown: 0 }, { follow: true, noise: 0.01, offset: 0.3 });
+  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await state(page)()).toBe('ACTIVE');
+  await page.keyboard.press('Escape');
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Device' }).click();
+  await expect.poll(state(page)).toBe('PAUSED');
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();
+  await expect(hero(page).locator('.hero__outofview')).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await state(page)()).toBe('PAUSED');
 });

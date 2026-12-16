@@ -166,6 +166,20 @@ sentence. Male voices were dropped; female only.
   `openai/whisper-small.en` says Apache-2.0; both are permissive, and nothing of
   Whisper ships (only its pass/fail verdict and transcript in the manifest).
 
+## Amendment: "Get ready" lead-in (2026-12-17)
+Owner request: every round's countdown sounds like `[0.25-0.5 s pause] "Get ready"
+[beat] "3" "2" "1" "Go!"`. The core is unchanged and its numbers are never
+delayed: `sessionRunner` holds the round-1 core start back by `LEAD_IN_MS`
+(375 ms pause + 900 ms Get ready slot + 500 ms beat; state PREPARE, the chip
+shows Get ready) and, in later rounds, schedules Get ready to end 500 ms before
+REST ends (a short rest starts it at once; one too short for it to end before
+"3" leaves it out). Get ready is in the countdown category (the Countdown
+toggle governs it), preloaded with the countdown clips, and in Screen reader
+mode announced once by the stage chip status. The clip was rendered by
+`render.py` (Cori, the same cleanup, Whisper check, 28 takes, 9 passed) on the
+one new line and merged into the manifest: a full `make voice` without the take
+cache would re-roll every other clip. `manifest.test.ts` checks it fits its slot.
+
 ## Consequences
 - Lines with numbers (round and session summaries, Engineer cues with "about N",
   the exercise intro with drill name and counts, countdown above 60) still use

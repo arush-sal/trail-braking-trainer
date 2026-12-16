@@ -682,9 +682,36 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
       expect(a.say('Input source lost.', { priority: 'critical' })).toBe(true);
       a.say('Cannot pause now.', { category: 'alerts' });
       expect(live).toEqual([['Cannot pause now.', false]]);
+      expect(a.say('Get ready', { category: 'countdown' })).toBe(true); // the stage chip says "Get ready, round n of m"
+      expect(live).toEqual([['Cannot pause now.', false]]);
       stageShown = false; // e.g. another view: nothing else announces it, so the live region does
       a.say('3', { category: 'countdown' });
       expect(live.at(-1)).toEqual(['3', false]);
+      a.say('Get ready', { category: 'countdown' });
+      expect(live.filter(([t]) => t === 'Get ready')).toEqual([['Get ready', false]]); // once
+      a.setEnabled('countdown', false); // the Countdown toggle governs Get ready too
+      expect(a.say('Get ready', { category: 'countdown' })).toBe(false);
+      expect(live.filter(([t]) => t === 'Get ready')).toHaveLength(1);
     });
+  });
+});
+
+describe('announcer stopNormal (chart out of view)', () => {
+  it('drops queued and current non-critical speech; critical alerts keep playing', () => {
+    const spoken: UtteranceLike[] = [];
+    const synth = { speaking: false, speak: (u: UtteranceLike) => void spoken.push(u), cancel: vi.fn(), getVoices: () => [{ name: 'A', lang: 'en-GB', localService: true }] };
+    const a = createAnnouncer({ synth, createUtterance: (text) => ({ text, rate: 1, pitch: 0, volume: 0, lang: '', voice: null, onstart: null, onend: null, onerror: null }) });
+    a.say('Round 1 complete.', { category: 'roundSummary' });
+    a.say('Input source lost.', { priority: 'critical' });
+    a.say('Next up.', { category: 'instructions' });
+    a.stopNormal();
+    expect(synth.cancel).toHaveBeenCalled();
+    expect(spoken.map((u) => u.text)).toEqual(['Round 1 complete.', 'Input source lost.']);
+    spoken.at(-1)!.onend!();
+    expect(spoken.map((u) => u.text)).toEqual(['Round 1 complete.', 'Input source lost.']); // Next up. was dropped
+    a.say('Input source lost.', { priority: 'critical' });
+    synth.cancel.mockClear();
+    a.stopNormal(); // a critical line in progress is not cut
+    expect(synth.cancel).not.toHaveBeenCalled();
   });
 });

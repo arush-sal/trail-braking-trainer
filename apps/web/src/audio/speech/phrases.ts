@@ -9,6 +9,8 @@ export const exercise = (e: { name: string; rounds?: number; restSec?: number })
   [`${e.name}.`, e.rounds !== undefined && `${plural(e.rounds, 'round')}.`, e.restSec !== undefined && `${plural(e.restSec, 'second')} rest.`]
     .filter(Boolean).join(' ');
 export const countdown = (n: number) => (n <= 0 ? 'Go' : String(n));
+/** Before every round's countdown (sessionRunner lead-in). */
+export const getReady = () => 'Get ready';
 export const stage = (label: string) => `Next, ${label}.`;
 export const round = (r: { n: number; outcome: 'complete' | 'skipped' | 'invalid'; reason?: string }) =>
   r.outcome === 'invalid' ? `Round ${r.n} invalid.${r.reason ? ` ${cap(r.reason)}.` : ''}` : `Round ${r.n} ${r.outcome}.`;

@@ -63,6 +63,17 @@ describe('SonifyEngine', () => {
     e.update(scene(null));
     expect(brakeLevel.gain.value).toBe(0);
   });
+  it('stop(): every tone ramps to 0 within 10-20 ms (no click), from the current level', async () => {
+    const { f, e } = await setup();
+    e.update(scene(0.5));
+    const lv = levels(f)[0]!;
+    const t0 = f.raw.currentTime;
+    e.stop();
+    expect(lv.gain.calls.at(-1)).toEqual(['ramp', 0]);
+    const dt = lv.gain.rampEnds.at(-1)! - t0;
+    expect(dt).toBeGreaterThanOrEqual(0.01);
+    expect(dt).toBeLessThanOrEqual(0.02);
+  });
   it('records control-update latency once per distinct timestamp', async () => {
     const { e } = await setup();
     const t = performance.now() - 7;

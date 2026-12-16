@@ -8,6 +8,7 @@ import type { AlertSpec } from './plan';
 
 const TC = 0.02; // param glide (s)
 const TC_FREQ = 0.015;
+const STOP_S = 0.015; // stop(): ramp to silence
 const DUCK_GAIN = 10 ** (-12 / 20); // -12 dB while speech plays
 const DUCK_TC = 0.06;
 const VOICE_SCALE = 0.5; // headroom: several voices may sum
@@ -189,6 +190,18 @@ export class SonifyEngine {
   silence() {
     if (!this.ctx) return;
     for (const v of this.voices.values()) v.level.gain.setTargetAtTime(0, this.ctx.currentTime, TC);
+  }
+
+  /** Stop now (training paused because the chart left the view): a 15 ms linear ramp to 0, short enough to be immediate, long enough not to click. */
+  stop() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const v of this.voices.values()) {
+      const g = v.level.gain;
+      g.cancelScheduledValues(t);
+      g.setValueAtTime(g.value, t);
+      g.linearRampToValueAtTime(0, t + STOP_S);
+    }
   }
 
   async dispose() {

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { createSessionRunner, type RunnerBridge } from './sessionRunner';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GET_READY_MS, LEAD_BEAT_MS, LEAD_IN_MS, LEAD_PAUSE_MS, createSessionRunner, type RunnerBridge } from './sessionRunner';
 import type { Result, RoundResult, SessionConfig, SessionEvent, SessionResults, Snapshot } from '../../wasm/sessionBridge';
 import { fixture } from '../results/fixtures';
 import type { AudioAlert, AudioScene } from '../../audio/sonify/types';
@@ -38,13 +38,16 @@ function setup(opts: { commandError?: string; startError?: string; results?: Ses
   const scenes: AudioScene[] = [];
   const duck: boolean[] = [];
   let silenced = 0;
-  const sonify = { update: (s: AudioScene) => void scenes.push(s), alert: (a: AudioAlert) => void alerts.push(a), duck: (on: boolean) => void duck.push(on), silence: () => void silenced++ };
+  let stopped = 0;
+  const sonify = { update: (s: AudioScene) => void scenes.push(s), alert: (a: AudioAlert) => void alerts.push(a), duck: (on: boolean) => void duck.push(on), silence: () => void silenced++, stop: () => void stopped++ };
   const said: { text: string; opt?: SayOptions }[] = [];
   const startCbs: (() => void)[] = [];
   const endCbs: (() => void)[] = [];
   // Existing expectations use Plain (today's wording); Engineer has its own tests below. null = no style (default).
+  let normalStops = 0;
   const announcer = {
     ...(opts.style === null ? {} : { style: opts.style ?? 'plain' }),
+    stopNormal: () => void normalStops++,
     say: (text: string, opt?: SayOptions) => (said.push({ text, opt }), true),
     onStart: (cb: () => void) => (startCbs.push(cb), () => true),
     onEnd: (cb: () => void) => (endCbs.push(cb), () => true),
@@ -54,7 +57,7 @@ function setup(opts: { commandError?: string; startError?: string; results?: Ses
   const runner = createSessionRunner({ bridge, sonify, announcer, voice, now: () => now, seed: opts.seed ?? 1 });
   return {
     runner, commands, starts, pushed, alerts, scenes, duck, said, voiceLog, step, startCbs, endCbs,
-    setNow: (t: number) => (now = t), silenced: () => silenced,
+    setNow: (t: number) => (now = t), silenced: () => silenced, stopped: () => stopped, normalStops: () => normalStops,
     texts: () => said.map((s) => s.text),
   };
 }
@@ -216,10 +219,13 @@ describe('sessionRunner commands', () => {
     const s = setup();
     s.runner.configure({ name: 'Brake hold', config: { drill: { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], phases: [], rounds: 2, restMs: 3000 } }, audioMode: 'dual' });
     s.runner.pushFrame(frame(1000, { steering: null }));
+    vi.useFakeTimers();
     expect(s.runner.dispatcher.dispatch('start', 'keyboard')).toEqual({ ok: true });
     expect(s.starts[0]!.availableAxes).toEqual(['brake', 'throttle']);
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    vi.useRealTimers();
     expect(s.commands).toEqual(['start']);
-    expect(s.texts()).toEqual(['Brake hold. 2 rounds. 3 seconds rest.']);
+    expect(s.texts()).toEqual(['Brake hold. 2 rounds. 3 seconds rest.', 'Get ready']);
   });
 
   it('maps complete/skip to the core command names', () => {
@@ -459,5 +465,250 @@ describe('sessionRunner failures counter', () => {
     expect(s.runner.lastError).toMatch(/no live input/);
     s.runner.dispatcher.dispatch('pause', 'ui'); // not allowed in IDLE: refused before the core, not a failure
     expect(s.runner.failures).toBe(1);
+  });
+});
+
+describe('sessionRunner Get ready lead-in', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const drill = (o: { restMs?: number; timing?: 'timed' | 'selfPaced' } = {}) => ({
+    name: 'Brake hold', audioMode: 'dual' as const,
+    config: { drill: { schemaVersion: 1, type: 'hold', timing: o.timing ?? 'timed', controls: ['brake'], phases: [], rounds: 3, restMs: o.restMs ?? 5000 } },
+  }) as never;
+  function started(o: Parameters<typeof drill>[0] = {}) {
+    const s = setup();
+    s.runner.configure(drill(o));
+    s.runner.pushFrame(frame(1000));
+    s.runner.dispatcher.dispatch('start', 'keyboard');
+    return s;
+  }
+  const countdowns = (s: ReturnType<typeof setup>) => s.said.filter((x) => x.opt?.category === 'countdown').map((x) => x.text);
+  /** Ends round 1 at t (core clock) and enters REST. */
+  const rest = (s: ReturnType<typeof setup>, t: number) => {
+    s.setNow(t);
+    s.step([{ kind: 'roundEnded', atMs: t, round: 1, outcome: 'completedTimed' }, { kind: 'stateChanged', atMs: t, from: 'ACTIVE', to: 'REST' }], { ...active, state: 'REST', round: 2, rounds: 3 });
+  };
+
+  it('timings: a 0.25-0.5 s pause, then Get ready, then a beat before the first number', () => {
+    expect(LEAD_PAUSE_MS).toBeGreaterThanOrEqual(250);
+    expect(LEAD_PAUSE_MS).toBeLessThanOrEqual(500);
+    expect(LEAD_BEAT_MS).toBeGreaterThanOrEqual(300);
+    expect(LEAD_IN_MS).toBe(LEAD_PAUSE_MS + GET_READY_MS + LEAD_BEAT_MS);
+  });
+
+  it('first round: Start -> pause -> Get ready -> beat -> core start (3 lands on its own event, undelayed)', () => {
+    const s = started();
+    expect(s.commands).toEqual([]);
+    expect(s.runner.leadIn).toBe('getReady'); // the chip shows Get ready from Start (state PREPARE)
+    vi.advanceTimersByTime(LEAD_PAUSE_MS - 1);
+    expect(countdowns(s)).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(countdowns(s)).toEqual(['Get ready']);
+    expect(s.said.at(-1)!.opt).toMatchObject({ category: 'countdown', interrupt: true });
+    vi.advanceTimersByTime(GET_READY_MS + LEAD_BEAT_MS - 1);
+    expect(s.commands).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(s.commands).toEqual(['start']);
+    expect(s.runner.leadIn).toBeNull();
+    s.step([{ kind: 'stateChanged', atMs: 2, from: 'PREPARE', to: 'COUNTDOWN' }, { kind: 'countdown', atMs: 2, round: 1, remaining: 3 }], { ...active, state: 'COUNTDOWN' });
+    expect(countdowns(s)).toEqual(['Get ready', '3']); // spoken on the event itself, no extra delay
+    s.step([{ kind: 'countdown', atMs: 3, round: 1, remaining: 2 }, { kind: 'countdown', atMs: 4, round: 1, remaining: 1 }, { kind: 'roundStarted', atMs: 5, round: 1 }], active);
+    expect(countdowns(s)).toEqual(['Get ready', '3', '2', '1', 'Go']);
+    vi.advanceTimersByTime(60_000);
+    expect(countdowns(s)).toEqual(['Get ready', '3', '2', '1', 'Go']); // nothing stray
+  });
+
+  it('start is not re-issued while the lead-in runs (G pressed twice, voice "start")', () => {
+    const s = started();
+    expect(s.runner.allowed('start')).toBe(false);
+    s.setNow(1500); // past the dispatcher's duplicate window
+    expect(s.runner.dispatcher.dispatch('start', 'voice')).toEqual({ ok: false, reason: 'not-allowed' });
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    expect(s.commands).toEqual(['start']);
+  });
+
+  it('countdown 0: pause, Get ready, beat, then Go with no numbers', () => {
+    const s = started();
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    s.step([{ kind: 'stateChanged', atMs: 2, from: 'PREPARE', to: 'COUNTDOWN' }, { kind: 'roundStarted', atMs: 2, round: 1 }], active);
+    expect(countdowns(s)).toEqual(['Get ready', 'Go']);
+  });
+
+  it('later rounds: Get ready ends one beat before the first number at the end of REST', () => {
+    const s = started({ restMs: 5000 });
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    rest(s, 10_000);
+    expect(s.runner.leadIn).toBeNull();
+    const at = 5000 - GET_READY_MS - LEAD_BEAT_MS;
+    vi.advanceTimersByTime(at - 1);
+    expect(countdowns(s)).toEqual(['Get ready']);
+    vi.advanceTimersByTime(1);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready']);
+    expect(s.runner.leadIn).toBe('getReady');
+    vi.advanceTimersByTime(GET_READY_MS + LEAD_BEAT_MS);
+    s.step([{ kind: 'stateChanged', atMs: 15_000, from: 'REST', to: 'COUNTDOWN' }, { kind: 'countdown', atMs: 15_000, round: 2, remaining: 3 }], { ...active, state: 'COUNTDOWN', round: 2 });
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready', '3']);
+    expect(s.runner.leadIn).toBeNull(); // the lights take over
+  });
+
+  it('self-paced drills get the same lead-in', () => {
+    const s = started({ timing: 'selfPaced', restMs: 3000 });
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    rest(s, 10_000);
+    vi.advanceTimersByTime(3000 - GET_READY_MS - LEAD_BEAT_MS);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready']);
+  });
+
+  it('short rest: Get ready starts at rest start when it still ends before 3; never overlaps it', () => {
+    const fits = GET_READY_MS + 100;
+    const s = started({ restMs: fits });
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    rest(s, 10_000);
+    vi.advanceTimersByTime(0);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready']); // at rest start, shortened beat
+    const t = started({ restMs: GET_READY_MS - 1 });
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    rest(t, 10_000);
+    vi.advanceTimersByTime(60_000);
+    expect(countdowns(t)).toEqual(['Get ready']); // too short to finish before 3: skipped
+  });
+
+  it('pause during the first lead-in cancels it; Start or Resume runs a fresh lead-in', () => {
+    const s = started();
+    vi.advanceTimersByTime(LEAD_PAUSE_MS + 10);
+    expect(s.runner.allowed('pause')).toBe(true);
+    expect(s.runner.dispatcher.dispatch('pause', 'keyboard')).toEqual({ ok: true });
+    expect(s.runner.leadIn).toBe('held');
+    expect(s.texts().at(-1)).toBe('Paused.');
+    vi.advanceTimersByTime(60_000);
+    expect(s.commands).toEqual([]);
+    expect(countdowns(s)).toEqual(['Get ready']);
+    expect(s.runner.allowed('resume')).toBe(true);
+    s.runner.dispatcher.dispatch('resume', 'keyboard');
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    expect(s.commands).toEqual(['start']);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready']);
+  });
+
+  it('stop during the first lead-in cancels it: no Get ready, no start', () => {
+    const s = started();
+    s.runner.dispatcher.dispatch('stop', 'keyboard');
+    s.step([{ kind: 'stateChanged', atMs: 2, from: 'PREPARE', to: 'ABORTED' }], { state: 'ABORTED' });
+    vi.advanceTimersByTime(60_000);
+    expect(s.commands).toEqual(['stop']);
+    expect(countdowns(s)).toEqual([]);
+    expect(s.runner.leadIn).toBeNull();
+    expect(s.runner.allowed('start')).toBe(true);
+  });
+
+  it('source loss during the first lead-in cancels it aloud; the restored source runs a fresh lead-in', () => {
+    const s = started();
+    s.setNow(1400); // the source goes silent
+    s.step([], { state: 'PREPARE' });
+    expect(s.texts().at(-1)).toBe('Input source lost.');
+    expect(s.runner.leadIn).toBe('held');
+    vi.advanceTimersByTime(60_000);
+    expect(s.commands).toEqual([]);
+    expect(countdowns(s)).toEqual([]);
+    for (let i = 0; i < 3; i++) s.runner.pushFrame(frame(1400 + i));
+    s.step([], { state: 'PREPARE' });
+    expect(s.texts().at(-1)).toBe('Input source restored.');
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    expect(s.commands).toEqual(['start']);
+    expect(countdowns(s)).toEqual(['Get ready']);
+  });
+
+  it('pause, stop or source loss in REST cancels a pending Get ready; resume reschedules from the remaining rest', () => {
+    const s = started({ restMs: 5000 });
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    rest(s, 10_000);
+    vi.advanceTimersByTime(1000);
+    s.step([{ kind: 'stateChanged', atMs: 11_000, from: 'REST', to: 'PAUSED' }], { state: 'PAUSED' });
+    vi.advanceTimersByTime(60_000);
+    expect(countdowns(s)).toEqual(['Get ready']);
+    s.setNow(71_000);
+    s.step([{ kind: 'stateChanged', atMs: 71_000, from: 'PAUSED', to: 'REST' }], { ...active, state: 'REST', round: 2 });
+    vi.advanceTimersByTime(4000 - GET_READY_MS - LEAD_BEAT_MS - 1); // 4 s of rest were left
+    expect(countdowns(s)).toEqual(['Get ready']);
+    vi.advanceTimersByTime(1);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready']);
+    for (const to of ['ABORTED', 'SOURCE_LOST'] as const) {
+      const t = started();
+      vi.advanceTimersByTime(LEAD_IN_MS);
+      rest(t, 10_000);
+      t.step([{ kind: 'stateChanged', atMs: 10_500, from: 'REST', to }], { state: to });
+      vi.advanceTimersByTime(60_000);
+      expect(countdowns(t), to).toEqual(['Get ready']);
+    }
+  });
+
+  it('skip from COUNTDOWN: the next REST gets its own lead-in, nothing stray', () => {
+    const s = started({ restMs: 5000 });
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    s.step([{ kind: 'stateChanged', atMs: 2, from: 'PREPARE', to: 'COUNTDOWN' }, { kind: 'countdown', atMs: 2, round: 1, remaining: 3 }], { ...active, state: 'COUNTDOWN' });
+    s.runner.dispatcher.dispatch('skip', 'keyboard');
+    s.setNow(3000);
+    s.step([{ kind: 'roundEnded', atMs: 3000, round: 1, outcome: 'skipped' }, { kind: 'stateChanged', atMs: 3000, from: 'COUNTDOWN', to: 'REST' }], { ...active, state: 'REST', round: 2 });
+    vi.advanceTimersByTime(5000);
+    expect(countdowns(s)).toEqual(['Get ready', '3', 'Get ready']);
+  });
+
+  it('Get ready goes through the countdown category (the announcer toggle governs it)', () => {
+    const s = started();
+    vi.advanceTimersByTime(LEAD_PAUSE_MS);
+    expect(s.said.find((x) => x.text === 'Get ready')!.opt?.category).toBe('countdown');
+  });
+});
+
+describe('sessionRunner pause when the chart leaves the view', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const cfg = { name: 'Brake hold', audioMode: 'dual' as const, config: { drill: { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], phases: [], rounds: 2, restMs: 5000 } } } as never;
+  for (const state of ['COUNTDOWN', 'ACTIVE', 'REST'] as const) {
+    it(`${state}: stops the sound at once, cuts non-critical speech, pauses through the core and says Paused once`, () => {
+      const s = setup();
+      s.runner.configure(cfg);
+      s.runner.pushFrame(frame(1000));
+      s.step([], { ...active, state });
+      expect(s.runner.pauseOutOfView()).toBe(true);
+      expect(s.stopped()).toBe(1);
+      expect(s.normalStops()).toBe(1);
+      expect(s.commands).toEqual(['pause']);
+      expect(s.runner.pausedOutOfView).toBe(true);
+      s.step([{ kind: 'stateChanged', atMs: 1001, from: state, to: 'PAUSED' }], { ...active, state: 'PAUSED' });
+      expect(s.texts()).toEqual(['Paused.']);
+      expect(s.said[0]!.opt).toMatchObject({ category: 'alerts' }); // the user may not be looking: never toggled off
+      // No auto-resume; the normal resume clears the reason.
+      vi.advanceTimersByTime(60_000);
+      expect(s.commands).toEqual(['pause']);
+      s.step([{ kind: 'stateChanged', atMs: 70_000, from: 'PAUSED', to: state }], { ...active, state });
+      expect(s.runner.pausedOutOfView).toBe(false);
+    });
+  }
+  it('IDLE, COMPLETE, ABORTED and PAUSED: nothing happens', () => {
+    for (const state of ['IDLE', 'COMPLETE', 'ABORTED', 'PAUSED'] as const) {
+      const s = setup();
+      s.runner.pushFrame(frame(1000));
+      s.step([], { ...active, state });
+      expect(s.runner.pauseOutOfView(), state).toBe(false);
+      expect([s.commands, s.said, s.stopped()], state).toEqual([[], [], 0]);
+    }
+  });
+  it('during the round-1 lead-in: cancels it (no Get ready, no start) and holds it', () => {
+    const s = setup();
+    s.runner.configure(cfg);
+    s.runner.pushFrame(frame(1000));
+    s.runner.dispatcher.dispatch('start', 'keyboard');
+    expect(s.runner.pauseOutOfView()).toBe(true);
+    vi.advanceTimersByTime(60_000);
+    expect(s.commands).toEqual([]);
+    expect(s.texts()).not.toContain('Get ready');
+    expect(s.runner.leadIn).toBe('held');
+    expect(s.runner.pausedOutOfView).toBe(true);
+    expect(s.texts().filter((t) => t === 'Paused.')).toHaveLength(1);
+    s.runner.dispatcher.dispatch('resume', 'keyboard'); // Space: the normal resume path runs a fresh lead-in
+    expect(s.runner.pausedOutOfView).toBe(false);
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    expect(s.commands).toEqual(['start']);
   });
 });

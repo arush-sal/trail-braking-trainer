@@ -30,6 +30,7 @@
 .hero__keys { grid-area: keys; position: relative; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s3); max-width: 460px; }
 .hero__fail { position: absolute; top: calc(100% + var(--s2)); right: 0; width: max-content; max-width: 100%; text-align: right; font-size: var(--fs-label); font-weight: 700; color: var(--led-r); }
 .hero__alert { grid-area: alert; margin-top: var(--s6); display: flex; align-items: center; gap: var(--s3); padding: var(--s4) var(--s5); border-left: 3px solid var(--led-r); border-radius: var(--r-control); background: var(--led-r-tint); font-size: 17px; font-weight: 700; }
+.hero__outofview { grid-area: alert; margin-top: var(--s6); padding: var(--s4) var(--s5); border-left: 3px solid var(--led-a); border-radius: var(--r-control); background: var(--led-a-tint); font-size: 17px; font-weight: 700; }
 .hero__sound { grid-area: sound; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); margin-top: var(--s5); }
 .sound { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-label); color: var(--muted); }
 .sound .lamp { color: var(--led-g); }
@@ -191,7 +192,7 @@
   .view[data-view="train"] { padding-top: var(--s5); padding-bottom: var(--s7); }
   .train { gap: var(--s6); }
   .hero__say { margin-top: var(--s3); }
-  .hero__alert { margin-top: var(--s4); font-size: 15px; padding: var(--s3) var(--s4); }
+  .hero__alert, .hero__outofview { margin-top: var(--s4); font-size: 15px; padding: var(--s3) var(--s4); }
   .hero__top { gap: var(--s3); min-height: 0; }
   .stage { height: 38px; font-size: 16px; padding: 0 14px 0 12px; }
   .stage[data-stage="countdown"] .stage__lights { gap: 5px; }

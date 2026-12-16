@@ -343,3 +343,34 @@ Requirements: R-005, R-018, R-026, R-027.
   difficulty), `csp.spec.ts` (History disclosures, compare overlay, Main live
   hero and Guide disclosures without violations), `smoke.spec.ts` (Main switches
   from the illustration to the live readout). No hardware claim changes.
+
+## Amendment: training pauses when the chart leaves the view (2026-12-17)
+Owner request: "The feedback sound should stop, and training should pause the
+moment the Train page's graph leaves the page scroll." This replaces the
+ADR 0012 rule that the session and audio keep running on other views.
+- **Trigger.** `TrainView` watches the chart (`IntersectionObserver`, out below
+  25% visible, held 150 ms so scroll jitter never pauses), the view's own
+  `visible` flag (another view) and `document.visibilityState` (tab hidden; both
+  immediate). Only a transition from shown to not shown pauses; starting a
+  session while the chart is away does not. A sheet over Train is a `<dialog>`
+  above the page and leaves the chart intersecting, so it never pauses (no
+  focus or dialog checks).
+- **Sound and speech.** `sessionRunner.pauseOutOfView()` (a no-op unless pause
+  is allowed: lead-in, COUNTDOWN, ACTIVE, REST) ramps every tone to 0 over 15 ms
+  (`SonifyEngine.stop()`), drops queued and current non-critical speech
+  (`announcer.stopNormal()`; critical alerts keep playing), then pauses through
+  the normal command path. A pending Get ready lead-in is cancelled (round 1:
+  held). "Paused." is said once, as an alert (always on: the user may not be
+  looking).
+- **No auto-resume.** Back in view, a note ("Paused: chart was out of view.
+  Press Space to resume.", the bound key) and one toast. Resume is the normal
+  path, so the lead-in and countdown rules apply.
+- **Consequences.** E2E specs inject input through the driver without leaving
+  Train. On a 390x700 phone the chart sits near the end of the page and cannot
+  fully leave the viewport by scrolling; shorter screens can.
+- **Evidence.** Unit: `TrainView.test.tsx` (debounce, view and tab hidden, sheet
+  open, note and toast, no auto-resume), `sessionRunner.test.ts`
+  (`pauseOutOfView` per state), `engine.test.ts` (`stop()` ramp),
+  `announcer.test.ts` (`stopNormal`). E2E: `train.spec.ts` (scroll out pauses
+  and no tones are scheduled; back in view: note, still paused, Space resumes;
+  another view pauses, the Settings sheet does not).

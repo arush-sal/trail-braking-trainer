@@ -104,8 +104,7 @@ test('a source gap mid-round marks that attempt invalid; the retried attempt is 
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1000);
-  await go(page, 'Device'); // the session keeps running while another view is shown
-  await driver(page, 'stop');
+  await driver(page, 'stop'); // on Train: leaving it would pause the session (ADR 0013)
   await expect.poll(state(page)).toBe('SOURCE_LOST');
   await driver(page, 'start');
   await expect.poll(state(page), { timeout: 20_000 }).toBe('COMPLETE');

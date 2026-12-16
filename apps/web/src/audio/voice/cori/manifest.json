@@ -74,6 +74,21 @@
  },
  "clips": [
   {
+   "text": "Get ready",
+   "file": "get-ready.mp3",
+   "durationMs": 703,
+   "bytes": 6288,
+   "sha256": "8e3116de003ac5de523b4e562b28625f96ee8b1d57f002d02eb078212bbc863b",
+   "take": 6,
+   "takes": 28,
+   "passed": 9,
+   "asr": {
+    "text": "Get ready!",
+    "confidence": 0.601,
+    "noSpeech": 0.189
+   }
+  },
+  {
    "text": "60",
    "file": "60.mp3",
    "durationMs": 594,

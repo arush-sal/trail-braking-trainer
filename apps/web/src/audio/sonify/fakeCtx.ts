@@ -6,7 +6,8 @@ export class FakeParam {
   calls: Array<[string, number]> = [];
   setTargetAtTime(v: number) { this.value = v; this.calls.push(['target', v]); return this; }
   setValueAtTime(v: number) { this.value = v; this.calls.push(['set', v]); return this; }
-  linearRampToValueAtTime(v: number) { this.calls.push(['ramp', v]); return this; }
+  rampEnds: number[] = [];
+  linearRampToValueAtTime(v: number, t = 0) { this.calls.push(['ramp', v]); this.rampEnds.push(t); return this; }
   cancelScheduledValues() { return this; }
 }
 export class FakeNode {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { Snapshot } from '../../wasm/sessionBridge';
 import { DEFAULT_KEYS } from '../../controls/bindings';
@@ -147,6 +147,17 @@ describe('TrainView hero', () => {
     expect(document.querySelector('.next')!.textContent).toMatch(/^Next: round 2:/);
   });
 
+  it('lead-in: the chip shows Get ready while it is spoken (late in REST), and Paused when the round-1 lead-in is held', () => {
+    const { r } = runner();
+    const { rerender } = render(<TrainView {...props({ session: { runner: { ...r, leadIn: 'getReady' }, bridge: {} as never }, snap: snap({ state: 'REST', round: 2, rounds: 3, roundsDone: 1 }) })} />);
+    const chip = document.querySelector<HTMLElement>('.stage')!;
+    expect(chip.dataset.stage).toBe('prepare');
+    expect(chip.querySelector('.stage__text')!.textContent).toBe('Get ready');
+    expect(screen.getAllByRole('status').map((e) => e.textContent)).toContain('Get ready, round 2 of 3.');
+    rerender(<TrainView {...props({ session: { runner: { ...r, leadIn: 'held' }, bridge: {} as never }, snap: snap({ state: 'PREPARE', round: 1, rounds: 3 }) })} />);
+    expect(document.querySelector<HTMLElement>('.stage')!.dataset.stage).toBe('paused');
+  });
+
   it('no debrief outside rest', () => {
     const { r } = runner();
     render(<TrainView {...props({ session: { runner: r, bridge: {} as never }, snap: snap({ state: 'ACTIVE', round: 2, rounds: 3, roundsDone: 1, elapsedMs: 0 }) })} />);
@@ -157,5 +168,80 @@ describe('TrainView hero', () => {
     render(<TrainView {...props()} />);
     expect(screen.getByText(/Sessions need the training core/)).toBeTruthy();
     expect(screen.getByText('core status')).toBeTruthy();
+  });
+});
+
+describe('TrainView pauses when the chart leaves the view', () => {
+  let ioCb: ((e: { intersectionRatio: number; isIntersecting: boolean }[]) => void) | null = null;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('IntersectionObserver', class { constructor(cb: typeof ioCb) { ioCb = cb; } observe() {} disconnect() {} });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); ioCb = null; });
+  const seen = (ratio: number) => act(() => ioCb!([{ intersectionRatio: ratio, isIntersecting: ratio > 0 }]));
+  function mount(o: { paused?: boolean; visible?: boolean } = {}) {
+    const { r } = runner();
+    const pauseOutOfView = vi.fn(() => true);
+    const rr = { ...r, pauseOutOfView, pausedOutOfView: o.paused ?? false };
+    const el = (p: { paused?: boolean; visible?: boolean }) => (
+      <><Toaster /><TrainView {...props({ session: { runner: { ...rr, pausedOutOfView: p.paused ?? false }, bridge: {} as never }, visible: p.visible ?? true, snap: snap({ state: p.paused ? 'PAUSED' : 'ACTIVE', round: 1, rounds: 3, elapsedMs: 0 }) })} /></>
+    );
+    const v = render(el(o));
+    return { pauseOutOfView, rerender: (p: { paused?: boolean; visible?: boolean }) => v.rerender(el(p)) };
+  }
+
+  it('scrolled out (under a quarter visible) for 150 ms: pauses once; a shorter flicker does not', () => {
+    const { pauseOutOfView } = mount();
+    seen(1);
+    seen(0.2);
+    act(() => void vi.advanceTimersByTime(100));
+    seen(0.9); // jitter: back within 150 ms
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(pauseOutOfView).not.toHaveBeenCalled();
+    seen(0.1);
+    act(() => void vi.advanceTimersByTime(149));
+    expect(pauseOutOfView).not.toHaveBeenCalled();
+    act(() => void vi.advanceTimersByTime(1));
+    expect(pauseOutOfView).toHaveBeenCalledTimes(1);
+    seen(0); // still out: no second call
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(pauseOutOfView).toHaveBeenCalledTimes(1);
+  });
+
+  it('another view (Train hidden) or a hidden tab pauses at once', () => {
+    const a = mount();
+    seen(1);
+    a.rerender({ visible: false });
+    expect(a.pauseOutOfView).toHaveBeenCalledTimes(1);
+    cleanup();
+    const b = mount();
+    seen(1);
+    const vs = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(b.pauseOutOfView).toHaveBeenCalledTimes(1);
+    vs.mockRestore();
+  });
+
+  it('a sheet over Train does not pause: the chart is still on the page', () => {
+    const { pauseOutOfView } = mount();
+    seen(1);
+    const d = document.createElement('dialog');
+    d.setAttribute('open', '');
+    document.body.append(d);
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(pauseOutOfView).not.toHaveBeenCalled();
+    d.remove();
+  });
+
+  it('back in view: no auto-resume, a note naming the resume key and one toast', () => {
+    const m = mount();
+    seen(1);
+    seen(0);
+    act(() => void vi.advanceTimersByTime(150));
+    m.rerender({ paused: true });
+    seen(1);
+    expect(m.pauseOutOfView).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('.hero__outofview')!.textContent).toBe('Paused: chart was out of view. Press Space to resume.');
+    expect(screen.getAllByText(/chart was out of view/).length).toBe(2); // the note and the toast
   });
 });
