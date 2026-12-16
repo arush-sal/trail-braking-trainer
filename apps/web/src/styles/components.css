@@ -96,6 +96,7 @@ svg { display: block; }
 .badge--sim { border-style: dashed; border-color: var(--line); background: transparent; color: var(--muted); }
 .badge__suffix { font-weight: 400; color: var(--muted); }
 .lamp { width: 8px; height: 8px; border-radius: var(--r-pill); background: currentColor; flex: none; }
+.lamp--ok { color: var(--led-g); background: var(--led-g); }
 .lamp--steer { color: var(--steer); background: var(--steer); }
 
 /* channel letter badge: colour is always paired with the letter */
@@ -382,3 +383,5 @@ html.is-scroll-locked { overflow: hidden; }
   *, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; scroll-behavior: auto !important; }
 }
 .toast__text { display: grid; gap: 2px; }
+
+.sndroot { display: contents; }

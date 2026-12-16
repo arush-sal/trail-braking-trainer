@@ -44,7 +44,8 @@ OFL licences ship in `public/fonts/`.
 **MOCK input removed from the product.** No MOCK source option, no default
 `'mock'` source and no follow/offset/noise/inject-overlap controls; MOCK wording
 is gone from recovery guidance and panels. The default source is
-Gamepad / wheel. The synthetic generator moved to `apps/web/src/testing/`, and
+Direct Device (a wheel, pedals or
+gamepad). The synthetic generator moved to `apps/web/src/testing/`, and
 the WASM overhead benchmark uses a local fixed frame. `tests/mock-collector`
 (the GT7 collector mock server) stays as a test tool.
 
@@ -55,7 +56,7 @@ the WASM overhead benchmark uses a local fixed frame. `tests/mock-collector`
   drops it. The driver selects a hidden `test` source and feeds frames through
   the same `onFrame` -> `svc.pushFrame` boundary as the real sources, with
   `sourceId` `tbt-test-driver`. The header source pill reads "Test driver"
-  with a "test" suffix (real sources say "unverified").
+  with a "test" suffix (real sources say "connected" / "no input", or "not connected" for GT7).
 - Production-bundle tests (`csp`, `smoke`, `recovery` under `make test-dist`)
   have no hooks: Playwright injects a fake Gamepad (`navigator.getGamepads`
   overridden by `addInitScript`), so the real Gamepad adapter path runs.
@@ -70,9 +71,12 @@ the WASM overhead benchmark uses a local fixed frame. `tests/mock-collector`
 **No banner; Settings.** There is no global pre-release strip. The honesty text
 lives in Settings (header gear, every view) under "About this build", next to
 "Hardware is unverified until recorded in docs/validation-log.md."; the header
-source pill keeps its "unverified" suffix. Source loss, GT7 no-steering,
+source pill no longer says "unverified" (that read as a connection error); it
+shows the source and its live state ("connected" / "no input"; GT7 "connected" /
+"not connected"; "test" for the e2e driver), derived from the 10 Hz view state,
+and the unverified note lives in About. Source loss, GT7 no-steering,
 provisional steering markers and the History tab-memory note stay where they
-matter. Settings holds the Keys, Voice and Speech rows, Diagnostics and Forget
+matter. Settings holds the Sound (Check sound, shared with Device step 3), Keys, Voice and Speech rows, Diagnostics and Forget
 saved setup; each opens its sheet on top (nested dialog, Esc closes only the
 top). `App` owns the single gamepad adapter (`useGamepad`) and the Settings
 sheet so it works from any view without touching a running session. Device ends
@@ -222,10 +226,10 @@ Requirements: R-001, R-005, R-018, R-027.
   channel is, never mid-capture, and for GT7 (and the test driver) once live
   brake arrives, since the collector already sends 0-100% values and there is
   nothing to calibrate; 3 when the session audio is running.
-- **Pick input.** A summary line ("Gamepad / wheel 2 devices, input 60 Hz"; the
+- **Pick input.** A summary line ("Direct Device 2 devices, input 60 Hz"; the
   frame rate stays visible here and the slow-input alert sits under it) and
   Change input, which reveals the source cards as a native radio group
-  (Gamepad / wheel; GT7 collector "gt7.inputs.v1, unverified live; no
+  (Direct Device; GT7 collector "gt7.inputs.v1, unverified live; no
   steering"). Details holds the device list and the public-info suggestions.
   Selecting GT7 shows the restyled Gt7Panel, which reports its status for the
   summary. Gt7Panel still owns the socket and stays mounted while GT7 is the

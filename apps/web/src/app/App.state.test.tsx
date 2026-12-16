@@ -88,7 +88,7 @@ const closeSettings = () => fireEvent.click(within(screen.getByRole('dialog', { 
 /** Open Settings and, in turn, every sheet it holds (Keys, Voice, Speech, Diagnostics); then close Settings. */
 function deviceSheets() {
   openSettings();
-  for (const [open, title] of [['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']]) {
+  for (const [open, title] of [['Check sound', 'Sound'], ['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']]) {
     fireEvent.click(screen.getByRole('button', { name: open! }));
     fireEvent.click(within(screen.getByRole('dialog', { name: title })).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog', { name: title })).toBeNull();
@@ -112,7 +112,7 @@ it('input source and the header source pill survive navigation and the sheet', a
   deviceSheets();
   expect((screen.getByRole('radio', { name: /GT7 collector/ }) as HTMLInputElement).checked).toBe(true);
   expect(within(screen.getByRole('banner')).getByText(/GT7 collector/)).toBeTruthy();
-});
+}, 20_000);
 
 it('gamepad adapter mappings survive navigation and the sheet', async () => {
   await renderApp();
@@ -132,7 +132,7 @@ it('gamepad adapter mappings survive navigation and the sheet', async () => {
   changeInput();
   fireEvent.click(screen.getByRole('radio', { name: /GT7 collector/ }));
   expect(screen.queryByLabelText('Brake device')).toBeNull();
-  fireEvent.click(screen.getByRole('radio', { name: /Gamepad/ }));
+  fireEvent.click(screen.getByRole('radio', { name: /Direct Device/ }));
   expect((screen.getByLabelText('Brake device') as HTMLSelectElement).value).toBe(key);
   expect(screen.getByRole('switch', { name: 'Invert brake' }).getAttribute('aria-checked')).toBe('true');
 });

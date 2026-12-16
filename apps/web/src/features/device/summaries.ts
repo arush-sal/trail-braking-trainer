@@ -5,6 +5,7 @@ import type { Voice } from '../../controls/voice';
 import type { Toggleable, VoiceMode, VoiceStyle } from '../../audio/speech/announcer';
 import type { Mappings } from '../../input/gamepad/adapter';
 import type { Mapping } from '../../input/gamepad/normalize';
+import { MAX_GAIN } from '../../audio/synth/mapping';
 import type { Axis } from '../../input/types';
 
 const SHORT: Record<Action, string> = {
@@ -70,4 +71,10 @@ export function cardStatus(m: Mapping | undefined, capturing: boolean, connected
   if (!connected) return { label: 'device not connected', tone: 'warn' };
   if (capturing) return { label: 'capturing', tone: 'signal' };
   return m.calibrated ? { label: 'calibrated', tone: 'ok' } : { label: 'uncalibrated', tone: 'warn' };
+}
+
+/** One line for the Settings Sound row. Volume is a percent of the hearing-safety cap. */
+export function soundSummary({ audio, volume, heard }: { audio: string; volume: number; heard: boolean }) {
+  if (audio !== 'running') return `Sound ${audio}. Press Check sound.`;
+  return heard ? `Sound on, volume ${Math.round((volume / MAX_GAIN) * 100)}%. Tone confirmed.` : 'Sound on, not confirmed yet.';
 }

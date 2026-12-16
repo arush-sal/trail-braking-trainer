@@ -1,4 +1,4 @@
-// Gamepad / wheel pieces of the Device view: the connected-device list (Pick input > Details) and
+// Direct Device (gamepad / wheel) pieces of the Device view: the connected-device list (Pick input > Details) and
 // the Diagnostics sheet content. Logic carried over from the former DevicesPanel.
 import { useState, type CSSProperties, type ReactNode } from 'react';
 import { AXES } from '../../input/gamepad/adapter';

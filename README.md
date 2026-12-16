@@ -119,7 +119,7 @@ gamepad and speech features.
 
 ## Using the app
 
-1. **Pick a source.** Gamepad / wheel (the default) or GT7 collector.
+1. **Pick a source.** Direct Device (a wheel, pedals or gamepad; the default) or GT7 collector.
 2. **Audio check.** Click **Enable session audio**. Browsers need a click before they play
    sound. Use **Audio check** for a test tone and volume. Headphones are recommended but not
    required, and the default gain is conservative.

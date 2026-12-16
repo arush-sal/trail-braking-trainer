@@ -42,7 +42,7 @@ test('app script fails to load (offline static resources): the boot message stay
 test('no gamepad connected: the source explains how to connect, and start is refused aloud with the reason', { tag: '@hooks' }, async ({ page, browserName }) => {
   await page.goto('/device');
   await page.getByRole('button', { name: 'Change input' }).click();
-  await expect(page.getByRole('radio', { name: /Gamepad/ })).toBeChecked(); // the default source
+  await expect(page.getByRole('radio', { name: /Direct Device/ })).toBeChecked(); // the default source
   await expect(page.getByText(/No gamepads detected/)).toBeVisible();
   await expect(page.getByText(/press a pedal or button/)).toBeVisible();
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Train' }).click();

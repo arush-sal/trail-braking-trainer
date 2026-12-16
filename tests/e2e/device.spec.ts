@@ -56,6 +56,26 @@ test('a key learned in the Customize keys sheet starts the session', { tag: '@ho
   await expect.poll(state(page), { timeout: 10_000 }).toMatch(/^(ACTIVE|COMPLETE)$/); // started by K (a slow engine may already be done)
 });
 
+test('Settings > Sound: Test tone and Yes in the sheet tick Device step 3; the row summary follows', async ({ page }) => {
+  await page.goto('/device');
+  await driver(page, 'start', { follow: true, noise: 0 });
+  const settings = await openSettings(page);
+  await expect(settings.getByText('Sound locked. Press Check sound.')).toBeVisible();
+  await settings.getByRole('button', { name: 'Check sound', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Sound' });
+  await sheet.getByRole('button', { name: 'Test tone' }).click();
+  const yes = sheet.getByRole('group', { name: 'Did you hear the tone?' }).getByRole('button', { name: 'Yes, I heard it' });
+  await expect(yes).toBeFocused();
+  await yes.click();
+  await expect(sheet.getByText('Sound checked.')).toBeFocused();
+  await page.keyboard.press('Escape'); // only the Sound sheet closes
+  await expect(sheet).toHaveCount(0);
+  await expect(settings.getByText(/Sound on, volume \d+%\. Tone confirmed\./)).toBeVisible();
+  await expect(settings.getByRole('button', { name: 'Check sound', exact: true })).toBeFocused();
+  await closeSettings(page);
+  await expect(page.getByRole('link', { name: 'Check sound, done' })).toBeVisible();
+});
+
 test('Check sound: Enable sound, Test tone, "Yes, I heard it" ticks step 3; Go to Train lands on /train', { tag: '@hooks' }, async ({ page }) => {
   await page.goto('/device');
   await driver(page, 'start', { follow: true, noise: 0 }); // test input: steps 1 and 2 done

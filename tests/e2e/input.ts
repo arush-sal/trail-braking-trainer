@@ -36,7 +36,7 @@ export async function fakeGamepad(page: Page, { axes = [0, 0, 0, 0], sweep = fal
   }, [axes, sweep] as const);
 }
 
-/** On Device (Gamepad / wheel source): map Brake to axis 0 of the fake pad (card > Advanced) and wait for a live reading. */
+/** On Device (Direct Device source): map Brake to axis 0 of the fake pad (card > Advanced) and wait for a live reading. */
 export async function mapFakeBrake(page: Page) {
   const card = page.getByRole('region', { name: 'Brake', exact: true });
   await card.locator('summary', { hasText: 'Advanced' }).click();

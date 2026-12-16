@@ -57,6 +57,10 @@
   --shade: #040706; /* shadow base (theme-neutral) */
   --hover: color-mix(in srgb, var(--raised) 90%, var(--text));
   --focus-ring: var(--signal);
+  /* Header accent: red, orange, yellow, purple. Each >= 3:1 on --bg in every theme. */
+  --grad-1: #F2685F; --grad-2: #F59A4A; --grad-3: #F3D76B; --grad-4: #B793F5;
+  --grad-line: linear-gradient(90deg, var(--grad-1), var(--grad-2), var(--grad-3), var(--grad-4));
+  --grad-wash: linear-gradient(90deg, color-mix(in srgb, var(--grad-1) 16%, transparent), color-mix(in srgb, var(--grad-2) 14%, transparent), color-mix(in srgb, var(--grad-3) 12%, transparent), color-mix(in srgb, var(--grad-4) 16%, transparent));
 
   /* Elevation */
   --e1-border: 1px solid var(--divider);

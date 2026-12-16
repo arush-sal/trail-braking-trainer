@@ -20,7 +20,7 @@ describe('App', () => {
     const head = within(screen.getByRole('banner'));
     expect(head.getByRole('link', { name: /Trail Braking Trainer/ }).getAttribute('href')).toBe('/');
     expect(head.getAllByTestId('source-pill')).toHaveLength(1);
-    expect(head.getByTestId('source-pill').textContent).toBe('Gamepad / wheelunverified');
+    expect(head.getByTestId('source-pill').textContent).toBe('Direct Deviceno input');
     expect(head.queryByText(/Pre-release:/)).toBeNull();
     expect(head.queryByText('Full note')).toBeNull();
     const gear = head.getByRole('button', { name: 'Settings' });
@@ -29,16 +29,16 @@ describe('App', () => {
     expect(gear.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
   });
 
-  it('has no MOCK input: Gamepad / wheel is the default source, GT7 the alternative', () => {
+  it('has no MOCK input: Direct Device is the default source, GT7 the alternative', () => {
     at('/device');
     render(<App />);
     expect(document.body.textContent).not.toMatch(/\bMOCK\b|mock input/i);
     expect(screen.getByRole('heading', { name: 'Set up your rig', level: 1 })).toBeTruthy();
-    expect(screen.getByText('Gamepad / wheel', { selector: '.srcsum strong' })).toBeTruthy();
+    expect(screen.getByText('Direct Device', { selector: '.srcsum strong' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Change input' }));
     const radios = within(screen.getByRole('group', { name: 'Input source' })).getAllByRole('radio');
-    expect(radios.map((r) => r.closest('label')!.querySelector('.srccard__name')!.textContent)).toEqual(['Gamepad / wheel', 'GT7 collector']);
-    expect(radios.map((r) => document.getElementById(r.getAttribute('aria-labelledby')!)!.textContent)).toEqual(['Gamepad / wheel', 'GT7 collector']);
+    expect(radios.map((r) => r.closest('label')!.querySelector('.srccard__name')!.textContent)).toEqual(['Direct Device', 'GT7 collector']);
+    expect(radios.map((r) => document.getElementById(r.getAttribute('aria-labelledby')!)!.textContent)).toEqual(['Direct Device', 'GT7 collector']);
     expect(document.getElementById(radios[1]!.getAttribute('aria-describedby')!)!.textContent).toMatch(/gt7\.inputs\.v1, unverified live; no steering/);
     expect((radios[0] as HTMLInputElement).checked).toBe(true);
     expect(screen.getByRole('button', { name: 'Detect brake' })).toBeTruthy();
@@ -53,7 +53,7 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: 'Detect brake' })).toBeNull(); // calibration is gamepad-only
     expect(screen.getByText('Not sent by GT7.')).toBeTruthy();
     expect(screen.getByRole('region', { name: 'GT7 collector' })).toBeTruthy();
-    expect(screen.getByTestId('source-pill').textContent).toBe('GT7 collectorunverified');
+    expect(screen.getByTestId('source-pill').textContent).toBe('GT7 collectornot connected');
   });
 
   it('renders session setup (waiting for the core), controls and audio setup', () => {
@@ -193,12 +193,58 @@ describe('App navigation', () => {
   });
 });
 
+describe('header icons', () => {
+  it('logo and gear share a red-orange-yellow-purple gradient, each with its own id, and no inline styles', () => {
+    render(<App />);
+    const icons = ['brand-mark', 'gear-icon'].map((t) => screen.getByTestId(t));
+    const ids = icons.map((svg) => {
+      const g = svg.querySelector('linearGradient')!;
+      expect([...g.querySelectorAll('stop')].map((x) => x.getAttribute('class'))).toEqual(['grad-1', 'grad-2', 'grad-3', 'grad-4']);
+      expect(svg.querySelector(`[stroke="url(#${g.id})"]`)).toBeTruthy();
+      return g.id;
+    });
+    expect(new Set(ids).size).toBe(2);
+    expect(ids.every((i) => /^[\w-]+$/.test(i))).toBe(true);
+    expect(document.querySelector('header [style]')).toBeNull();
+  });
+});
+
 describe('SourcePill', () => {
-  it('labels real sources unverified and the e2e test driver as a test source', async () => {
+  it('shows the source and its live state, never "unverified"', async () => {
     const { SourcePill } = await import('./App');
-    const { container, rerender } = render(<SourcePill source="gamepad" />);
-    expect(container.textContent).toBe('Gamepad / wheelunverified');
-    rerender(<SourcePill source="test" />);
-    expect(container.textContent).toBe('Test drivertest');
+    const { container, rerender } = render(<SourcePill source="gamepad" live />);
+    const pill = () => container.querySelector('[data-testid="source-pill"]')!;
+    const says = (text: string, label: string) => { expect(container.textContent).toBe(text); expect(pill().getAttribute('aria-label')).toBe(label); };
+    says('Direct Deviceconnected', 'Input: Direct Device, connected');
+    expect(pill().querySelector('.lamp')!.classList.contains('lamp--ok')).toBe(true);
+    rerender(<SourcePill source="gamepad" live={false} />);
+    says('Direct Deviceno input', 'Input: Direct Device, no input');
+    expect(pill().querySelector('.lamp')!.classList.contains('lamp--ok')).toBe(false);
+    rerender(<SourcePill source="gt7" live />);
+    says('GT7 collectorconnected', 'Input: GT7 collector, connected');
+    rerender(<SourcePill source="gt7" live={false} />);
+    says('GT7 collectornot connected', 'Input: GT7 collector, not connected');
+    rerender(<SourcePill source="test" live />);
+    says('Test drivertest', 'Input: Test driver, test');
+    expect(container.textContent).not.toMatch(/unverified/);
+  });
+
+  it('a saved setup with source "gamepad" still loads, now named Direct Device', async () => {
+    const { DEFAULT_SETUP, SETUP_KEY } = await import('./setupStore');
+    localStorage.setItem(SETUP_KEY, JSON.stringify({ ...DEFAULT_SETUP, source: 'gamepad', volume: 0.1 }));
+    at('/device');
+    render(<App />);
+    expect(screen.getByText('Direct Device', { selector: '.srcsum strong' })).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem(SETUP_KEY)!).source).toBe('gamepad'); // stored value unchanged
+    localStorage.clear();
+  });
+
+  it('no "Gamepad / wheel" text remains anywhere in the app UI', () => {
+    for (const p of ['/', '/device', '/train', '/history', '/guide']) {
+      cleanup();
+      at(p);
+      render(<App />);
+      expect(document.body.textContent).not.toMatch(/Gamepad \/ wheel/);
+    }
   });
 });

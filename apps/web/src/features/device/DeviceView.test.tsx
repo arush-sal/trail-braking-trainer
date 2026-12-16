@@ -10,6 +10,7 @@ import type { InputFrame } from '../../input/types';
 import type { DeviceInfo, Mappings } from '../../input/gamepad/adapter';
 import { clearToasts, Toaster } from '../../ui/toast';
 import { TEST_TONE_MS } from '../../audio/sonify/SonifyEngine';
+import { useSoundCheck } from './SoundCheck';
 import { DEFAULT_SETUP } from '../../app/setupStore';
 
 type Pad = { id: string; index: number; connected: boolean; mapping: string; timestamp: number; axes: number[]; buttons: { value: number }[] };
@@ -35,16 +36,18 @@ function Harness({ svc, source = 'gamepad', onPads }: { svc: ReturnType<typeof c
   const [audio, setAudio] = useState(svc.sonify.state);
   svc.sonify.onState(setAudio);
   const [settings, setSettings] = useState(false);
+  const sound = useSoundCheck();
   const onP = onPads ?? (() => undefined);
   const g = useGamepad({ active: source === 'gamepad', onFrame: setF, onPads: onP, saved: svc.setup.saved?.mappings, onMappings: svc.setup.setMappings });
   return (
     <>
       <SettingsSheet open={settings} onClose={() => setSettings(false)} bindings={svc.bindings} voice={svc.voice} announcer={svc.announcer}
-        setup={svc.setup} g={g} hz={60} onForgotten={() => setAudio(svc.sonify.state)} />
+        setup={svc.setup} g={g} hz={60} onForgotten={() => setAudio(svc.sonify.state)}
+        sound={sound} sonify={svc.sonify} audioState={audio} getLatestFrame={() => f} />
       <DeviceView
         source={source} onSource={() => undefined} values={{ brake: val(f, 'brake'), steering: val(f, 'steering'), throttle: val(f, 'throttle') }}
         hz={60} onFrame={setF} g={g} onOpenSettings={() => setSettings(true)} getLatestFrame={() => f}
-        sonify={svc.sonify} audioState={audio}
+        sonify={svc.sonify} audioState={audio} sound={sound}
         setup={svc.setup}
       />
       <Toaster />
@@ -76,7 +79,7 @@ describe('DeviceView', () => {
   it('summary line, frame rate and the connected devices under Details', () => {
     render(<Harness svc={mk()} />);
     tick();
-    expect(screen.getByText(/1 device/).closest('p')!.textContent).toBe('Gamepad / wheel 1 device, input 60 Hz');
+    expect(screen.getByText(/1 device/).closest('p')!.textContent).toBe('Direct Device 1 device, input 60 Hz');
     expect(screen.getByTestId('rate').textContent).toBe('60 Hz');
     expect(screen.getByText('Fake Wheel (Vendor: 1 Product: 2)', { selector: '.dev__name' })).toBeTruthy();
     expect(screen.getByText('2 axes, 2 buttons')).toBeTruthy();
@@ -467,7 +470,7 @@ describe('DeviceView', () => {
     expect(screen.getByText('G start, Space pause/resume, Enter complete, S skip, Esc stop.')).toBeTruthy();
     expect(screen.getByText(/^Voice$/).parentElement!.textContent).toMatch(/Voice commands off\.|Not supported/);
     expect(screen.getByText(/^Speech$/).parentElement!.textContent).toBe('Speech Built-in voice, Engineer style; instructions, countdown and summaries on.'); // no speechSynthesis here: the Built-in voice still speaks fixed lines
-    for (const [btn, title] of [['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']]) {
+    for (const [btn, title] of [['Check sound', 'Sound'], ['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']]) {
       press(screen.getByRole('button', { name: btn! }));
       expect(screen.getByRole('dialog', { name: title })).toBeTruthy();
       fireEvent.keyDown(screen.getByRole('dialog', { name: title }), { key: 'Escape' });
@@ -532,5 +535,78 @@ describe('DeviceView', () => {
     fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
     expect(screen.getByText('G start, H start, Space pause/resume, Enter complete, S skip, Esc stop.')).toBeTruthy();
     off();
+  });
+
+  describe('Settings > Sound', () => {
+    const step3 = () => within(screen.getByRole('navigation', { name: 'Setup steps' })).getByRole('link', { name: /Check sound/ });
+    const sheet = () => within(screen.getByRole('dialog', { name: 'Sound' }));
+    const closeTop = (name: string) => fireEvent.click(within(screen.getByRole('dialog', { name })).getByRole('button', { name: 'Close' }));
+    const soundRow = () => screen.getByText(/^Sound$/).parentElement!.textContent;
+
+    it('is the first row, with a live one-line summary', async () => {
+      const svc = mk();
+      render(<Harness svc={svc} />);
+      openSettings();
+      const rows = [...document.querySelectorAll('.setline strong')].map((e) => e.textContent);
+      expect(rows.slice(0, 4)).toEqual(['Sound', 'Keys', 'Voice', 'Speech']);
+      expect(soundRow()).toBe('Sound Sound locked. Press Check sound.');
+      press(screen.getByRole('button', { name: 'Check sound' }));
+      await act(async () => { fireEvent.click(sheet().getByRole('button', { name: 'Enable sound' })); });
+      closeTop('Sound');
+      expect(soundRow()).toBe('Sound Sound on, not confirmed yet.');
+    });
+
+    it('opens stacked, Esc/Close closes only it and focus returns to its button', () => {
+      render(<Harness svc={mk()} />);
+      openSettings();
+      const btn = screen.getByRole('button', { name: 'Check sound' });
+      press(btn);
+      expect(screen.getByRole('dialog', { name: 'Sound' })).toBeTruthy();
+      fireEvent.keyDown(screen.getByRole('dialog', { name: 'Sound' }), { key: 'Escape' });
+      closeTop('Sound');
+      expect(screen.queryByRole('dialog', { name: 'Sound' })).toBeNull();
+      expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
+      expect(document.activeElement).toBe(btn);
+    });
+
+    it('Test tone and the confirm work inside the sheet; Yes there ticks Device step 3, with no second AudioContext', async () => {
+      let contexts = 0;
+      const svc = createServices({ audioCtx: () => { contexts++; return fakeCtx().ctx as never; }, synth: null });
+      const tone = vi.spyOn(svc.sonify, 'testTone');
+      render(<Harness svc={svc} />);
+      openSettings();
+      press(screen.getByRole('button', { name: 'Check sound' }));
+      await act(async () => { fireEvent.click(sheet().getByRole('button', { name: 'Test tone' })); });
+      expect(tone).toHaveBeenCalledTimes(1);
+      tick(TEST_TONE_MS);
+      fireEvent.click(sheet().getByRole('button', { name: 'No' }));
+      expect(sheet().getByText('If you heard nothing')).toBeTruthy();
+      await act(async () => { fireEvent.click(sheet().getByRole('button', { name: 'Play again' })); });
+      expect(tone).toHaveBeenCalledTimes(2);
+      tick(TEST_TONE_MS);
+      expect(step3().classList.contains('is-done')).toBe(false);
+      fireEvent.click(sheet().getByRole('button', { name: 'Yes, I heard it' }));
+      expect(document.activeElement!.textContent).toBe('Sound checked.');
+      expect(step3().classList.contains('is-done')).toBe(true); // Device step 3, same state
+      expect(contexts).toBe(1); // svc.sonify only; the preview engines stay locked
+      closeTop('Sound');
+      expect(soundRow()).toMatch(/^Sound Sound on, volume \d+%\. Tone confirmed\.$/);
+    });
+
+    it('Yes on Device shows in Settings, and volume changed in one place shows in the other', async () => {
+      const svc = mk();
+      render(<Harness svc={svc} />);
+      await act(async () => { fireEvent.click(within(screen.getByRole('region', { name: 'Check sound' })).getByRole('button', { name: 'Test tone' })); });
+      tick(TEST_TONE_MS);
+      fireEvent.click(screen.getByRole('button', { name: 'Yes, I heard it' }));
+      openSettings();
+      expect(soundRow()).toMatch(/Tone confirmed\.$/);
+      press(screen.getByRole('button', { name: 'Check sound' }));
+      fireEvent.change(sheet().getByRole('slider', { name: 'Volume' }), { target: { value: '0.12' } });
+      expect(svc.sonify.volume).toBeCloseTo(0.12);
+      closeTop('Sound');
+      closeTop('Settings');
+      expect((within(screen.getByRole('region', { name: 'Check sound' })).getByRole('slider', { name: 'Volume' }) as HTMLInputElement).value).toBe('0.12');
+    });
   });
 });

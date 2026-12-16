@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import type { InputFrame } from '../input/types';
 import { GamepadHost, WithGamepad } from '../features/device/GamepadHost';
 import { SettingsSheet } from '../features/settings/SettingsSheet';
+import { useSoundCheck } from '../features/device/SoundCheck';
 import { DeviceView, SOURCE_NAME } from '../features/device/DeviceView';
 import type { DeviceInfo, Mappings } from '../input/gamepad/adapter';
 import { TrainView, keysFor, moreItems } from '../features/train/TrainView';
@@ -31,7 +32,7 @@ type SourceKind = 'gamepad' | 'gt7' | 'test';
 const RUNNING: SessionState[] = ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'PAUSED', 'REST', 'SOURCE_LOST'];
 
 /** Normalized live values (null = unavailable, rendered n/a, never 0: spec 4.1) and the frame rate. */
-type View = { brake: number | null; steering: number | null; throttle: number | null; hz: number };
+type View = { brake: number | null; steering: number | null; throttle: number | null; hz: number; live: boolean };
 const IDLE_SNAP: Snapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
 const NO_VALUES = { brake: null, steering: null, throttle: null };
 const APP_NAME = 'Trail Braking Trainer';
@@ -47,13 +48,52 @@ function View({ at, path, title, children }: { at: Path; path: Path; title: Reac
   );
 }
 
-/** The single source pill. Real sources stay "unverified"; the e2e test driver is marked "test". */
-export function SourcePill({ source }: { source: SourceKind }) {
+/** Red, orange, yellow, purple (tokens --grad-1..4). Stops are classes, so no inline style (CSP). */
+function Grad({ id }: { id: string }) {
   return (
-    <span className="badge" data-testid="source-pill">
-      <span className="lamp" aria-hidden="true" />
+    <defs>
+      <linearGradient id={id} x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0" className="grad-1" /><stop offset=".35" className="grad-2" /><stop offset=".65" className="grad-3" /><stop offset="1" className="grad-4" />
+      </linearGradient>
+    </defs>
+  );
+}
+/** useId, minus the colons: each copy of an icon gets its own gradient id. */
+const useGradId = () => `g${useId().replaceAll(':', '')}`;
+
+function BrandMark() {
+  const id = useGradId();
+  return (
+    <svg className="brand__mark" viewBox="0 0 32 32" aria-hidden="true" data-testid="brand-mark">
+      <Grad id={id} />
+      <path className="brand__road" d="M5 27 C 5 15, 10 8, 27 6" />
+      <path className="brand__trail" d="M5 27 C 5 15, 10 8, 27 6" stroke={`url(#${id})`} />
+      <circle cx="27" cy="6" r="2.6" fill={`url(#${id})`} />
+    </svg>
+  );
+}
+
+function GearIcon() {
+  const id = useGradId();
+  return (
+    <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" data-testid="gear-icon">
+      <Grad id={id} />
+      <g stroke={`url(#${id})`}>
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+      </g>
+    </svg>
+  );
+}
+
+/** The single source pill: the source and its live state (frames inside the stale window); the e2e test driver says "test". */
+export function SourcePill({ source, live }: { source: SourceKind; live: boolean }) {
+  const state = source === 'test' ? 'test' : live ? 'connected' : source === 'gt7' ? 'not connected' : 'no input';
+  return (
+    <span className="badge" data-testid="source-pill" role="group" aria-label={`Input: ${SOURCE_NAME[source]}, ${state}`}>
+      <span className={live && source !== 'test' ? 'lamp lamp--ok' : 'lamp'} aria-hidden="true" />
       {SOURCE_NAME[source]}
-      <span className="badge__suffix">{source === 'test' ? 'test' : 'unverified'}</span>
+      <span className="badge__suffix">{state}</span>
     </span>
   );
 }
@@ -63,6 +103,7 @@ export function App() {
   const [source, setSource] = useState<SourceKind>(svc.setup.source); // restored from the saved setup
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const sound = useSoundCheck(); // shared by Device step 3 and the Settings Sound sheet
   const [snap, setSnap] = useState<Snapshot>(IDLE_SNAP);
   const runState: SessionState = snap.state;
   const [view, setView] = useState<View | null>(null);
@@ -153,8 +194,8 @@ export function App() {
       }
       setView(
         f
-          ? { brake: f.brake.available ? f.brake.normalized : null, steering: f.steering.available ? f.steering.normalized : null, throttle: f.throttle.available ? f.throttle.normalized : null, hz }
-          : { brake: null, steering: null, throttle: null, hz },
+          ? { brake: f.brake.available ? f.brake.normalized : null, steering: f.steering.available ? f.steering.normalized : null, throttle: f.throttle.available ? f.throttle.normalized : null, hz, live: true }
+          : { brake: null, steering: null, throttle: null, hz, live: false },
       );
       setSnap(svc.runnerRef.current?.getSnapshot() ?? IDLE_SNAP);
     }, DISPLAY_MS);
@@ -187,7 +228,7 @@ export function App() {
   const keys = keysFor(svc.bindings);
   const coreStatus = useMemo(() => <WasmStatus />, []);
   const closeMenu = () => setMenuOpen(false);
-  const pill = <SourcePill source={source} />;
+  const pill = <SourcePill source={source} live={view?.live ?? false} />;
 
   return (
     <GamepadHost active={source === 'gamepad'} onFrame={onFrame} onPads={onPads} saved={svc.setup.saved?.mappings} onMappings={svc.setup.setMappings}>
@@ -195,11 +236,7 @@ export function App() {
       <header className="hdr">
         <div className="hdr__in">
           <Link to="/" className="brand" label={`${APP_NAME}, Main`}>
-            <svg className="brand__mark" viewBox="0 0 32 32" aria-hidden="true">
-              <path className="brand__road" d="M5 27 C 5 15, 10 8, 27 6" />
-              <path className="brand__trail" d="M5 27 C 5 15, 10 8, 27 6" />
-              <circle className="brand__dot" cx="27" cy="6" r="2.6" />
-            </svg>
+            <BrandMark />
             <span className="brand__name">{APP_NAME}</span>
           </Link>
           <nav className="nav" aria-label="Primary">
@@ -213,10 +250,7 @@ export function App() {
           </nav>
           <div className="hdr__status">{pill}</div>
           <button type="button" className="btn btn--outline hdr__gear" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
-            <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
-            </svg>
+            <GearIcon />
           </button>
           <Button variant="outline" size="sm" className="hdr__menu" onClick={() => setMenuOpen(true)}>
             <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>Menu
@@ -239,7 +273,8 @@ export function App() {
         {(g) => (
           <SettingsSheet
             open={settingsOpen} onClose={() => setSettingsOpen(false)} bindings={svc.bindings} voice={svc.voice} announcer={svc.announcer}
-            setup={svc.setup} g={g} hz={view ? view.hz : null} onForgotten={() => selectSource('gamepad')}
+            setup={svc.setup} g={g} hz={view ? view.hz : null}
+            sound={sound} sonify={svc.sonify} audioState={audioState} getLatestFrame={getLatestFrame} onForgotten={() => selectSource('gamepad')}
           />
         )}
       </WithGamepad>
@@ -254,7 +289,7 @@ export function App() {
             source={source} onSource={selectSource} values={view ?? NO_VALUES} hz={view ? view.hz : null}
             onFrame={onFrame} getLatestFrame={getLatestFrame}
             g={g} onOpenSettings={() => setSettingsOpen(true)} sonify={svc.sonify} audioState={audioState}
-            setup={svc.setup}
+            sound={sound} setup={svc.setup}
           />
           )}</WithGamepad>
         </View>

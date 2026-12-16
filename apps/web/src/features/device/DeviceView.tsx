@@ -1,19 +1,16 @@
 // Device view, "Set up your rig" (DESIGN.md section 5): three sections, not a wizard, under a
 // sticky slim stepper; then one-line settings rows that open sheets. Everything stays reachable.
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
-import { TEST_TONE_MS, type SonifyEngine } from '../../audio/sonify/SonifyEngine';
-import { MAX_GAIN } from '../../audio/synth/mapping';
-import { fmtLatency } from '../../audio/synth/env';
+import { useState, type MouseEvent } from 'react';
+import type { SonifyEngine } from '../../audio/sonify/SonifyEngine';
 import { AXES } from '../../input/gamepad/adapter';
 import type { Gt7Status } from '../../input/gt7/gt7Client';
 import { Gt7Panel } from '../../input/gt7/Gt7Panel';
 import type { Axis, InputFrame } from '../../input/types';
-import { Badge, Button, Disclosure, Slider } from '../../ui/components';
+import { Button, Disclosure } from '../../ui/components';
 import { toast } from '../../ui/toast';
 import { slowInputHelp } from '../../app/recovery';
 import { Link } from '../../app/views';
-import { AudioCheck, LatTiles } from '../audio/AudioCheck';
-import { SonifyCheck } from '../audio/SonifyCheck';
+import { SoundCheck, type SoundCheckState } from './SoundCheck';
 import { ChannelCard, type CardPad } from './ChannelCard';
 import { DeviceList, GamepadAlerts } from './gamepad';
 import { stepsDone, type SourceKind } from './summaries';
@@ -22,15 +19,13 @@ import type { GamepadState } from './useGamepad';
 
 const NAME: Record<Axis, string> = { brake: 'Brake', steering: 'Steering', throttle: 'Throttle' };
 const SOURCES: { value: 'gamepad' | 'gt7'; name: string; sub: string; tag: string }[] = [
-  { value: 'gamepad', name: 'Gamepad / wheel', sub: 'Wheel and pedals, through the browser.', tag: 'unverified' },
+  { value: 'gamepad', name: 'Direct Device', sub: 'Wheel, pedals or gamepad, through the browser.', tag: 'unverified' },
   { value: 'gt7', name: 'GT7 collector', sub: 'PS5 telemetry over the local collector.', tag: 'gt7.inputs.v1, unverified live; no steering' },
 ];
-export const SOURCE_NAME: Record<SourceKind, string> = { gamepad: 'Gamepad / wheel', gt7: 'GT7 collector', test: 'Test driver' };
+export const SOURCE_NAME: Record<SourceKind, string> = { gamepad: 'Direct Device', gt7: 'GT7 collector', test: 'Test driver' };
 const GT7_STATUS: Partial<Record<Gt7Status | 'idle', string>> = { idle: 'not connected', closed: 'disconnected', live: 'connected' };
 const STEPS = [['dv-s1', 'Pick input'], ['dv-s2', 'Calibrate'], ['dv-s3', 'Check sound']] as const;
 const Check = () => <svg className="dstep__ok" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>;
-/** Sound check: the tone plays, then we ask; "no" shows help. */
-type Ask = 'idle' | 'playing' | 'ask' | 'no';
 
 export type DeviceViewProps = {
   source: SourceKind;
@@ -45,15 +40,12 @@ export type DeviceViewProps = {
   onOpenSettings: () => void;
   /** The SAME session audio engine Train uses. */
   sonify: SonifyEngine;
+  /** Check sound state shared with the Settings Sound sheet (App owns it). */
+  sound: SoundCheckState;
   audioState: string;
   /** Saved device setup (ADR 0014). */
   setup: { available: boolean; changed: () => void };
 };
-
-/** Callback-ref helper: focus `el` once when `flag` was raised (after the render that shows it). */
-function focusOnce(el: HTMLElement | null, flag: { current: boolean }) {
-  if (el && flag.current) { flag.current = false; el.focus(); }
-}
 
 function goStep(e: MouseEvent<HTMLAnchorElement>, id: string) {
   e.preventDefault(); // in-page: scroll without touching the route
@@ -67,42 +59,19 @@ export function DeviceView(p: DeviceViewProps) {
   const g = p.g;
   const [cardsOpen, setCardsOpen] = useState(false);
   const [gt7, setGt7] = useState<Gt7Status | 'idle'>('idle');
-  const [, bump] = useState(0);
-  const vol = p.sonify.volume; // read live: Forget (in Settings) resets it
   const current = useCurrentStep(STEPS.map(([id]) => id));
-  const [heard, setHeard] = useState(false);
-  const [ask, setAsk] = useState<Ask>('idle');
-  const yesRef = useRef<HTMLButtonElement>(null);
-  const focusOk = useRef(false); // after "Yes": focus the "Sound checked" line or the completion heading
-  const focusHelp = useRef(false); // after "No": focus Play again, not the page
-  const helpRef = (el: HTMLElement | null) => focusOnce(el, focusHelp);
-  const takeFocus = (el: HTMLElement | null) => focusOnce(el, focusOk);
-  useEffect(() => {
-    if (ask === 'ask') yesRef.current?.focus();
-    if (ask !== 'playing') return;
-    const t = setTimeout(() => setAsk('ask'), TEST_TONE_MS);
-    return () => clearTimeout(t);
-  }, [ask]);
   const { adapter, view } = g;
   const pad = p.source === 'gamepad';
   const capturing = AXES.some((a) => adapter.isCapturing(a));
-  const done = stepsDone({ source: p.source, values: p.values, mappings: view.mappings, capturing, audio: p.audioState, heard, devices: view.devices.map((d) => d.key) });
+  const done = stepsDone({ source: p.source, values: p.values, mappings: view.mappings, capturing, audio: p.audioState, heard: p.sound.heard, devices: view.devices.map((d) => d.key) });
   const slow = p.hz !== null ? slowInputHelp(p.hz) : null;
   const n = view.devices.length;
   const status = pad ? (n === 0 ? 'no devices yet' : `${n} device${n === 1 ? '' : 's'}`)
     : p.source === 'gt7' ? (GT7_STATUS[gt7] ?? gt7) : 'synthetic test input';
-  const running = p.audioState === 'running';
   const allDone = done.every(Boolean);
-  // One click: Test tone also enables sound (the click is the user gesture resume() needs).
-  const play = async () => {
-    setHeard(false); // asking again: only the latest answer counts
-    if (p.sonify.state !== 'running') await p.sonify.unlock();
-    if (p.sonify.testTone() && p.sonify.state === 'running') setAsk('playing');
-  };
   const next = (id: string, label: string) => (
     <p className="dsec__next"><a className="btn btn--outline" href={`#${id}`} onClick={(e) => goStep(e, id)}>Next: {label}</a></p>
   );
-  const lat = p.sonify.latency.summary();
 
   const cardPad = (axis: Axis): CardPad => ({
     mapping: view.mappings[axis],
@@ -200,64 +169,15 @@ export function DeviceView(p: DeviceViewProps) {
 
       <section className="dsec" id="dv-s3" aria-labelledby="h-d-snd">
         <h2 className="dsec__title" id="h-d-snd" tabIndex={-1}><span className="dsec__num num" aria-hidden="true">3</span>Check sound</h2>
-        <div className="snd">
-          {!running && <Button size="lg" variant="primary" onClick={() => void p.sonify.unlock()}>Enable sound</Button>}
-          <Button size="lg" variant={running ? 'primary' : 'outline'} aria-disabled={ask === 'playing'} onClick={() => void play()}>
-            {ask === 'playing' ? 'Playing...' : 'Test tone'}
-          </Button>
-          <Badge tone={running ? 'ok' : p.audioState === 'locked' ? undefined : 'warn'}>
-            <span className="lamp" aria-hidden="true" />{running ? 'Sound on' : `Sound ${p.audioState}`}
-          </Badge>
-        </div>
-        <span className="snd__vol">
-          <Slider label="Volume" value={vol} min={0} max={MAX_GAIN} step={0.01} format={(v) => v.toFixed(2)}
-            onChange={(v) => { p.sonify.setVolume(v); bump((n) => n + 1); p.setup.changed(); }} />
-        </span>
-        <div className="snd__ask" aria-live="polite">
-          {ask === 'ask' && (
-            <div className="ask" role="group" aria-labelledby="dv-ask">
-              <p className="ask__q" id="dv-ask">Did you hear the tone?</p>
-              <div className="ask__btns">
-                <Button ref={yesRef} variant="primary" onClick={() => { setHeard(true); setAsk('idle'); focusOk.current = true; }}>Yes, I heard it</Button>
-                <Button variant="outline" onClick={() => { setHeard(false); setAsk('no'); focusHelp.current = true; }}>No</Button>
-              </div>
-            </div>
-          )}
-          {ask === 'no' && (
-            <div className="ask">
-              <p className="ask__q" id="dv-help">If you heard nothing</p>
-              <ul className="ask__help" aria-labelledby="dv-help">
-                <li>Unmute your computer and this browser tab.</li>
-                <li>Check the output device: headphones or speakers.</li>
-                <li>Raise the Volume slider.</li>
-              </ul>
-              <div className="ask__btns"><Button ref={helpRef} variant="primary" onClick={() => void play()}>Play again</Button></div>
-            </div>
-          )}
-        </div>
-        {done[2] && !allDone && ask === 'idle' && (
-          <p className="snd__ok" tabIndex={-1} ref={takeFocus}><Check />Sound checked. Finish the steps above to train.</p>
-        )}
-        {allDone && (
-          <section className="sdone" aria-labelledby="dv-done">
-            <h3 className="sdone__title" id="dv-done" tabIndex={-1} ref={takeFocus}><Check />You're set up.</h3>
-            <Link to="/train" className="btn btn--primary btn--lg">Go to Train</Link>
-            <p className="hint">{p.setup.available ? 'Setup is saved in this browser.' : 'Setup is kept while this tab is open. Reloading the page resets it.'}</p>
-          </section>
-        )}
-        <Disclosure summary="More options">
-          <div className="sndmore">
-            <div className="sndmore__lat">
-              <h3 className="scard__h">Session latency</h3>
-              <LatTiles stats={lat} extra={[['Output (reported)', fmtLatency(p.sonify.audioLatency().totalMs ?? null)]]} />
-              <p className="hint">Reported latency is not acoustic end-to-end. The checks below use their own audio.</p>
-            </div>
-            <div className="sndmore__cards">
-              <AudioCheck getLatestFrame={p.getLatestFrame} />
-              <SonifyCheck />
-            </div>
-          </div>
-        </Disclosure>
+        <SoundCheck sc={p.sound} sonify={p.sonify} audioState={p.audioState} getLatestFrame={p.getLatestFrame} setup={p.setup}
+          okText="Sound checked. Finish the steps above to train." hideOk={allDone}
+          after={allDone && (
+            <section className="sdone" aria-labelledby="dv-done">
+              <h3 className="sdone__title" id="dv-done" tabIndex={-1} data-after-yes><Check />You're set up.</h3>
+              <Link to="/train" className="btn btn--primary btn--lg">Go to Train</Link>
+              <p className="hint">{p.setup.available ? 'Setup is saved in this browser.' : 'Setup is kept while this tab is open. Reloading the page resets it.'}</p>
+            </section>
+          )} />
       </section>
 
       <p className="setline dvhint"><span className="setline__text">Keys, voice and speech are in Settings</span>

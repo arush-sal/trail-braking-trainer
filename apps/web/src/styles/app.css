@@ -17,22 +17,30 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
 .brand { display: flex; align-items: center; gap: var(--s3); text-decoration: none; color: var(--text); flex: none; }
 .brand__mark { width: 30px; height: 30px; }
 .brand__road { fill: none; stroke: var(--divider); stroke-width: 6; stroke-linecap: round; }
-.brand__trail { fill: none; stroke: var(--signal); stroke-width: 2.25; stroke-linecap: round; stroke-dasharray: 5 3.5; }
-.brand__dot { fill: var(--signal); }
+.brand__trail { fill: none; stroke-width: 2.25; stroke-linecap: round; stroke-dasharray: 5 3.5; } /* stroke: gradient attribute */
+.grad-1 { stop-color: var(--grad-1); } .grad-2 { stop-color: var(--grad-2); } .grad-3 { stop-color: var(--grad-3); } .grad-4 { stop-color: var(--grad-4); }
 .brand__name { font-weight: 700; font-size: 17px; letter-spacing: -.005em; }
 .nav { margin-inline: auto; }
 .nav__list { display: flex; gap: var(--s1); list-style: none; }
 .nav__list a, .navsheet a {
-  display: flex; align-items: center; height: 40px; padding: 0 var(--s4); border-radius: var(--r-control);
+  position: relative; display: flex; align-items: center; height: 44px; padding: 0 var(--s4); border-radius: var(--r-control);
   color: var(--muted); font-weight: 700; font-size: 15px; text-decoration: none;
+  transition: background var(--t-fast), color var(--t-fast);
 }
-.nav__list a:hover { color: var(--text); }
-.nav__list a[aria-current="page"], .navsheet a[aria-current="page"] { color: var(--text); background: var(--surface); box-shadow: inset 0 -2px 0 var(--signal); }
+.nav__list a:hover, .navsheet a:hover { color: var(--text); background: var(--hover); }
+.nav__list a:active, .navsheet a:active { background: var(--raised); transform: translateY(1px); }
+.nav__list a[aria-current="page"], .navsheet a[aria-current="page"] { color: var(--text); background: var(--grad-wash); }
+.nav__list a[aria-current="page"]::after, .navsheet a[aria-current="page"]::after {
+  content: ""; position: absolute; left: var(--s4); right: var(--s4); bottom: 4px; height: 2px; border-radius: 2px; background: var(--grad-line);
+}
 .hdr__status { display: flex; align-items: center; gap: var(--s2); flex: none; }
-.hdr__status .lamp, .navsheet__status .lamp { color: var(--steer); }
-.hdr__menu { display: none; margin-left: auto; }
-.hdr__gear { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
-.hdr__gear:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.hdr__status .lamp, .navsheet__status .lamp { color: var(--led-off); background: var(--muted); }
+.hdr__status .lamp--ok, .navsheet__status .lamp--ok { color: var(--led-g); background: var(--led-g); }
+.hdr__status .badge, .navsheet__status .badge { height: 40px; padding: 0 var(--s4); background: var(--surface); }
+.hdr__menu { display: none; margin-left: auto; --btn-h: 44px; }
+.hdr__gear { width: 44px; height: 44px; min-height: 44px; padding: 0; justify-content: center; border-radius: var(--r-pill); background: var(--surface); border-color: var(--divider); }
+.hdr__gear:hover { border-color: var(--edge); }
+.hdr__gear .icon { width: 22px; height: 22px; }
 .navsheet { display: grid; gap: 4px; list-style: none; }
 .navsheet a { height: 48px; font-size: var(--fs-body); }
 .navsheet__status { display: flex; flex-wrap: wrap; gap: var(--s2); }

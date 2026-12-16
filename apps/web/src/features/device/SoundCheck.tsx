@@ -1,0 +1,142 @@
+// Check sound: Enable sound / Test tone, the "Did you hear the tone?" confirm, session volume,
+// the Sound on/locked badge and More options (previews + latency). Rendered in Device step 3 AND
+// the Settings "Sound" sheet; both read the same state (useSoundCheck, owned by App) and the same
+// engines: svc.sonify for the session, one ToneEngine and one SonifyEngine for the previews.
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { TEST_TONE_MS, SonifyEngine } from '../../audio/sonify/SonifyEngine';
+import { ToneEngine } from '../../audio/synth/ToneEngine';
+import { MAX_GAIN } from '../../audio/synth/mapping';
+import { fmtLatency } from '../../audio/synth/env';
+import type { InputFrame } from '../../input/types';
+import { Badge, Button, Disclosure, Slider } from '../../ui/components';
+import { AudioCheck, LatTiles } from '../audio/AudioCheck';
+import { SonifyCheck } from '../audio/SonifyCheck';
+
+/** The tone plays, then we ask; "no" shows help. */
+export type Ask = 'idle' | 'playing' | 'ask' | 'no';
+export type SoundCheckState = {
+  heard: boolean;
+  setHeard: (v: boolean) => void;
+  ask: Ask;
+  setAsk: (a: Ask) => void;
+  /** Re-render every reader after a volume change. */
+  bump: () => void;
+  tone: ToneEngine;
+  sonifyCheck: SonifyEngine;
+};
+
+/** One instance, in App: lifting this keeps the two renderings in step. */
+export function useSoundCheck(): SoundCheckState {
+  const [heard, setHeard] = useState(false);
+  const [ask, setAsk] = useState<Ask>('idle');
+  const [, setN] = useState(0);
+  const tone = useMemo(() => new ToneEngine(), []);
+  const sonifyCheck = useMemo(() => new SonifyEngine(), []);
+  useEffect(() => () => { void tone.dispose(); void sonifyCheck.dispose(); }, [tone, sonifyCheck]);
+  useEffect(() => {
+    if (ask !== 'playing') return;
+    const t = setTimeout(() => setAsk('ask'), TEST_TONE_MS);
+    return () => clearTimeout(t);
+  }, [ask]);
+  return { heard, setHeard, ask, setAsk, bump: () => setN((n) => n + 1), tone, sonifyCheck };
+}
+
+/** Callback-ref helper: focus `el` once when `flag` was raised (after the render that shows it). */
+function focusOnce(el: HTMLElement | null, flag: { current: boolean }) {
+  if (el && flag.current) { flag.current = false; el.focus(); }
+}
+const Check = () => <svg className="dstep__ok" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>;
+
+export type SoundCheckProps = {
+  sc: SoundCheckState;
+  /** The SAME session audio engine Train uses. */
+  sonify: SonifyEngine;
+  audioState: string;
+  getLatestFrame: () => InputFrame | null;
+  setup: { changed: () => void };
+  /** Shown after the confirm when sound is checked (Device adds "finish the steps"). */
+  okText: string;
+  /** Hide the "Sound checked" line (Device shows the completion panel instead). */
+  hideOk?: boolean;
+  /** Rendered between the confirm and More options. A `[data-after-yes]` element inside takes focus after Yes. */
+  after?: ReactNode;
+};
+
+export function SoundCheck({ sc, sonify, audioState, getLatestFrame, setup, okText, hideOk, after }: SoundCheckProps) {
+  const { heard, setHeard, ask, setAsk } = sc;
+  const id = useId();
+  const yesRef = useRef<HTMLButtonElement>(null);
+  const focusOk = useRef(false); // after "Yes": focus the "Sound checked" line or the completion heading
+  const focusHelp = useRef(false); // after "No": focus Play again, not the page
+  const helpRef = (el: HTMLElement | null) => focusOnce(el, focusHelp);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (ask === 'ask') yesRef.current?.focus(); }, [ask]);
+  useEffect(() => { // after Yes: the "Sound checked" line or the completion heading
+    if (heard && focusOk.current) { focusOk.current = false; root.current?.querySelector<HTMLElement>('[data-after-yes]')?.focus(); }
+  }, [heard]);
+  const running = audioState === 'running';
+  const vol = sonify.volume; // read live: Forget (in Settings) resets it
+  // One click: Test tone also enables sound (the click is the user gesture resume() needs).
+  const play = async () => {
+    setHeard(false); // asking again: only the latest answer counts
+    if (sonify.state !== 'running') await sonify.unlock();
+    if (sonify.testTone() && sonify.state === 'running') setAsk('playing');
+  };
+  const lat = sonify.latency.summary();
+  return (
+    <div className="sndroot" ref={root}>
+      <div className="snd">
+        {!running && <Button size="lg" variant="primary" onClick={() => void sonify.unlock()}>Enable sound</Button>}
+        <Button size="lg" variant={running ? 'primary' : 'outline'} aria-disabled={ask === 'playing'} onClick={() => void play()}>
+          {ask === 'playing' ? 'Playing...' : 'Test tone'}
+        </Button>
+        <Badge tone={running ? 'ok' : audioState === 'locked' ? undefined : 'warn'}>
+          <span className="lamp" aria-hidden="true" />{running ? 'Sound on' : `Sound ${audioState}`}
+        </Badge>
+      </div>
+      <span className="snd__vol">
+        <Slider label="Volume" value={vol} min={0} max={MAX_GAIN} step={0.01} format={(v) => v.toFixed(2)}
+          onChange={(v) => { sonify.setVolume(v); sc.bump(); setup.changed(); }} />
+      </span>
+      <div className="snd__ask" aria-live="polite">
+        {ask === 'ask' && (
+          <div className="ask" role="group" aria-labelledby={`${id}-ask`}>
+            <p className="ask__q" id={`${id}-ask`}>Did you hear the tone?</p>
+            <div className="ask__btns">
+              <Button ref={yesRef} variant="primary" onClick={() => { setHeard(true); setAsk('idle'); focusOk.current = true; }}>Yes, I heard it</Button>
+              <Button variant="outline" onClick={() => { setHeard(false); setAsk('no'); focusHelp.current = true; }}>No</Button>
+            </div>
+          </div>
+        )}
+        {ask === 'no' && (
+          <div className="ask">
+            <p className="ask__q" id={`${id}-help`}>If you heard nothing</p>
+            <ul className="ask__help" aria-labelledby={`${id}-help`}>
+              <li>Unmute your computer and this browser tab.</li>
+              <li>Check the output device: headphones or speakers.</li>
+              <li>Raise the Volume slider.</li>
+            </ul>
+            <div className="ask__btns"><Button ref={helpRef} variant="primary" onClick={() => void play()}>Play again</Button></div>
+          </div>
+        )}
+      </div>
+      {heard && running && !hideOk && ask === 'idle' && (
+        <p className="snd__ok" tabIndex={-1} data-after-yes><Check />{okText}</p>
+      )}
+      {after}
+      <Disclosure summary="More options">
+        <div className="sndmore">
+          <div className="sndmore__lat">
+            <h3 className="scard__h">Session latency</h3>
+            <LatTiles stats={lat} extra={[['Output (reported)', fmtLatency(sonify.audioLatency().totalMs ?? null)]]} />
+            <p className="hint">Reported latency is not acoustic end-to-end. The checks below use their own audio.</p>
+          </div>
+          <div className="sndmore__cards">
+            <AudioCheck getLatestFrame={getLatestFrame} engine={sc.tone} />
+            <SonifyCheck engine={sc.sonifyCheck} />
+          </div>
+        </div>
+      </Disclosure>
+    </div>
+  );
+}

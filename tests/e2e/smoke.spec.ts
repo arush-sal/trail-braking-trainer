@@ -24,13 +24,13 @@ test('app loads, gamepad input reads live, WASM core reports a version, no third
   await expect(about).toContainText('GT7 steering is unavailable');
   await expect(about).toContainText("tab's memory only");
   await closeSettings(page);
-  await expect(page.getByTestId('source-pill')).toContainText('unverified');
+  await expect(page.getByTestId('source-pill')).toHaveAttribute('aria-label', 'Input: Direct Device, connected'); // the fake gamepad sends frames
   await expect(page.getByText(/\bMOCK\b/)).toHaveCount(0);
 
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Device' }).click();
   await expect(page).toHaveURL(/\/device$/);
   await page.getByRole('button', { name: 'Change input' }).click();
-  await expect(page.getByRole('radio', { name: 'Gamepad / wheel' })).toBeChecked(); // the default source
+  await expect(page.getByRole('radio', { name: 'Direct Device' })).toBeChecked(); // the default source
   await mapFakeBrake(page);
   const device = page.getByRole('region', { name: 'Set up your rig' });
   await expect(device.getByTestId('norm-brake')).toHaveText('50%'); // the Brake card's gauge value

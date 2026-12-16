@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_KEYS } from '../../controls/bindings';
 import { defaultMapping } from '../../input/gamepad/normalize';
-import { cardStatus, keysSummary, speechSummary, stepsDone, voiceSummary } from './summaries';
+import { cardStatus, keysSummary, soundSummary, speechSummary, stepsDone, voiceSummary } from './summaries';
 
 const keys = (m: Record<string, string>) => Object.entries(m).map(([code, action]) => ({ code, action })) as never;
 
@@ -83,5 +83,17 @@ describe('cardStatus', () => {
     expect(cardStatus({ ...defaultMapping('p#0', 'axis', 0), calibrated: true }, false)).toEqual({ label: 'calibrated', tone: 'ok' });
     expect(cardStatus({ ...defaultMapping('p#0', 'axis', 0), calibrated: true }, true)).toEqual({ label: 'capturing', tone: 'signal' });
     expect(cardStatus({ ...defaultMapping('p#0', 'axis', 0), calibrated: true }, false, false)).toEqual({ label: 'device not connected', tone: 'warn' });
+  });
+});
+
+describe('soundSummary', () => {
+  it('locked or suspended audio says what to press', () => {
+    expect(soundSummary({ audio: 'locked', volume: 0.15, heard: false })).toBe('Sound locked. Press Check sound.');
+    expect(soundSummary({ audio: 'suspended', volume: 0.15, heard: true })).toBe('Sound suspended. Press Check sound.');
+  });
+  it('running: volume as a percent of the cap, and whether the tone was confirmed', () => {
+    expect(soundSummary({ audio: 'running', volume: 0.09, heard: true })).toBe('Sound on, volume 30%. Tone confirmed.');
+    expect(soundSummary({ audio: 'running', volume: 0.09, heard: false })).toBe('Sound on, not confirmed yet.');
+    expect(soundSummary({ audio: 'running', volume: 0, heard: true })).toBe('Sound on, volume 0%. Tone confirmed.');
   });
 });

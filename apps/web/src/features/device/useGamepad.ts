@@ -1,4 +1,4 @@
-// The Gamepad / wheel source for the Device view. One adapter for the page's lifetime: its mappings
+// The Direct Device (gamepad / wheel) source for the Device view. One adapter for the page's lifetime: its mappings
 // survive navigation, sheets and switching to GT7 and back. It polls only while `active`; going
 // inactive (another source picked) discards any running range capture and detect.
 import { useCallback, useEffect, useRef, useState } from 'react';

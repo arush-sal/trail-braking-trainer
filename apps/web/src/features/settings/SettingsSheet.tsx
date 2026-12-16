@@ -1,4 +1,4 @@
-// Settings (opened from the header gear, available on every view): the Keys, Voice and Speech
+// Settings (opened from the header gear, available on every view): the Sound, Keys, Voice and Speech
 // rows, then Diagnostics, Forget saved setup and the honesty notes. Each row opens its existing
 // sheet on top (a nested modal dialog). Lives in App so a running session is never disturbed.
 import { useRef, useState } from 'react';
@@ -11,10 +11,13 @@ import { Button, Disclosure, Sheet } from '../../ui/components';
 import { toast } from '../../ui/toast';
 import { KeysPanel, SpeechPanel, VoicePanel } from '../controls/ControlsPanel';
 import { Diagnostics } from '../device/gamepad';
-import { keysSummary, speechSummary, voiceSummary } from '../device/summaries';
+import { keysSummary, soundSummary, speechSummary, voiceSummary } from '../device/summaries';
+import { SoundCheck, type SoundCheckState } from '../device/SoundCheck';
+import type { SonifyEngine } from '../../audio/sonify/SonifyEngine';
+import type { InputFrame } from '../../input/types';
 import type { GamepadState } from '../device/useGamepad';
 
-type SheetId = 'keys' | 'voice' | 'speech' | 'diag' | null;
+type SheetId = 'sound' | 'keys' | 'voice' | 'speech' | 'diag' | null;
 export type SettingsProps = {
   open: boolean;
   onClose: () => void;
@@ -24,6 +27,11 @@ export type SettingsProps = {
   setup: { available: boolean; forget: () => boolean; saved: Setup | null; setMappings: (m: Mappings) => void; changed: () => void };
   g: GamepadState;
   hz: number | null;
+  /** Check sound: the same state and session engine Device step 3 uses. */
+  sound: SoundCheckState;
+  sonify: SonifyEngine;
+  audioState: string;
+  getLatestFrame: () => InputFrame | null;
   /** After a confirmed Forget: back to the default source (and a fresh volume read). */
   onForgotten: () => void;
 };
@@ -33,7 +41,7 @@ function focusOnce(el: HTMLElement | null, flag: { current: boolean }) {
   if (el && flag.current) { flag.current = false; el.focus(); }
 }
 
-export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup, g, hz, onForgotten }: SettingsProps) {
+export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup, g, hz, onForgotten, sound, sonify, audioState, getLatestFrame }: SettingsProps) {
   const [sheet, setSheet] = useState<SheetId>(null);
   const [askForget, setAskForget] = useState(false);
   const focusForget = useRef(false); // back on "Forget saved setup" after the confirm closes
@@ -58,7 +66,8 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
   return (
     <>
       <Sheet title="Settings" open={open} onClose={close}>
-        <section className="dvrows" aria-label="Keys, voice and speech">
+        <section className="dvrows" aria-label="Sound, keys, voice and speech">
+          {row('Sound', soundSummary({ audio: audioState, volume: sonify.volume, heard: sound.heard }), 'sound', 'Check sound')}
           {row('Keys', keysSummary(bindings.list()), 'keys', 'Customize keys')}
           {row('Voice', voiceSummary(voice.status, voice.supported), 'voice', 'Set up voice')}
           {row('Speech', speechSummary({ supported: announcer.supported, mode: announcer.voiceMode, style: announcer.style, enabled }), 'speech', 'Change speech')}
@@ -75,11 +84,14 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
         )}
         <Disclosure summary="About this build">
           <p className="hint" data-testid="about-build">
-            Wheels, pedals, speech and sounds are unverified until recorded in docs/validation-log.md. GT7 uses the
+            Hardware, speech and sounds are unverified until recorded in docs/validation-log.md. GT7 uses the
             gt7-telemetry-collector v0.3.0 stream (gt7.inputs.v1), not yet verified with a live PS5, and GT7 steering is
             unavailable. Session results stay in this tab's memory only and are gone on reload. Device setup is saved in this browser.
           </p>
         </Disclosure>
+      </Sheet>
+      <Sheet title="Sound" wide open={open && sheet === 'sound'} onClose={() => setSheet(null)}>
+        <SoundCheck sc={sound} sonify={sonify} audioState={audioState} getLatestFrame={getLatestFrame} setup={setup} okText="Sound checked." />
       </Sheet>
       <Sheet title="Keys" wide open={open && sheet === 'keys'} onClose={() => { bindings.cancelLearn(); setSheet(null); }}>
         <KeysPanel bindings={bindings} />
