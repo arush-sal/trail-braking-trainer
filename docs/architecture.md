@@ -51,10 +51,11 @@ commands; it holds no session state (it reads `Snapshot` every step):
   the snapshot (`primary`, `controls`, timed `target` -> desired, self-paced
   `terminalTargets`) + latest frame (`nowMs = receivedMonoMs`) ->
   `SonifyEngine.update` while COUNTDOWN/ACTIVE/REST; silence otherwise.
-- Source safety: no frame for > 250 ms, a stale or gap frame, or a required
-  channel unavailable while running -> `sourceLost` command once; first
-  good frame while `SOURCE_LOST` -> `sourceRestored`. Stale input is never
-  sonified. (The core itself also invalidates ACTIVE attempts on bad frames.)
+- Source safety: no frame for > 250 ms, a stale frame, or a required
+  channel unavailable while running -> `sourceLost` command once; good
+  frames while `SOURCE_LOST` -> `sourceRestored`. A gap frame (samples
+  missing, e.g. a late poll) is not a lost source: it is never sonified, and
+  only the core acts on it, invalidating an ACTIVE attempt (ADR 0016).
 - Commands: one `createDispatcher`; `allowed()` from `snapshot.state`, sink
   -> `bridge.command` (`complete`/`skip` -> `completeRound`/`skipRound`);
   `start` outside PREPARE first calls `bridge.start(setup)` with the axes the

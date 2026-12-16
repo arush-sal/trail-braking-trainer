@@ -61,8 +61,11 @@ export type VoiceMode = 'builtin' | 'system' | 'screenreader';
 export const VOICE_MODES: VoiceMode[] = ['builtin', 'system', 'screenreader'];
 /** How a line was delivered (test tap). */
 export type SpeechPath = 'clip' | 'synth' | 'live';
-/** Longest wait for a clip that is still loading before speechSynthesis takes the line (the countdown is time-bound). */
-const CLIP_WAIT_MS = { countdown: 150, critical: 500, normal: 1500, noFallback: 15000 };
+/**
+ * Longest wait for a clip that is still loading before speechSynthesis takes the line. A countdown
+ * number waits one beat (played late beats a robotic voice); the next number interrupts it first.
+ */
+const CLIP_WAIT_MS = { countdown: 1000, critical: 500, normal: 1500, noFallback: 15000 };
 
 export type AnnouncerOptions = {
   /** Built-in voice clips (absent: speechSynthesis only). */

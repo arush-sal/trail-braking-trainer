@@ -198,12 +198,21 @@ describe('sessionRunner source loss', () => {
     expect(s.commands).toEqual(['sourceRestored']);
   });
 
-  it('a gap frame is not live input: no sonified values, and it reports loss', () => {
+  it('a gap frame is not sonified; in ACTIVE the core invalidates on it, the runner never declares loss for it', () => {
     const s = setup();
     s.runner.pushFrame(frame(1000, {}, false, true));
     s.step([], active);
     expect(s.scenes.at(-1)!.actual).toEqual({ brake: null, steering: null, throttle: null });
-    expect(s.commands).toEqual(['sourceLost']);
+    expect(s.commands).toEqual([]);
+  });
+
+  it('a late-poll gap frame outside ACTIVE (countdown, rest) is not a lost source', () => {
+    const s = setup();
+    for (const state of ['COUNTDOWN', 'REST', 'PAUSED'] as const) {
+      s.runner.pushFrame(frame(1000, {}, false, true));
+      s.step([], { ...active, state });
+    }
+    expect(s.commands).toEqual([]);
   });
 
   it('frames are forwarded to the bridge as-is, including unavailable ones', () => {
@@ -613,6 +622,17 @@ describe('sessionRunner Get ready lead-in', () => {
     for (let i = 0; i < 3; i++) s.runner.pushFrame(frame(1400 + i));
     s.step([], { state: 'PREPARE' });
     expect(s.texts().at(-1)).toBe('Input source restored.');
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    expect(s.commands).toEqual(['start']);
+    expect(countdowns(s)).toEqual(['Get ready']);
+  });
+
+  it('a late-poll gap frame during the first lead-in does not hold it: Get ready and start run on time', () => {
+    const s = started();
+    s.runner.pushFrame(frame(1000, {}, false, true)); // main-thread jank: the poll ran late, the device is fine
+    s.step([], { state: 'PREPARE' });
+    expect(s.texts()).not.toContain('Input source lost.');
+    expect(s.runner.leadIn).toBe('getReady');
     vi.advanceTimersByTime(LEAD_IN_MS);
     expect(s.commands).toEqual(['start']);
     expect(countdowns(s)).toEqual(['Get ready']);

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FIREFOX_VOICE_DOM } from './browsers';
-import { closeSettings, driver, openDeviceSheet, setupSession } from './input';
+import { closeSettings, driver, fakeGamepad, mapFakeBrake, openDeviceSheet, setupSession } from './input';
 
 // Phase 3 "done when": a synthetic input (the e2e test driver, tests/e2e/input.ts) completes a multi-round session eyes-free; overlap alerts
 // immediately and the session continues; commands work from the keyboard without visible controls.
@@ -149,6 +149,34 @@ test('every countdown opens with Get ready: pause, Get ready, then 3, 2, 1 on th
   expect(t.events.filter((e) => e.kind === 'countdown')).toHaveLength(3);
   const paths = t.voicePaths.filter((p) => p.text === 'Get ready');
   expect(paths).toEqual([{ text: 'Get ready', path: 'clip' }]);
+});
+
+test('a resting gamepad under main-thread jank is never lost: Get ready, 3, 2, 1, Go once each, all clips', async ({ page, browserName }) => {
+  test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
+  test.setTimeout(60_000);
+  // The real Gamepad adapter path: a connected pedal at rest (timestamp frozen, value constant), and
+  // 60 ms long tasks every 250 ms so polls run late (once flagged as gaps and reported as source loss).
+  await fakeGamepad(page, { axes: [-0.4, 0, 0, 0], resting: true });
+  await page.goto('/device');
+  await mapFakeBrake(page);
+  await page.waitForTimeout(3000); // seconds with no new device timestamp
+  await page.evaluate(() => setInterval(() => { const end = performance.now() + 60; while (performance.now() < end); }, 250));
+  await go(page, 'Train');
+  await setupSession(page, { rounds: 1, countdown: 3, roundLength: 4 });
+  await page.getByRole('button', { name: 'Enable sound' }).click();
+  await expect(page.getByTestId('session-audio')).toHaveText('running');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('g');
+  await expect.poll(state(page), { timeout: 15_000 }).toBe('ACTIVE');
+  await page.waitForTimeout(2000); // into the round
+  const t = await hook(page);
+  expect(t.events.filter((e) => e.kind === 'stateChanged' && e.to === 'SOURCE_LOST')).toEqual([]);
+  expect(t.phrases.filter((p) => /lost|restored/i.test(p))).toEqual([]);
+  const lead = t.voicePaths.filter((p) => /^(Get ready|[123]|Go\b.*)$/.test(p.text)).map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`);
+  expect(lead).toEqual(['Get ready:clip', '3:clip', '2:clip', '1:clip', 'Go:clip']);
+  // Genuine loss still lands quickly: unplug the pad.
+  await page.evaluate(() => Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, value: () => [null, null, null, null] }));
+  await expect.poll(state(page), { timeout: 1000 }).toBe('SOURCE_LOST');
 });
 
 test('keyboard-only commands: pause, resume, complete (self-paced), skip, stop', async ({ page, browserName }) => {

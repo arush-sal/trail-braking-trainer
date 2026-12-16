@@ -99,6 +99,31 @@ describe('adapter', () => {
     s.a.stop();
   });
 
+  it('a connected pedal at rest (timestamp frozen, values constant for seconds) is never lost', () => {
+    const s = setup();
+    s.pads.push(pad('Pedals', 0, [-1], [], 42)); // Chrome on Linux: no new reports while the pedal rests
+    s.a.setMapping('brake', defaultMapping('Pedals#0', 'axis', 0));
+    s.a.start();
+    for (let i = 0; i < 250; i++) s.tick(); // 5 s
+    expect(s.frames).toHaveLength(250);
+    expect(s.frames.every((f) => f.brake.available && !f.quality.gap && !f.quality.stale)).toBe(true);
+    expect(s.events).toEqual([]);
+    s.a.stop();
+  });
+
+  it('a late poll within the core frame-gap limit (100 ms) is not a gap; a longer one is', () => {
+    const s = setup();
+    s.pads.push(pad('W', 0, [0]));
+    s.a.setMapping('brake', defaultMapping('W#0', 'axis', 0));
+    s.a.start();
+    s.tick();
+    s.tick(90); // main-thread jank: a few rAF frames late, the device is fine
+    expect(s.frames.at(-1)!.quality.gap).toBe(false);
+    s.tick(150); // samples really missing for longer than the core accepts
+    expect(s.frames.at(-1)!.quality.gap).toBe(true);
+    s.a.stop();
+  });
+
   it('range capture applies calibration; detect finds moved control', () => {
     const s = setup();
     s.pads.push(pad('P', 0, [0, 0], []));

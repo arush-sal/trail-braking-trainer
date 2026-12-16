@@ -20,20 +20,22 @@ export async function driver(page: Page, cmd: 'start' | 'stop' | 'set' | 'inject
 
 /**
  * Install a connected fake gamepad (call before page.goto). Axis 0 at 0 reads as 50% on a default
- * brake mapping; with `sweep`, axis 0 moves smoothly (a 2 s sine) so traces have shape.
+ * brake mapping; with `sweep`, axis 0 moves smoothly (a 2 s sine) so traces have shape. With `resting`,
+ * the timestamp never changes (a pedal at rest on Chrome/Linux reports nothing new).
  */
-export async function fakeGamepad(page: Page, { axes = [0, 0, 0, 0], sweep = false } = {}) {
-  await page.addInitScript(([initial, sw]) => {
+export async function fakeGamepad(page: Page, { axes = [0, 0, 0, 0], sweep = false, resting = false } = {}) {
+  await page.addInitScript(([initial, sw, rest]) => {
+    const t0 = performance.now();
     const w = window as unknown as Win;
     w.__fakePad = { axes: initial, buttons: [0, 0, 0, 0], sweep: sw };
     const pad = () => ({
-      id: 'Test pad (Vendor: 1234 Product: 5678)', index: 0, connected: true, mapping: '', timestamp: performance.now(),
+      id: 'Test pad (Vendor: 1234 Product: 5678)', index: 0, connected: true, mapping: '', timestamp: rest ? t0 : performance.now(),
       axes: w.__fakePad.sweep ? [Math.sin(performance.now() / 318), ...w.__fakePad.axes.slice(1)] : [...w.__fakePad.axes],
       buttons: w.__fakePad.buttons.map((v) => ({ value: v, pressed: v > 0.5, touched: v > 0 })),
       vibrationActuator: null,
     });
     Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, value: () => [pad(), null, null, null] });
-  }, [axes, sweep] as const);
+  }, [axes, sweep, resting] as const);
 }
 
 /** On Device (Direct Device source): map Brake to axis 0 of the fake pad (card > Advanced) and wait for a live reading. */

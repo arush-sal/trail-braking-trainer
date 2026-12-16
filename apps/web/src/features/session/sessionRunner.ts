@@ -161,9 +161,10 @@ export function createSessionRunner(o: RunnerOptions) {
   ];
 
   const value = (f: InputFrame | null, a: Axis) => (f && f[a].available ? f[a].normalized : null);
-  // A gap or stale frame is never live input (the core invalidates the attempt on it).
+  // A gap or stale frame is never sonified (the core invalidates an ACTIVE attempt on it).
   const usable = (f: InputFrame) => !f.quality.stale && !f.quality.gap;
-  const fresh = () => (latest && now() - latest.receivedMonoMs <= staleMs && usable(latest) ? latest : null);
+  const recent = () => (latest && now() - latest.receivedMonoMs <= staleMs && !latest.quality.stale ? latest : null);
+  const fresh = () => (recent() && usable(latest!) ? latest : null);
   const complete = (f: InputFrame | null) => !!f && (bridge.getSnapshot().controls ?? []).every((a) => value(f, a) !== null);
 
   function onEvent(e: SessionEvent, s: Snapshot) {
@@ -272,7 +273,8 @@ export function createSessionRunner(o: RunnerOptions) {
     }
     // Source safety (spec 4.4): the core invalidates an ACTIVE attempt on bad frames by itself;
     // here we also cover silence (no frames) and non-ACTIVE states, and report recovery.
-    const ok = complete(f);
+    // A gap frame only means samples are missing (e.g. a late poll): the source is still there.
+    const ok = complete(recent());
     if (s.state === 'PREPARE' && (firstLead || heldBy === 'loss')) {
       // Round-1 lead-in: the core is not running yet, so loss and recovery are handled here.
       if (!ok && firstLead) {
@@ -297,7 +299,7 @@ export function createSessionRunner(o: RunnerOptions) {
 
   function prepare() {
     if (!setup) throw new Error('no session set up');
-    const f = fresh();
+    const f = recent(); // a late-poll gap frame still carries the live axes
     if (!f) throw new Error('no live input source');
     const availableAxes = AXES.filter((a) => value(f, a) !== null);
     const r = bridge.start({ ...setup.config, availableAxes } as SessionConfig);
