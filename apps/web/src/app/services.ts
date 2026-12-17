@@ -9,7 +9,9 @@ import { PRELOAD_LINES, STAGE_ANNOUNCED } from '../audio/speech/fixed';
 import { createLiveRegion } from '../audio/speech/liveRegion';
 import { audioSuspended, commandRejected, confirmStop, micState } from '../audio/speech/phrases';
 import type { LatencySummary } from '../audio/synth/mapping';
-import { CHANGE_SESSION_EVENT, createBindings } from '../controls/bindings';
+import { CHANGE_SESSION_EVENT, createBindings, editable } from '../controls/bindings';
+import { createPadNav, scrollPage } from '../controls/padNav';
+import { ROUTES, navigate, toPath } from './route';
 import { createVoice, type VoiceOptions } from '../controls/voice';
 import type { Command, CommandSource, DispatchResult } from '../controls/dispatcher';
 import { createGamepadAdapter, type AdapterOptions, type Mappings } from '../input/gamepad/adapter';
@@ -75,6 +77,9 @@ export function createServices(o: ServicesOptions = {}) {
   });
   const runnerRef: { current: SessionRunner | null } = { current: null };
   let trainingMaps: Mappings = {};
+  let mappings: Mappings = {}; // saved setup (below); also counts as training inputs before the Device view reports
+  const isTrainingInput = (d: string, kind: 'axis' | 'button', i: number) =>
+    [trainingMaps, mappings].some((ms) => Object.values(ms).some((m) => m?.deviceId === d && m.kind === kind && m.index === i));
   const dispatch = (c: Command, s: CommandSource): DispatchResult => {
     if (runnerRef.current) return runnerRef.current.dispatcher.dispatch(c, s);
     announcer.say(commandRejected(c), { category: 'alerts' });
@@ -84,7 +89,7 @@ export function createServices(o: ServicesOptions = {}) {
     dispatch,
     allowed: (c) => runnerRef.current?.allowed(c) ?? false,
     onChangeSession: () => globalThis.dispatchEvent?.(new Event(CHANGE_SESSION_EVENT)),
-    isTrainingInput: (d, kind, i) => Object.values(trainingMaps).some((m) => m?.deviceId === d && m.kind === kind && m.index === i),
+    isTrainingInput,
   });
   const voice = createVoice({
     dispatch, ctor: o.voiceCtor, queryMic: o.queryMic,
@@ -93,7 +98,7 @@ export function createServices(o: ServicesOptions = {}) {
 
   // Saved device setup (ADR 0014). Only setup: results never pass through here (R-027).
   let source: Setup['source'] = 'gamepad';
-  let mappings: Mappings = {};
+  let padNav = true;
   const speech = (): SpeechSetup => ({
     enabled: Object.fromEntries(TOGGLEABLE.map((c) => [c, announcer.isEnabled(c)])) as SpeechSetup['enabled'],
     style: announcer.style, radioBlip: announcer.radioBlipChosen ? announcer.radioBlip : null,
@@ -110,7 +115,7 @@ export function createServices(o: ServicesOptions = {}) {
   };
   const st = createSetupStore({
     storage: o.storage === undefined ? browserStorage() : o.storage,
-    collect: () => ({ v: 1, source, mappings, ...bindings.list(), speech: speech(), volume: sonify.volume, tones: sonify.tones, ...(keepAlive.enabled ? {} : { keepAwake: false }) }),
+    collect: () => ({ v: 1, source, mappings, ...bindings.list(), speech: speech(), volume: sonify.volume, tones: sonify.tones, ...(keepAlive.enabled ? {} : { keepAwake: false }), ...(padNav ? {} : { padNav: false }) }),
   });
   const saved = st.saved;
   if (saved) {
@@ -119,6 +124,7 @@ export function createServices(o: ServicesOptions = {}) {
     applySpeech(saved.speech);
     sonify.setVolume(saved.volume);
     keepAlive.setEnabled(saved.keepAwake ?? true);
+    padNav = saved.padNav ?? true;
     sonify.setTones(saved.tones);
   }
   store = st;
@@ -133,6 +139,9 @@ export function createServices(o: ServicesOptions = {}) {
     /** "Keep Bluetooth audio awake" (Settings > Sound > More options). */
     get keepAwake() { return keepAlive.enabled; },
     setKeepAwake(v: boolean) { if (v !== keepAlive.enabled) { keepAlive.setEnabled(v); st.schedule(); } },
+    /** "Controller navigation" (Settings > Keys): L1/R1 change page, D-pad or free stick scrolls. */
+    get padNav() { return padNav; },
+    setPadNav(v: boolean) { if (v !== padNav) { padNav = v; st.schedule(); checkNav(); } },
     /** Something else changed (the session volume). */
     changed: () => st.schedule(),
     /** Tone style / beep sounds (Settings > Sound): applied to the session engine and saved. */
@@ -144,6 +153,8 @@ export function createServices(o: ServicesOptions = {}) {
       applySpeech(DEFAULT_SETUP.speech);
       sonify.setVolume(DEFAULT_GAIN);
       keepAlive.setEnabled(true);
+      padNav = true;
+      checkNav();
       sonify.setTones(DEFAULT_SETUP.tones);
       source = 'gamepad';
       mappings = {};
@@ -175,25 +186,55 @@ export function createServices(o: ServicesOptions = {}) {
     audioWas = s;
   });
 
-  // Command buttons work whatever the training source is: a separate, lightweight poll that
-  // only runs while a button is bound or being learned. Same device keying as the Devices panel.
-  const pads = createGamepadAdapter({
-    getGamepads: o.getGamepads ?? (() => (typeof navigator !== 'undefined' && 'getGamepads' in navigator ? navigator.getGamepads() : [])),
-    raf: o.raf,
+  // Command buttons and controller navigation work whatever the training source is: a separate,
+  // lightweight poll that runs only while a button is bound or being learned, or (navigation) while a
+  // standard-mapping pad is connected and the tab is visible. Same device keying as the Devices panel.
+  const getGamepads = o.getGamepads ?? (() => (typeof navigator !== 'undefined' && 'getGamepads' in navigator ? navigator.getGamepads() : []));
+  const pads = createGamepadAdapter({ getGamepads, raf: o.raf });
+  // Pages never change during a session (ADR 0013): wheel shift paddles are often buttons 4/5.
+  const running = () => !['IDLE', 'COMPLETE', 'ABORTED'].includes(runnerRef.current?.getSnapshot().state ?? 'IDLE');
+  const nav = createPadNav({
+    go: (d) => { const r = ROUTES[ROUTES.findIndex((x) => x.path === toPath(location.pathname)) + d]; if (r) navigate(r.path); },
+    scroll: scrollPage,
+    viewport: () => window.innerHeight,
+    isTrainingInput,
+    isCommandButton: bindings.hasButton,
+    canNavigate: () => padNav && !running() && bindings.state().learning?.kind !== 'gamepad' && !document.querySelector('dialog[open]'),
+    canScroll: () => padNav && !editable(document.activeElement),
+    reducedMotion: () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
   });
-  pads.setOnFrame(() => bindings.pollButtons(pads.snapshot().devices));
+  pads.setOnFrame(() => {
+    const ds = pads.snapshot().devices;
+    bindings.pollButtons(ds);
+    if (navNeed) nav.poll(ds);
+  });
   let polling = false;
+  let navNeed = false;
   const syncPoll = () => {
-    const need = bindings.list().buttons.length > 0 || bindings.state().learning?.kind === 'gamepad';
+    const need = navNeed || bindings.list().buttons.length > 0 || bindings.state().learning?.kind === 'gamepad';
     if (need === polling) return;
     polling = need;
     if (need) pads.start(); else pads.stop();
   };
-  /** Start watching bindings to run the command poll as needed; returns the cleanup. */
-  const watchPads = () => {
-    const off = bindings.subscribe(syncPoll);
+  let watching = false;
+  function checkNav() {
+    let standard = false;
+    try { standard = [...getGamepads()].some((p) => p?.connected !== false && p?.mapping === 'standard'); } catch { /* shown by Diagnostics */ }
+    navNeed = watching && padNav && standard && document.visibilityState !== 'hidden';
     syncPoll();
-    return () => { off(); polling = false; pads.stop(); };
+  }
+  /** Start watching bindings and pads to run the command/navigation poll as needed; returns the cleanup. */
+  const watchPads = () => {
+    watching = true;
+    const off = bindings.subscribe(syncPoll);
+    const evs = [[window, 'gamepadconnected'], [window, 'gamepaddisconnected'], [document, 'visibilitychange']] as const;
+    for (const [t, e] of evs) t.addEventListener(e, checkNav);
+    checkNav();
+    return () => {
+      off();
+      for (const [t, e] of evs) t.removeEventListener(e, checkNav);
+      watching = false; navNeed = false; polling = false; pads.stop();
+    };
   };
 
   let hook: TestHook | undefined;

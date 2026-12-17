@@ -47,7 +47,8 @@ export const CHANGE_SESSION_EVENT = 'tbt:change-session';
 const ACTIVATES = new Set(['A', 'BUTTON', 'SUMMARY']);
 const activatable = (code: string, t: unknown) =>
   (code === 'Enter' || code === 'Space') && ACTIVATES.has(String((t as { tagName?: unknown } | null)?.tagName ?? '').toUpperCase());
-const editable = (t: unknown) => {
+/** Typing target: an input, textarea, select or contenteditable (shortcuts and pad scrolling stay out). */
+export const editable = (t: unknown) => {
   const e = t as { tagName?: string; isContentEditable?: boolean } | null;
   return !!e && (e.isContentEditable === true || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.tagName ?? ''));
 };
@@ -95,6 +96,7 @@ export function createBindings(o: BindingsOptions) {
       return { ok: true };
     },
     unbindButton(deviceId: string, index: number) { buttons.delete(bkey(deviceId, index)); set({}); },
+    hasButton: (deviceId: string, index: number) => buttons.has(bkey(deviceId, index)),
     /** Replace every key and button (a saved setup). Reserved keys are skipped. */
     restore(l: { keys: { code: string; action: Action }[]; buttons: { deviceId: string; index: number; action: Action }[] }) {
       keys.clear();

@@ -69,6 +69,7 @@ describe('createServices', () => {
     const getGamepads = vi.fn(() => [pad]);
     const svc = createServices({ ...s.speech, getGamepads, raf: null });
     const stop = svc.watchPads();
+    getGamepads.mockClear(); // the connect check: no standard-mapping pad, so no navigation poll
     vi.advanceTimersByTime(100);
     expect(getGamepads).not.toHaveBeenCalled(); // no button binding, not learning: no polling
     svc.bindings.learn('stop', 'gamepad');
@@ -297,5 +298,124 @@ describe('Bluetooth keep-alive wiring (ADR 0018)', () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe('controller navigation (L1/R1 pages, D-pad/stick scroll)', () => {
+  const mk = (storage: ReturnType<typeof memStore> | null = null) => {
+    const pad = { id: 'Std', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ value: 0 })) };
+    const pads: (typeof pad | null)[] = [pad];
+    const getGamepads = vi.fn(() => pads);
+    const svc = createServices({ synth: null, getGamepads, raf: null, storage });
+    return { svc, pad, pads, getGamepads };
+  };
+  const memStore = () => {
+    const m = new Map<string, string>();
+    return { m, getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+  };
+  const press = (pad: { buttons: { value: number }[] }, i: number) => {
+    pad.buttons[i]!.value = 1; vi.advanceTimersByTime(300);
+    pad.buttons[i]!.value = 0; vi.advanceTimersByTime(300);
+  };
+  afterEach(() => { history.replaceState(null, '', '/'); document.body.innerHTML = ''; });
+
+  it('R1 goes to the next page and L1 back, stopping at the ends', () => {
+    vi.useFakeTimers();
+    const { svc, pad } = mk();
+    const off = svc.watchPads();
+    vi.advanceTimersByTime(50);
+    press(pad, 5);
+    expect(location.pathname).toBe('/device');
+    press(pad, 5); press(pad, 5); press(pad, 5); press(pad, 5);
+    expect(location.pathname).toBe('/guide'); // no wrap
+    press(pad, 4);
+    expect(location.pathname).toBe('/history');
+    off();
+  });
+
+  it('disabled while a session is running, while a modal is open, and when the setting is off', () => {
+    vi.useFakeTimers();
+    const { svc, pad } = mk();
+    const off = svc.watchPads();
+    vi.advanceTimersByTime(50);
+    svc.runnerRef.current = { getSnapshot: () => ({ state: 'ACTIVE' }) } as never;
+    press(pad, 5);
+    expect(location.pathname).toBe('/');
+    svc.runnerRef.current = { getSnapshot: () => ({ state: 'COMPLETE' }) } as never;
+    document.body.innerHTML = '<dialog open></dialog>';
+    press(pad, 5);
+    expect(location.pathname).toBe('/');
+    document.body.innerHTML = '';
+    svc.setup.setPadNav(false);
+    press(pad, 5);
+    expect(location.pathname).toBe('/');
+    svc.setup.setPadNav(true);
+    press(pad, 5);
+    expect(location.pathname).toBe('/device');
+    off();
+  });
+
+  it('a button bound as a command or mapped for training never navigates', () => {
+    vi.useFakeTimers();
+    const { svc, pad } = mk();
+    svc.bindings.bindButton('Std#0', 5, 'skip');
+    svc.setTrainingMappings({ brake: { deviceId: 'Std#0', kind: 'button', index: 4 } as never });
+    const off = svc.watchPads();
+    vi.advanceTimersByTime(50);
+    press(pad, 5); press(pad, 4);
+    expect(location.pathname).toBe('/');
+    off();
+  });
+
+  it('polls only while a standard pad is connected, the tab is visible and the setting is on', () => {
+    vi.useFakeTimers();
+    const { svc, pads, getGamepads } = mk();
+    const off = svc.watchPads();
+    vi.advanceTimersByTime(50);
+    expect(getGamepads).toHaveBeenCalled();
+    pads[0] = null;
+    window.dispatchEvent(new Event('gamepaddisconnected'));
+    getGamepads.mockClear();
+    vi.advanceTimersByTime(100);
+    expect(getGamepads).not.toHaveBeenCalled();
+    pads[0] = { id: 'Wheel', index: 0, connected: true, mapping: '', timestamp: 0, axes: [], buttons: [] };
+    window.dispatchEvent(new Event('gamepadconnected'));
+    getGamepads.mockClear();
+    vi.advanceTimersByTime(100);
+    expect(getGamepads).not.toHaveBeenCalled(); // non-standard: no navigation poll
+    off();
+  });
+
+  it('no stick scrolling while typing in an input', () => {
+    vi.useFakeTimers();
+    const scroll = vi.fn();
+    vi.stubGlobal('scrollBy', scroll);
+    const { svc, pad } = mk();
+    const off = svc.watchPads();
+    vi.advanceTimersByTime(50);
+    document.body.innerHTML = '<input id="i">';
+    document.getElementById('i')!.focus();
+    pad.axes[1] = 1;
+    vi.advanceTimersByTime(100);
+    expect(scroll).not.toHaveBeenCalled();
+    (document.activeElement as HTMLElement).blur();
+    vi.advanceTimersByTime(100);
+    expect(scroll).toHaveBeenCalled();
+    off();
+    vi.unstubAllGlobals();
+  });
+
+  it('the setting defaults on, is saved only when off, restored, and Forget turns it back on', () => {
+    vi.useFakeTimers();
+    const storage = memStore();
+    const a = mk(storage).svc;
+    expect(a.setup.padNav).toBe(true);
+    a.setup.setPadNav(false);
+    vi.advanceTimersByTime(400);
+    expect(JSON.parse(storage.m.get('tbt.setup.v1')!).padNav).toBe(false);
+    const b = mk(storage).svc;
+    expect(b.setup.padNav).toBe(false);
+    b.setup.forget();
+    expect(b.setup.padNav).toBe(true);
   });
 });

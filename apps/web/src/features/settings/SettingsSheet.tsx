@@ -1,13 +1,13 @@
 // Settings (opened from the header gear, available on every view): the Sound, Keys, Voice and Speech
 // rows, then Diagnostics, Forget saved setup and the honesty notes. Each row opens its existing
 // sheet on top (a nested modal dialog). Lives in App so a running session is never disturbed.
-import { useRef, useState } from 'react';
+import { useReducer, useRef, useState } from 'react';
 import type { Bindings } from '../../controls/bindings';
 import type { Voice } from '../../controls/voice';
 import { TOGGLEABLE, type Announcer } from '../../audio/speech/announcer';
 import type { Mappings } from '../../input/gamepad/adapter';
 import type { Setup } from '../../app/setupStore';
-import { Button, Disclosure, Sheet } from '../../ui/components';
+import { Button, Disclosure, Sheet, Switch } from '../../ui/components';
 import { toast } from '../../ui/toast';
 import { KeysPanel, SpeechPanel, VoicePanel } from '../controls/ControlsPanel';
 import { Diagnostics } from '../device/gamepad';
@@ -25,7 +25,7 @@ export type SettingsProps = {
   bindings: Bindings;
   voice: Voice;
   announcer: Announcer;
-  setup: { available: boolean; forget: () => boolean; saved: Setup | null; setMappings: (m: Mappings) => void; changed: () => void; setTones: (t: Partial<Tones>) => void; keepAwake?: boolean; setKeepAwake?: (v: boolean) => void };
+  setup: { available: boolean; forget: () => boolean; saved: Setup | null; setMappings: (m: Mappings) => void; changed: () => void; setTones: (t: Partial<Tones>) => void; keepAwake?: boolean; setKeepAwake?: (v: boolean) => void; padNav?: boolean; setPadNav?: (v: boolean) => void };
   g: GamepadState;
   hz: number | null;
   /** Check sound: the same state and session engine Device step 3 uses. */
@@ -45,6 +45,8 @@ function focusOnce(el: HTMLElement | null, flag: { current: boolean }) {
 export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup, g, hz, onForgotten, sound, sonify, audioState, getLatestFrame }: SettingsProps) {
   const [sheet, setSheet] = useState<SheetId>(null);
   const [askForget, setAskForget] = useState(false);
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  const padNav = setup.padNav ?? true;
   const focusForget = useRef(false); // back on "Forget saved setup" after the confirm closes
   const focusCancel = useRef(false); // the confirm opens on its safe choice
   const enabled = Object.fromEntries(TOGGLEABLE.map((c) => [c, announcer.isEnabled(c)])) as Parameters<typeof speechSummary>[0]['enabled'];
@@ -97,6 +99,12 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
       </Sheet>
       <Sheet title="Keys" wide open={open && sheet === 'keys'} onClose={() => { bindings.cancelLearn(); setSheet(null); }}>
         <KeysPanel bindings={bindings} />
+        {setup.setPadNav && (
+          <div className="padnav">
+            <Switch label="Controller navigation" checked={padNav} onChange={(v) => { setup.setPadNav!(v); bump(); }} />
+            {padNav && <p className="hint">L1/R1 change page. D-pad or free stick scrolls.</p>}
+          </div>
+        )}
       </Sheet>
       <Sheet title="Voice commands" open={open && sheet === 'voice'} onClose={() => setSheet(null)}>
         <VoicePanel voice={voice} />

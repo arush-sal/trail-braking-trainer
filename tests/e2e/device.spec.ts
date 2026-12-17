@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { driver, expectOnlySetupStored, fakeGamepad, closeSettings, openDeviceSheet, openSettings, setupSession } from './input';
+import { driver, expectOnlySetupStored, fakeGamepad, closeSettings, openDeviceSheet, openSettings, padPress, padSet, setupSession } from './input';
 
 // Device view (Cockpit v3 Phase C) with the session: Esc in a Device sheet closes only the sheet,
 // and a key learned in the Customize keys sheet drives the session. e2e-mode bundle (test driver).
@@ -162,4 +162,58 @@ test('Settings > Sound: a channel beep sound and the tone style persist across r
   await expect(sheet2.getByLabel('Throttle beep sound')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(again.getByText(/Classic continuous tones\./)).toBeVisible();
+});
+
+// Controller navigation (R-018, R-003): a fake standard-mapping pad. L1/R1 = buttons 4/5, D-pad down = 13.
+const current = (page: Page) => page.getByRole('navigation', { name: 'Primary' }).locator('[aria-current="page"]');
+const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
+
+test('controller: R1 goes Main > Device > Train, L1 back; focus moves to the heading', async ({ page }) => {
+  await fakeGamepad(page, { standard: true });
+  await page.goto('/');
+  await padPress(page, 5);
+  await expect(current(page)).toHaveText('Device');
+  await expect(page.locator('main > .view:not([hidden]) > h1')).toBeFocused();
+  await padPress(page, 5);
+  await expect(current(page)).toHaveText('Train');
+  await expect(page).toHaveURL(/\/train$/);
+  await padPress(page, 4);
+  await expect(current(page)).toHaveText('Device');
+});
+
+test('controller: R1 does nothing while a session is running', { tag: '@hooks' }, async ({ page }) => {
+  test.setTimeout(60_000);
+  await fakeGamepad(page, { standard: true });
+  await page.goto('/train');
+  await driver(page, 'start', { follow: true, noise: 0 });
+  await setupSession(page, { rounds: 3, rest: 5, countdown: 0, roundLength: 20 });
+  await page.keyboard.press('g');
+  await expect.poll(state(page), { timeout: 10_000 }).toMatch(/^(ACTIVE|REST)$/);
+  await padPress(page, 5);
+  await expect(current(page)).toHaveText('Train');
+  expect(RUNNING).toContain(await state(page)());
+});
+
+test('controller: a stick pushed down scrolls the page', async ({ page }) => {
+  await fakeGamepad(page, { standard: true });
+  await page.goto('/guide');
+  expect(await scrollY(page)).toBe(0);
+  await padSet(page, 'axes', 3, 1); // right stick down
+  await expect.poll(() => scrollY(page)).toBeGreaterThan(100);
+  await padSet(page, 'axes', 3, 0);
+});
+
+test('controller: with steering on the left stick X, the left stick does not scroll and the D-pad does', async ({ page }) => {
+  await fakeGamepad(page, { standard: true });
+  await page.goto('/device');
+  const card = page.getByRole('region', { name: 'Steering', exact: true });
+  await card.locator('summary', { hasText: 'Advanced' }).click();
+  await card.getByLabel('Steering device').selectOption({ index: 1 }); // axis 0 of the fake pad
+  await go(page, 'Guide');
+  await padSet(page, 'axes', 1, 1); // left stick down
+  await page.waitForTimeout(500);
+  expect(await scrollY(page)).toBe(0);
+  await padSet(page, 'axes', 1, 0);
+  await padPress(page, 13); // D-pad down
+  await expect.poll(() => scrollY(page)).toBeGreaterThan(50);
 });

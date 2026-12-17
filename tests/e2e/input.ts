@@ -21,21 +21,35 @@ export async function driver(page: Page, cmd: 'start' | 'stop' | 'set' | 'inject
 /**
  * Install a connected fake gamepad (call before page.goto). Axis 0 at 0 reads as 50% on a default
  * brake mapping; with `sweep`, axis 0 moves smoothly (a 2 s sine) so traces have shape. With `resting`,
- * the timestamp never changes (a pedal at rest on Chrome/Linux reports nothing new).
+ * the timestamp never changes (a pedal at rest on Chrome/Linux reports nothing new). With `standard`, it
+ * reports the standard mapping and 17 buttons (L1/R1 = 4/5, D-pad 12-15).
  */
-export async function fakeGamepad(page: Page, { axes = [0, 0, 0, 0], sweep = false, resting = false } = {}) {
-  await page.addInitScript(([initial, sw, rest]) => {
+export async function fakeGamepad(page: Page, { axes = [0, 0, 0, 0], sweep = false, resting = false, standard = false } = {}) {
+  await page.addInitScript(([initial, sw, rest, std]) => {
     const t0 = performance.now();
     const w = window as unknown as Win;
-    w.__fakePad = { axes: initial, buttons: [0, 0, 0, 0], sweep: sw };
+    w.__fakePad = { axes: initial, buttons: Array(std ? 17 : 4).fill(0), sweep: sw };
     const pad = () => ({
-      id: 'Test pad (Vendor: 1234 Product: 5678)', index: 0, connected: true, mapping: '', timestamp: rest ? t0 : performance.now(),
+      id: 'Test pad (Vendor: 1234 Product: 5678)', index: 0, connected: true, mapping: std ? 'standard' : '', timestamp: rest ? t0 : performance.now(),
       axes: w.__fakePad.sweep ? [Math.sin(performance.now() / 318), ...w.__fakePad.axes.slice(1)] : [...w.__fakePad.axes],
       buttons: w.__fakePad.buttons.map((v) => ({ value: v, pressed: v > 0.5, touched: v > 0 })),
       vibrationActuator: null,
     });
     Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, value: () => [pad(), null, null, null] });
-  }, [axes, sweep, resting] as const);
+  }, [axes, sweep, resting, standard] as const);
+}
+
+/** Set the fake pad's button or axis value (fakeGamepad must be installed). */
+export async function padSet(page: Page, kind: 'buttons' | 'axes', index: number, value: number) {
+  await page.evaluate(([k, i, v]) => { (window as unknown as Win).__fakePad[k as 'buttons' | 'axes'][i as number] = v as number; }, [kind, index, value] as const);
+}
+
+/** Press and release a fake pad button, held long enough for the poll to see both edges. */
+export async function padPress(page: Page, index: number) {
+  await padSet(page, 'buttons', index, 1);
+  await page.waitForTimeout(120);
+  await padSet(page, 'buttons', index, 0);
+  await page.waitForTimeout(300); // past the navigation debounce
 }
 
 /** On Device (Direct Device source): map Brake to axis 0 of the fake pad (card > Advanced) and wait for a live reading. */

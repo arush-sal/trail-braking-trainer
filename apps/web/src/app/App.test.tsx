@@ -162,6 +162,19 @@ describe('App navigation', () => {
     }
   });
 
+  it('Settings > Keys: "Controller navigation" is on by default with a one-line hint, and turns off', () => {
+    render(<App />);
+    fireEvent.click(within(screen.getByRole('banner')).getByRole('button', { name: 'Settings' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Settings' })).getByRole('button', { name: 'Customize keys' }));
+    const keys = within(screen.getByRole('dialog', { name: 'Keys' }));
+    const sw = keys.getByRole('switch', { name: 'Controller navigation' });
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    expect(keys.getByText('L1/R1 change page. D-pad or free stick scrolls.')).toBeTruthy();
+    fireEvent.click(sw);
+    expect(sw.getAttribute('aria-checked')).toBe('false');
+    expect(keys.queryByText(/L1\/R1 change page/)).toBeNull();
+  });
+
   it('an unknown path renders Main, not a blank page', () => {
     at('/no-such-page');
     render(<App />);

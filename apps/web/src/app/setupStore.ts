@@ -34,6 +34,8 @@ export type Setup = {
   volume: number;
   /** "Keep Bluetooth audio awake" (ADR 0018). Absent = on; saved only when the user turned it off. */
   keepAwake?: boolean;
+  /** Controller navigation, L1/R1 pages and D-pad/stick scroll (Settings > Keys). Absent = on; saved only when off. */
+  padNav?: boolean;
   /** Tone style and per-channel beep sounds. Absent in setups saved before Pulse (migrated on load). */
   tones: Tones;
 };
@@ -79,8 +81,9 @@ export function parseSetup(raw: string | null): Setup | null {
   let d: unknown;
   if (raw === null || raw.length > MAX_BYTES) return null;
   try { d = JSON.parse(raw); } catch { return null; }
-  if (!obj(d, ['v', 'source', 'mappings', 'keys', 'buttons', 'speech', 'volume'], ['keepAwake', 'tones']) || d.v !== 1) return null;
+  if (!obj(d, ['v', 'source', 'mappings', 'keys', 'buttons', 'speech', 'volume'], ['keepAwake', 'tones', 'padNav']) || d.v !== 1) return null;
   if (d.keepAwake !== undefined && !bool(d.keepAwake)) return null;
+  if (d.padNav !== undefined && !bool(d.padNav)) return null;
   if (d.source !== 'gamepad' && d.source !== 'gt7') return null;
   const maps = d.mappings;
   if (!obj(maps, [], ['brake', 'steering', 'throttle']) || !Object.values(maps).every(mapping)) return null;

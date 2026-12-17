@@ -375,3 +375,27 @@ ADR 0012 rule that the session and audio keep running on other views.
   `announcer.test.ts` (`stopNormal`). E2E: `train.spec.ts` (scroll out pauses
   and no tones are scheduled; back in view: note, still paused, Space resumes;
   another view pauses, the Settings sheet does not).
+
+## Amendment: controller navigation (R-018, R-003)
+
+- **Decision.** On a standard-mapping gamepad, L1/R1 (buttons 4/5) move to the
+  previous/next top-bar view (no wrap, once per press, 250 ms debounce) and
+  focus its heading, like a nav link. The D-pad (12/13, 15% of the viewport per
+  press, auto-repeat) and each stick (Y only, 0.25 deadzone, about 1200 px/s at
+  full deflection; whole steps under reduced motion) scroll the page, or the
+  top open sheet. A candidate with any axis or button mapped as a training
+  input (steering, brake or throttle) never scrolls; buttons that are training
+  inputs or command buttons never navigate. Settings > Keys has a
+  "Controller navigation" switch (default on, saved only when off).
+- **Safety.** L1/R1 do nothing while a session runs (PREPARE, COUNTDOWN,
+  ACTIVE, REST, PAUSED): many wheels report their shift paddles as buttons 4/5,
+  and leaving Train would trip the out-of-view pause mid-drive. Nothing is
+  shown. They also do nothing while a modal sheet is open (nav links are inert
+  then) or a gamepad button is being learned. Scrolling stays allowed during a
+  session; the out-of-view pause covers the chart leaving the view.
+- **Scope.** Standard mapping only: non-standard devices (many wheels) have no
+  known L1/R1 or D-pad index; a later "learn" option can add them. It runs in
+  the command-button poll (services), only while a standard pad is connected
+  and the tab is visible; the training input path is untouched.
+- **Evidence.** Unit: `padNav.test.ts`, `services.test.ts`, `App.test.tsx`.
+  E2E (fake standard pad, not hardware): `device.spec.ts`.

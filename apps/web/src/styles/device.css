@@ -149,7 +149,7 @@
 /* More options: session latency tiles, then one short card per audition check, two columns */
 .sndmore { display: grid; gap: var(--s6); max-width: 1100px; }
 .sndmore__lat { display: grid; gap: var(--s3); }
-.sndmore__keep { display: grid; gap: var(--s2); }
+.sndmore__keep, .padnav { display: grid; gap: var(--s2); }
 .sndmore__cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); align-items: start; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: var(--s2); margin: 0; }
 .tile { display: grid; gap: 2px; align-content: start; padding: var(--s3) var(--s4); border-radius: var(--r-control); background: var(--sunken); }
