@@ -241,6 +241,8 @@ describe('grammar', () => {
     expect(parseCommand(' done ')).toBe('complete');
     expect(parseCommand('skip round')).toBe('skip');
     expect(parseCommand('Resume')).toBe('resume');
+    expect(parseCommand('retry')).toBe('retry');
+    expect(parseCommand('Retry round.')).toBe('retry');
     expect(parseCommand('pause')).toBe('pause');
     expect(parseCommand('stop')).toBe('stop');
   });

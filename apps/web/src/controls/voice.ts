@@ -30,7 +30,7 @@ export type VoiceEvent =
 export const GRAMMAR: Record<string, Command> = {
   start: 'start', pause: 'pause', resume: 'resume', continue: 'resume',
   done: 'complete', complete: 'complete', 'complete round': 'complete',
-  skip: 'skip', 'skip round': 'skip', stop: 'stop', 'stop session': 'stop',
+  skip: 'skip', 'skip round': 'skip', retry: 'retry', 'retry round': 'retry', stop: 'stop', 'stop session': 'stop',
 };
 const CONFIRM = new Set(['confirm', 'yes']);
 export const parseCommand = (s: string): Command | null =>

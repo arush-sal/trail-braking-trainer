@@ -56,6 +56,11 @@ time-ordered frames and fresh detectors per session.
   docs/metric-definitions.md.
 - Primary-change events are stamped with the call time, not the exact phase
   boundary.
+- 2026-12-17: `command("retry")` and the outcome `retried` were added
+  (docs/session-lifecycle.md, Retry round). They are additive: no existing
+  command, field or outcome changed meaning, and the API has no minor version,
+  so `apiVersion` stays 1. A client that does not know `retried` sees an
+  unscored attempt (every metric N/A with a reason), as for `aborted`.
 
 ## Evidence / validation
 - `go -C core test ./api ./engine ./session`.

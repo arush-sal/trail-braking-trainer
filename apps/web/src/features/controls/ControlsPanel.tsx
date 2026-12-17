@@ -102,7 +102,7 @@ export function VoicePanel({ voice }: { voice: Voice }) {
         Voice recognition is done by your browser and may be sent to a remote service, depending on the browser
         and its settings. It is not guaranteed to work offline or in every browser.
       </p>
-      <p className="vcmds"><span className="label">Say</span> {['start', 'pause', 'resume', 'done', 'skip', 'stop'].map((c) => <kbd key={c} className="kbd">{c}</kbd>)} <span className="hint">(say stop twice to confirm)</span></p>
+      <p className="vcmds"><span className="label">Say</span> {['start', 'pause', 'resume', 'done', 'skip', 'retry', 'stop'].map((c) => <kbd key={c} className="kbd">{c}</kbd>)} <span className="hint">(say stop twice to confirm)</span></p>
       {voice.supported && (voice.locality === 'on-device-requested' ? (
         <p className="hint">On-device recognition is requested for the active recognizer. Your browser decides the final processing; this is not an offline guarantee.</p>
       ) : (

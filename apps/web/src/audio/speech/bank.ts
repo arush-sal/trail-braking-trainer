@@ -30,6 +30,7 @@ export const BANK = {
   sourceLost: [() => 'Input source lost.', () => 'Input source lost. Check the device.', () => 'Input source lost. Check the connection.'],
   sourceRestored: [() => 'Input source restored.', () => 'Input source restored. Back with you.', () => 'Input source restored. Carry on.'],
   stopped: [() => 'Session stopped.', () => 'Session stopped. Standing down.', () => "Session stopped. That's it for now."],
+  retrying: [(a) => `Retrying round ${a.n}.`, (a) => `Again, round ${a.n}.`, (a) => `Once more, round ${a.n}.`],
   paused: [() => 'Paused.', () => 'Paused. Take your time.', () => 'Paused. Holding here.'],
   resumed: [() => 'Resumed.', () => 'Resumed. Back to it.', () => 'Resumed. Here we go.'],
   rejected: [(a) => `Cannot ${a.cmd} now.`, (a) => `Cannot ${a.cmd} right now.`, (a) => `Cannot ${a.cmd} at this point.`],

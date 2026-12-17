@@ -11,6 +11,8 @@ export const exercise = (e: { name: string; rounds?: number; restSec?: number })
 export const countdown = (n: number) => (n <= 0 ? 'Go' : String(n));
 /** Before every round's countdown (sessionRunner lead-in). */
 export const getReady = () => 'Get ready';
+/** Retry round (sessionRunner): before its Get ready. */
+export const retrying = (n: number) => `Retrying round ${n}.`;
 export const stage = (label: string) => `Next, ${label}.`;
 export const round = (r: { n: number; outcome: 'complete' | 'skipped' | 'invalid'; reason?: string }) =>
   r.outcome === 'invalid' ? `Round ${r.n} invalid.${r.reason ? ` ${cap(r.reason)}.` : ''}` : `Round ${r.n} ${r.outcome}.`;

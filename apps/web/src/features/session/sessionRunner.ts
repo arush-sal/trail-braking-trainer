@@ -43,10 +43,14 @@ export type RunnerOptions = {
   trace?: (t: { alert: AudioAlert } | { say: string } | { event: SessionEvent }) => void;
 };
 
-/** held: paused by the runner while the core is not PAUSED (a held round-1 lead-in, or a source restore held out of view). */
-export type RunnerSnapshot = Snapshot & { held?: boolean };
+/**
+ * held: paused by the runner while the core is not PAUSED (a held round-1 lead-in, or a source restore held out of view).
+ * retrying: the Retry round lead-in is playing; the core is still PAUSED (the attempt frozen) but the runner reports the
+ * Get ready stage (state PREPARE) so the hero shows Get ready with Pause and Stop, like the round-1 lead-in.
+ */
+export type RunnerSnapshot = Snapshot & { held?: boolean; retrying?: boolean };
 /** Paused for the controls (they show Resume): the core is PAUSED, or the runner holds the session. */
-export const isPaused = (s: RunnerSnapshot) => s.state === 'PAUSED' || s.held === true;
+export const isPaused = (s: RunnerSnapshot) => (s.state === 'PAUSED' && !s.retrying) || s.held === true;
 const AXES: Axis[] = ['brake', 'steering', 'throttle'];
 /**
  * Spoken countdown (owner request): a short pause, "Get ready", a beat, the core countdown (3, 2, 1
@@ -62,6 +66,12 @@ export const LEAD_PAUSE_MS = 375;
 export const GET_READY_MS = 900;
 export const LEAD_BEAT_MS = 500;
 export const LEAD_IN_MS = LEAD_PAUSE_MS + GET_READY_MS + LEAD_BEAT_MS;
+/**
+ * Retry round: "Retrying round N." gets this slot, then Get ready and the beat, then the core retry (a fresh
+ * countdown for the same round, with its Go). The core stays PAUSED until then, so nothing is discarded if the
+ * lead-in is cancelled (pause, stop, source loss).
+ */
+export const RETRY_LINE_MS = 1500;
 /** "Go!" sounds this long before the round starts (the "1" light). */
 export const GO_BEFORE_START_MS = 1000;
 /** A Go that missed its timer (COUNTDOWN and ACTIVE reported in one batch) still plays if lights out was at most this long ago; later it would be stale. */
@@ -73,17 +83,18 @@ const DEFAULT_COUNTDOWN_MS = 3000;
 const RESTORE_FRAMES = 3;
 const RUNNING: SessionState[] = ['COUNTDOWN', 'ACTIVE', 'REST', 'PAUSED'];
 const SOUNDING: SessionState[] = ['COUNTDOWN', 'ACTIVE', 'REST'];
-const CORE: Record<Command, CoreCommand> = { start: 'start', pause: 'pause', resume: 'resume', complete: 'completeRound', skip: 'skipRound', stop: 'stop' };
+const CORE: Record<Command, CoreCommand> = { start: 'start', pause: 'pause', resume: 'resume', complete: 'completeRound', skip: 'skipRound', stop: 'stop', retry: 'retry' };
 const ALLOWED: Record<Command, SessionState[]> = {
   start: ['IDLE', 'PREPARE', 'COMPLETE', 'ABORTED'],
   pause: ['COUNTDOWN', 'ACTIVE', 'REST'],
   resume: ['PAUSED'],
   complete: ['ACTIVE'], // the core still rejects it for timed rounds -> spoken feedback
   skip: ['COUNTDOWN', 'ACTIVE'],
+  retry: ['COUNTDOWN', 'ACTIVE', 'PAUSED'], // not REST: no attempt to redo yet (the core also restarts from PAUSED-in-REST)
   stop: ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'REST', 'PAUSED', 'SOURCE_LOST'],
 };
 const OUTCOME: Record<Outcome, 'complete' | 'skipped' | 'invalid' | null> = {
-  completedTimed: 'complete', completedAuto: 'complete', completedManual: 'complete', skipped: 'skipped', invalidSourceLost: 'invalid', aborted: null,
+  completedTimed: 'complete', completedAuto: 'complete', completedManual: 'complete', skipped: 'skipped', invalidSourceLost: 'invalid', aborted: null, retried: null,
 };
 
 export function createSessionRunner(o: RunnerOptions) {
@@ -116,6 +127,9 @@ export function createSessionRunner(o: RunnerOptions) {
   let timers: ReturnType<typeof setTimeout>[] = [];
   let leadIn: 'getReady' | 'held' | null = null;
   let firstLead = false; // the pending lead-in ends with the core start
+  let retryLead = false; // the pending lead-in ends with the core retry (the core is PAUSED meanwhile)
+  let retryPausing = false; // the core pause a retry from COUNTDOWN/ACTIVE issues first: no "Paused" line
+  let retryIssued = false; // the core retry is running: its PAUSED -> COUNTDOWN is a fresh countdown, not a resume
   let heldBy: 'pause' | 'loss' | null = null;
   let restEnd = 0;
   let countdownEnd = 0;
@@ -132,7 +146,7 @@ export function createSessionRunner(o: RunnerOptions) {
     announcer.stopCountdown?.();
     if (goPending) { goPending = false; goFired = false; }
   };
-  const cancelLead = () => { timers.forEach(clearTimeout); timers = []; firstLead = false; heldBy = null; leadIn = null; };
+  const cancelLead = () => { timers.forEach(clearTimeout); timers = []; firstLead = false; retryLead = false; heldBy = null; leadIn = null; };
   const sayGetReady = () => { leadIn = 'getReady'; speak(say.getReady(), { category: 'countdown', interrupt: true }); };
   const speakGo = () => { goFired = true; goPending = true; speak(line('go', say.countdown(0)), { category: 'countdown', interrupt: true, tone: 'go' }); };
   function leadInStart() {
@@ -147,8 +161,39 @@ export function createSessionRunner(o: RunnerOptions) {
       if (r.error) { lastError = r.error; failures++; speak(commandFailed('start', r.error), { category: 'alerts' }); }
     });
   }
-  /** Pause now: a round-1 lead-in is held (the core is still in PREPARE); otherwise the core pauses. Throws on a core error. */
+  /** Retry round: (pause the core,) say it, Get ready, a beat, then the core retry. Throws on a core error. */
+  function retryNow() {
+    const s = bridge.getSnapshot();
+    if (s.state !== 'PAUSED') {
+      retryPausing = true;
+      try {
+        const r = bridge.command('pause');
+        if (r.error) throw new Error(r.error);
+      } finally { retryPausing = false; }
+    }
+    cancelLead();
+    dropCountdownLines();
+    retryLead = true;
+    leadIn = 'getReady';
+    speak(line('retrying', say.retrying(s.round), { n: s.round }), { category: 'countdown', interrupt: true });
+    later(RETRY_LINE_MS, sayGetReady);
+    later(RETRY_LINE_MS + GET_READY_MS + LEAD_BEAT_MS, () => {
+      cancelLead();
+      retryIssued = true;
+      try {
+        const r = bridge.command('retry');
+        if (r.error) { lastError = r.error; failures++; speak(commandFailed('retry', r.error), { category: 'alerts' }); }
+      } finally { retryIssued = false; }
+    });
+  }
+  /** Pause now: a round-1 lead-in is held (the core is still in PREPARE); a retry lead-in is cancelled (the core is already PAUSED); otherwise the core pauses. Throws on a core error. */
   function pauseNow() {
+    if (retryLead) {
+      cancelLead();
+      dropCountdownLines();
+      sayPaused();
+      return;
+    }
     if (firstLead) {
       hold('pause');
       sayPaused();
@@ -231,7 +276,7 @@ export function createSessionRunner(o: RunnerOptions) {
         else if (e.to !== 'PAUSED') outOfView = false;
         if (e.to !== 'SOURCE_LOST') restoreHeld = false;
         if (e.to === 'PAUSED') pausedAt = e.atMs;
-        if (e.to === 'COUNTDOWN') scheduleCues(e.atMs, e.from === 'PAUSED');
+        if (e.to === 'COUNTDOWN') scheduleCues(e.atMs, e.from === 'PAUSED' && !retryIssued);
         if (e.to === 'REST') {
           restEnd = e.from === 'PAUSED' ? restEnd + e.atMs - pausedAt : e.atMs + restMs();
           leadInRest(e.atMs);
@@ -242,8 +287,8 @@ export function createSessionRunner(o: RunnerOptions) {
           speak(line('sourceLost', say.sourceLost()), { priority: 'critical' });
         } else if (e.from === 'SOURCE_LOST' && e.to !== 'ABORTED') speak(line('sourceRestored', say.sourceRestored()), { priority: 'critical' });
         else if (e.to === 'ABORTED') speak(line('stopped', say.stopped()), { priority: 'critical' });
-        else if (e.to === 'PAUSED') sayPaused();
-        else if (e.from === 'PAUSED') speak(line('resumed', say.resumed()), { category: 'instructions' });
+        else if (e.to === 'PAUSED') { if (!retryPausing) sayPaused(); }
+        else if (e.from === 'PAUSED' && !retryIssued) speak(line('resumed', say.resumed()), { category: 'instructions' });
         return;
       default: return; // primaryChanged: the planner follows snapshot.primary
     }
@@ -355,7 +400,7 @@ export function createSessionRunner(o: RunnerOptions) {
   // Start needs a valid, settled setup (configure(null) while the drill is invalid or validation is pending).
   const allowed = (cmd: Command) => {
     // Round-1 lead-in: pause holds it; Start/Resume run it again (the core is still in PREPARE).
-    if (firstLead) return cmd === 'pause' || cmd === 'stop';
+    if (firstLead || retryLead) return cmd === 'pause' || cmd === 'stop';
     if (heldBy && (cmd === 'resume' || cmd === 'start')) return setup !== null || cmd === 'resume';
     if (restoreHeld && cmd === 'resume') return true;
     return ALLOWED[cmd].includes(bridge.getSnapshot().state) && (cmd !== 'start' || setup !== null);
@@ -369,6 +414,7 @@ export function createSessionRunner(o: RunnerOptions) {
       lastError = '';
       try {
         if (cmd === 'pause') return pauseNow();
+        if (cmd === 'retry') return retryNow();
         if (cmd === 'resume' && restoreHeld) {
           // Back from out of view: the normal restored path (a fresh countdown) if the input is back; else the core restores by itself when it returns.
           restoreHeld = false;
@@ -412,6 +458,7 @@ export function createSessionRunner(o: RunnerOptions) {
     /** The core snapshot; held marks a runner hold (round-1 lead-in, or a restore held out of view): controls show Resume (isPaused). */
     getSnapshot: (): RunnerSnapshot => {
       const snap = bridge.getSnapshot();
+      if (retryLead) return { ...snap, state: 'PREPARE', retrying: true };
       return leadIn === 'held' || (restoreHeld && snap.state === 'SOURCE_LOST') ? { ...snap, held: true } : snap;
     },
     /**

@@ -2,18 +2,18 @@ import type { Command, CommandSource, DispatchResult } from './dispatcher';
 
 /** 'togglePause' resolves to pause or resume from the current state. */
 export type Action = Command | 'togglePause';
-export const ACTIONS: Action[] = ['start', 'togglePause', 'pause', 'resume', 'complete', 'skip', 'stop'];
+export const ACTIONS: Action[] = ['start', 'togglePause', 'pause', 'resume', 'complete', 'skip', 'retry', 'stop'];
 export const ACTION_LABEL: Record<Action, string> = {
   start: 'Start', togglePause: 'Pause / resume', pause: 'Pause', resume: 'Resume',
-  complete: 'Complete round', skip: 'Skip round', stop: 'Stop session',
+  complete: 'Complete round', skip: 'Skip round', retry: 'Retry round', stop: 'Stop session',
 };
 
 /**
  * Default keyboard map (KeyboardEvent.code, layout independent). None is browser-reserved.
- * Space toggles pause/resume, G = "go"/start, Enter completes the round, S skips, Escape stops.
+ * Space toggles pause/resume, G = "go"/start, Enter completes the round, S skips, R retries the round, Escape stops.
  * No default gamepad buttons: button layouts are device specific, so the user learns them.
  */
-export const DEFAULT_KEYS: Record<string, Action> = { Space: 'togglePause', KeyG: 'start', Enter: 'complete', KeyS: 'skip', Escape: 'stop' };
+export const DEFAULT_KEYS: Record<string, Action> = { Space: 'togglePause', KeyG: 'start', Enter: 'complete', KeyS: 'skip', KeyR: 'retry', Escape: 'stop' };
 
 const PRESS = 0.5;
 // Keys that would fight the browser/OS or are modifiers only. Escape keeps its default (stop) binding but is

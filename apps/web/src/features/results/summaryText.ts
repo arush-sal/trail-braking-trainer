@@ -7,7 +7,7 @@ import type { Metric, Outcome, RoundResult, SessionResults } from '../../wasm/se
 const AXES: Axis[] = ['brake', 'steering', 'throttle'];
 const OUTCOME_WORDS: Record<Outcome, string> = {
   completedTimed: 'completed', completedAuto: 'completed', completedManual: 'completed',
-  skipped: 'skipped', invalidSourceLost: 'invalid, input source lost', aborted: 'stopped',
+  skipped: 'skipped', invalidSourceLost: 'invalid, input source lost', aborted: 'stopped', retried: 'retried, discarded',
 };
 const MAE = ['accuracy.mae', 'accuracy.shapeMae', 'consistency.accuracy.mae'];
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1);

@@ -94,7 +94,7 @@ export function roundCue(res: SessionResults, round: number): Cue | null {
     let streak = 0;
     for (let j = i; j >= 0; j--) {
       const p = rounds[j]!;
-      if (p.outcome === 'invalidSourceLost') continue; // not the driver's doing; a retry follows
+      if (p.outcome === 'invalidSourceLost' || p.outcome === 'retried') continue; // a redo of the same round follows
       if (!completed(p) || !isClean(stats(p))) break;
       streak++;
     }

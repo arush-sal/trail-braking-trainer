@@ -15,7 +15,7 @@ function setup(over: { allowed?: (c: string) => boolean; training?: (d: string, 
 
 describe('keyboard', () => {
   it('has documented defaults', () => {
-    expect(DEFAULT_KEYS).toEqual({ Space: 'togglePause', KeyG: 'start', Enter: 'complete', KeyS: 'skip', Escape: 'stop' });
+    expect(DEFAULT_KEYS).toEqual({ Space: 'togglePause', KeyG: 'start', Enter: 'complete', KeyS: 'skip', KeyR: 'retry', Escape: 'stop' });
   });
   it('dispatches mapped keys with source keyboard and prevents default', () => {
     const { b, dispatch } = setup();
@@ -28,6 +28,13 @@ describe('keyboard', () => {
     const { b, dispatch } = setup();
     b.handleKey(key('KeyS'));
     expect(dispatch).toHaveBeenCalledWith('skip', 'keyboard');
+  });
+  it('R retries the round (free by default, not reserved)', () => {
+    const { b, dispatch } = setup();
+    expect(b.handleKey(key('KeyR'))).toBe(true);
+    expect(dispatch).toHaveBeenCalledWith('retry', 'keyboard');
+    expect(b.bindKey('KeyR', 'retry')).toEqual({ ok: true });
+    expect(b.handleKey(key('KeyR', { ctrlKey: true }))).toBe(false); // Ctrl+R stays the browser's reload
   });
   it('togglePause resolves to pause or resume from state', () => {
     let paused = false;

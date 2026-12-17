@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GET_READY_MS, LEAD_BEAT_MS, LEAD_IN_MS, LEAD_PAUSE_MS, createSessionRunner, isPaused, type RunnerBridge } from './sessionRunner';
+import { GET_READY_MS, LEAD_BEAT_MS, LEAD_IN_MS, LEAD_PAUSE_MS, RETRY_LINE_MS, createSessionRunner, isPaused, type RunnerBridge } from './sessionRunner';
 import type { Result, RoundResult, SessionConfig, SessionEvent, SessionResults, Snapshot } from '../../wasm/sessionBridge';
 import { fixture } from '../results/fixtures';
 import type { AudioAlert, AudioScene } from '../../audio/sonify/types';
@@ -14,7 +14,7 @@ const frame = (t: number, v: { brake?: number | null; steering?: number | null; 
 });
 const base: Snapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
 
-function setup(opts: { commandError?: string; startError?: string; results?: SessionResults; style?: VoiceStyle | null; seed?: number; manual?: boolean } = {}) {
+function setup(opts: { react?: (c: string) => [SessionEvent[], Partial<Snapshot>] | void; commandError?: string; startError?: string; results?: SessionResults; style?: VoiceStyle | null; seed?: number; manual?: boolean } = {}) {
   let snap = base;
   let now = 1000;
   const subs = new Set<(b: { events: SessionEvent[]; snapshot: Snapshot }) => void>();
@@ -24,7 +24,8 @@ function setup(opts: { commandError?: string; startError?: string; results?: Ses
   const ok = (): Result => ({ apiVersion: 1, events: [] });
   const bridge: RunnerBridge = {
     pushFrame: (f) => void pushed.push(f),
-    command: (c) => (commands.push(c), opts.commandError ? { ...ok(), error: opts.commandError } : ok()),
+    // react: the events the real bridge publishes synchronously inside command().
+    command: (c) => { commands.push(c); const r = opts.react?.(c); if (r) step(...r); return opts.commandError ? { ...ok(), error: opts.commandError } : ok(); },
     start: (cfg) => (starts.push(cfg), opts.startError ? { ...ok(), error: opts.startError } : ((snap = { ...snap, state: 'PREPARE' }), ok())),
     getSnapshot: () => snap,
     subscribe: (fn) => (subs.add(fn as never), () => void subs.delete(fn as never)),
@@ -294,6 +295,95 @@ describe('sessionRunner commands', () => {
     expect(s.starts[0]!.availableAxes).toEqual(['brake', 'throttle']);
     expect(s.texts()).toEqual(['Cannot start. Steering not available from this source.']);
     expect(s.runner.lastError).toMatch(/steering: not available/);
+  });
+});
+
+describe('sessionRunner retry (discard the attempt, restart the round)', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const cfg = { name: 'Brake hold', audioMode: 'dual' as const, config: { drill: { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], phases: [], rounds: 8, restMs: 5000 } } } as never;
+  const countdowns = (s: ReturnType<typeof setup>) => s.said.filter((x) => x.opt?.category === 'countdown').map((x) => x.text);
+  // The core as the real bridge reports it: pause -> PAUSED, retry -> retried attempt + a fresh COUNTDOWN, stop -> ABORTED.
+  const core = (state: Snapshot['state']) => (c: string): [SessionEvent[], Partial<Snapshot>] | void => {
+    const from = state;
+    if (c === 'pause') return state = 'PAUSED', [[{ kind: 'stateChanged', atMs: 1000, from, to: 'PAUSED' }], { state }];
+    if (c === 'retry') return state = 'COUNTDOWN', [[
+      { kind: 'roundEnded', atMs: 9000, round: 3, outcome: 'retried' },
+      { kind: 'stateChanged', atMs: 9000, from, to: 'COUNTDOWN' },
+      { kind: 'countdown', atMs: 9000, round: 3, remaining: 3 },
+    ], { state }];
+    if (c === 'stop') return state = 'ABORTED', [[{ kind: 'stateChanged', atMs: 1000, from, to: 'ABORTED' }], { state }];
+  };
+  function at(state: Snapshot['state'], style?: VoiceStyle) {
+    const s = setup({ style, react: core(state) });
+    s.runner.configure(cfg);
+    s.runner.pushFrame(frame(1000));
+    s.step([], { ...active, state, round: 3, rounds: 8, roundsDone: 2 });
+    s.said.length = 0;
+    return s;
+  }
+
+  it('paused: "Retrying round 3.", Get ready, a beat, then the core retry; a fresh countdown with Go, never "Resumed"', () => {
+    const s = at('PAUSED');
+    expect(s.runner.allowed('retry')).toBe(true);
+    expect(s.runner.dispatcher.dispatch('retry', 'ui')).toEqual({ ok: true });
+    expect(s.commands).toEqual([]); // the core stays PAUSED (attempt frozen) through the lead-in
+    expect(s.texts()).toEqual(['Retrying round 3.']);
+    expect(s.said[0]!.opt).toMatchObject({ category: 'countdown', interrupt: true });
+    expect(s.runner.leadIn).toBe('getReady');
+    const shown = s.runner.getSnapshot();
+    expect(shown).toMatchObject({ state: 'PREPARE', retrying: true, round: 3 }); // the Get ready stage, not the paused hero
+    expect(isPaused(shown)).toBe(false);
+    expect(s.runner.allowed('resume')).toBe(false);
+    expect(s.runner.allowed('retry')).toBe(false);
+    expect(s.runner.allowed('pause')).toBe(true);
+    vi.advanceTimersByTime(RETRY_LINE_MS);
+    expect(countdowns(s)).toEqual(['Retrying round 3.', 'Get ready']);
+    vi.advanceTimersByTime(GET_READY_MS + LEAD_BEAT_MS - 1);
+    expect(s.commands).toEqual([]);
+    s.setNow(9000);
+    s.runner.pushFrame(frame(9000)); // the input stays live (the injected clock does not follow the fake timers)
+    vi.advanceTimersByTime(1);
+    expect(s.commands).toEqual(['retry']);
+    expect(s.runner.leadIn).toBeNull();
+    expect(s.runner.getSnapshot()).toMatchObject({ state: 'COUNTDOWN', round: 3 });
+    expect(s.alerts.map((a) => a.kind)).not.toContain('round-end'); // a discarded attempt is not a finished round
+    expect(s.texts()).toEqual(['Retrying round 3.', 'Get ready']);
+    vi.advanceTimersByTime(2000); // the "1" light of a full 3 s countdown
+    expect(countdowns(s)).toEqual(['Retrying round 3.', 'Get ready', 'Go']);
+  });
+
+  it('running (R pressed in ACTIVE or COUNTDOWN): pauses the core first, without saying Paused, then the same lead-in', () => {
+    for (const state of ['ACTIVE', 'COUNTDOWN'] as const) {
+      const s = at(state);
+      expect(s.runner.dispatcher.dispatch('retry', 'keyboard')).toEqual({ ok: true });
+      expect(s.commands).toEqual(['pause']);
+      expect(s.texts()).toEqual(['Retrying round 3.']);
+      vi.advanceTimersByTime(RETRY_LINE_MS + GET_READY_MS + LEAD_BEAT_MS);
+      expect(s.commands).toEqual(['pause', 'retry']);
+    }
+  });
+
+  it('pause during the lead-in cancels it (still paused, attempt kept); stop aborts; not offered in REST, a held lead-in or SOURCE_LOST', () => {
+    const s = at('PAUSED');
+    s.runner.dispatcher.dispatch('retry', 'ui');
+    expect(s.runner.dispatcher.dispatch('pause', 'ui')).toEqual({ ok: true });
+    expect(s.texts()).toEqual(['Retrying round 3.', 'Paused.']);
+    expect(s.runner.leadIn).toBeNull();
+    expect(isPaused(s.runner.getSnapshot())).toBe(true);
+    vi.advanceTimersByTime(10_000);
+    expect(s.commands).toEqual([]); // nothing was discarded
+    const t = at('PAUSED');
+    t.runner.dispatcher.dispatch('retry', 'ui');
+    t.runner.dispatcher.dispatch('stop', 'ui');
+    expect(t.commands).toEqual(['stop']);
+    for (const st of ['REST', 'SOURCE_LOST', 'PREPARE', 'IDLE', 'COMPLETE'] as const) expect(at(st).runner.allowed('retry')).toBe(false);
+  });
+
+  it('Engineer says the round too', () => {
+    const s = at('PAUSED', 'engineer');
+    s.runner.dispatcher.dispatch('retry', 'voice');
+    expect(s.texts()[0]).toMatch(/round 3\.$/);
   });
 });
 

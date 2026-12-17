@@ -22,8 +22,8 @@ export type TbtApi = {
 };
 
 export type SessionState = 'IDLE' | 'PREPARE' | 'COUNTDOWN' | 'ACTIVE' | 'REST' | 'PAUSED' | 'SOURCE_LOST' | 'COMPLETE' | 'ABORTED';
-export type Outcome = 'completedTimed' | 'completedAuto' | 'completedManual' | 'skipped' | 'invalidSourceLost' | 'aborted';
-export type Command = 'start' | 'pause' | 'resume' | 'completeRound' | 'skipRound' | 'stop' | 'sourceLost' | 'sourceRestored';
+export type Outcome = 'completedTimed' | 'completedAuto' | 'completedManual' | 'skipped' | 'invalidSourceLost' | 'aborted' | 'retried';
+export type Command = 'start' | 'pause' | 'resume' | 'completeRound' | 'skipRound' | 'stop' | 'retry' | 'sourceLost' | 'sourceRestored';
 export type CompletionMode = 'auto' | 'manual' | 'either';
 export type Curve = 'linear' | 'easeIn' | 'easeOut' | 'easeInOut';
 export type Difficulty = 'beginner' | 'intermediate' | 'advanced';

@@ -11,7 +11,7 @@ import type { Tones } from '../../audio/sonify/SonifyEngine';
 import { SOUNDS } from '../../audio/sonify/beeps';
 
 const SHORT: Record<Action, string> = {
-  start: 'start', togglePause: 'pause/resume', pause: 'pause', resume: 'resume', complete: 'complete', skip: 'skip', stop: 'stop',
+  start: 'start', togglePause: 'pause/resume', pause: 'pause', resume: 'resume', complete: 'complete', skip: 'skip', retry: 'retry', stop: 'stop',
 };
 /** KeyboardEvent.code as people say it: KeyG -> G, Digit1 -> 1, Escape -> Esc. */
 export const keyName = (code: string) => (code === 'Escape' ? 'Esc' : code.replace(/^(Key|Digit)/, ''));

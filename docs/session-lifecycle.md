@@ -23,6 +23,9 @@ stateDiagram-v2
     PAUSED --> COUNTDOWN: resume
     PAUSED --> ACTIVE: resume
     PAUSED --> REST: resume
+    COUNTDOWN --> COUNTDOWN: retry
+    ACTIVE --> COUNTDOWN: retry
+    PAUSED --> COUNTDOWN: retry
     COUNTDOWN --> SOURCE_LOST: source lost
     ACTIVE --> SOURCE_LOST: source lost / bad frame
     REST --> SOURCE_LOST: source lost
@@ -67,6 +70,7 @@ Every mutating call returns the `[]Event` it produced, ordered by `atMs`.
 | `completeRound` | ACTIVE, self-paced `manual`/`either` | outcome `completedManual` |
 | `skipRound` | COUNTDOWN, ACTIVE | outcome `skipped` (consumes the round, never a valid attempt) |
 | `stop` | PREPARE, COUNTDOWN, ACTIVE, REST, PAUSED, SOURCE_LOST | ABORTED; open attempt -> `aborted` |
+| `retry` | COUNTDOWN, ACTIVE, PAUSED | open attempt -> `retried` (samples dropped, round not consumed); a fresh countdown for the same round |
 
 An invalid command, unknown command, invalid frame or bad time returns an
 error and changes nothing: the call is applied to a snapshot that is rolled
@@ -118,6 +122,31 @@ back on error, including any timer expiry the call's time would have fired.
   completion is computed later by metrics from the frames.
 - A skip from COUNTDOWN records a zero-length `skipped` attempt. Skip and
   completion both go to REST, or COMPLETE after the last round.
+
+## Retry round
+
+`retry` (owner request: redo the current round) discards the open attempt and
+restarts the same round from a full countdown.
+- Valid in COUNTDOWN, ACTIVE and PAUSED. From COUNTDOWN (or PAUSED from
+  COUNTDOWN) no attempt is open, so nothing is recorded; the countdown simply
+  restarts. PAUSED from REST starts the upcoming round's countdown now (the
+  same round the snapshot shows). Not valid in REST itself (no attempt to redo
+  yet; the rest leads into it anyway), SOURCE_LOST (the restore already
+  restarts the round), PREPARE, COMPLETE or ABORTED.
+- An open attempt is closed as `retried`: kept in the attempt list (round,
+  start, end, `pausedMs`) so History shows it, with its frames and pause
+  intervals dropped (discarded data; this also keeps memory bounded however
+  often the driver retries). It never consumes the round, never counts toward
+  `maxAttemptsPerRound`, and metrics treat it like any unscored attempt
+  (`attempt retried: not scored`, excluded from consistency and
+  recommendations). The next attempt of the round is numbered after it
+  (R3.1 retried, R3.2 ...), as invalid attempts are.
+- The browser (sessionRunner) plays its own lead-in before sending `retry`:
+  "Retrying round N." then Get ready and a beat, while the core stays PAUSED.
+  So the discard only happens once the lead-in finishes; a pause, stop or
+  source loss during the lead-in cancels it and nothing is discarded (stop
+  closes the attempt as `aborted`). Retry from COUNTDOWN/ACTIVE pauses the core
+  first.
 
 ## Source loss policy (spec 4.4, R-029)
 
@@ -192,5 +221,5 @@ completed attempts are scored), see docs/metric-definitions.md.
 
 `stateChanged` (from, to), `countdown` (round, remaining), `roundStarted`,
 `roundEnded` (round, outcome: `completedTimed`, `completedAuto`,
-`completedManual`, `skipped`, `invalidSourceLost`, `aborted`),
+`completedManual`, `skipped`, `invalidSourceLost`, `aborted`, `retried`),
 `sessionComplete`.

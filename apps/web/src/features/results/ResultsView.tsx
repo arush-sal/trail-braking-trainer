@@ -17,6 +17,7 @@ const UNIT: Record<Axis, string> = { brake: '%', throttle: '%', steering: 'signe
 const OUT: Record<Outcome, { word: string; tone: 'ok' | 'skip' | 'lost' }> = {
   completedTimed: { word: 'completed', tone: 'ok' }, completedAuto: { word: 'completed', tone: 'ok' }, completedManual: { word: 'completed', tone: 'ok' },
   skipped: { word: 'skipped', tone: 'skip' }, invalidSourceLost: { word: 'source lost', tone: 'lost' }, aborted: { word: 'stopped', tone: 'skip' },
+  retried: { word: 'retried', tone: 'skip' },
 };
 const outcome = (r: RoundResult) => OUT[r.outcome] ?? { word: r.outcome, tone: 'skip' as const };
 const short = (r: RoundResult) => `R${r.round}.${r.attempt}`;

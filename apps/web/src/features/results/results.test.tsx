@@ -145,6 +145,19 @@ describe('ResultsView (Debrief)', () => {
     expect(screen.getByText(/Not measured: source lost/)).toBeTruthy();
   });
 
+  it('a retried attempt (Retry round) is listed like an invalid one: its own word, not scored, not counted as completed', () => {
+    const r = fixture();
+    r.rounds[2] = { ...r.rounds[2]!, outcome: 'retried' };
+    render(<ResultsView results={r} />);
+    const b = rounds();
+    expect(b[2]!.getAttribute('data-outcome')).toBe('retried');
+    expect(b[2]!.textContent).toMatch(/R3\.2.*retried.*n\/a/);
+    expect(screen.getByText(/3 attempts, 2 completed\./)).toBeTruthy();
+    pick(2);
+    expect(screen.getByText(/Not measured: retried/)).toBeTruthy();
+    expect(summaryText(r, 3)).toMatch(/Round 3, attempt 2: retried, discarded\./);
+  });
+
   it('suggestions: one card per recommendation; apply needs an explicit click and confirm (closed by default)', () => {
     const apply = vi.fn();
     const r = fixture();

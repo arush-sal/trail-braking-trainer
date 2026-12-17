@@ -1,4 +1,4 @@
-export const COMMANDS = ['start', 'pause', 'resume', 'complete', 'skip', 'stop'] as const;
+export const COMMANDS = ['start', 'pause', 'resume', 'complete', 'skip', 'stop', 'retry'] as const;
 export type Command = (typeof COMMANDS)[number];
 export type CommandSource = 'keyboard' | 'button' | 'voice' | 'ui';
 export type RejectReason = 'not-allowed' | 'duplicate' | 'sink-error';
