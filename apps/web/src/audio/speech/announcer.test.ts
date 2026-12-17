@@ -556,7 +556,7 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
     f.raw.state = 'suspended';
     a.say('3', { category: 'countdown' });
     expect(texts(spoken)).toEqual(['Paused.', '3']);
-    expect(paths.map((p) => p[1])).toEqual(['synth', 'synth']);
+    expect(paths).toEqual([['Paused.', 'dropped'], ['Paused.', 'synth'], ['3', 'synth']]); // the failed clip is reported, then its fallback
   });
   const slow = (f: ReturnType<typeof fakeClipCtx>) => {
     let resolve!: () => void;
@@ -583,7 +583,7 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
     resolve();
     await vi.advanceTimersByTimeAsync(5000);
     expect(spoken).toEqual([]);
-    expect(paths).toEqual([]);
+    expect(paths).toEqual([['Go', 'dropped']]); // diagnostics: a line that never sounded is reported
     expect(a.speaking).toBe(false);
   });
   it('a countdown line held in the queue past 250 ms (behind a critical) is dropped', async () => {
@@ -597,7 +597,7 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
     await vi.advanceTimersByTimeAsync(400);
     f.sources.at(-1)!.end(); // Paused. ends after the 3 is stale
     await vi.advanceTimersByTimeAsync(1000);
-    expect(paths.map((p) => p[0])).toEqual(['Input source lost.', 'Paused.']);
+    expect(paths).toEqual([['Input source lost.', 'clip'], ['Paused.', 'clip'], ['3', 'dropped']]);
     expect(a.speaking).toBe(false);
   });
   it('speechSynthesis countdown lines (no clip) queued past 250 ms are dropped too', async () => {
@@ -620,7 +620,7 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
     resolve();
     await vi.advanceTimersByTimeAsync(1000);
     expect(spoken).toEqual([]);
-    expect(paths).toEqual([['Go', 'clip']]);
+    expect(paths).toEqual([['1', 'dropped'], ['Go', 'clip']]); // interrupted before it sounded
   });
   it('stopCountdown() drops a pending or playing countdown line, keeps other speech', async () => {
     vi.useFakeTimers();
@@ -630,13 +630,35 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
     a.stopCountdown();
     resolve();
     await vi.advanceTimersByTimeAsync(1000);
-    expect(paths).toEqual([]);
+    expect(paths).toEqual([['2', 'dropped']]);
     expect(a.speaking).toBe(false);
     a.say('Paused.');
     await vi.advanceTimersByTimeAsync(0);
     a.stopCountdown();
-    expect(paths).toEqual([['Paused.', 'clip']]);
+    expect(paths).toEqual([['2', 'dropped'], ['Paused.', 'clip']]);
     expect(f.sources.at(-1)!.stopped).toEqual([]);
+  });
+  it('development builds log every line played or dropped; other builds stay silent', async () => {
+    vi.useFakeTimers();
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    try {
+      const { a, f } = clipSetup({ preload: ['3'] });
+      const resolve = slow(f);
+      a.say('Go', { category: 'countdown' });
+      vi.advanceTimersByTime(300);
+      resolve();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(info).not.toHaveBeenCalled(); // MODE test
+      vi.stubEnv('MODE', 'development');
+      a.say('2', { category: 'countdown' });
+      a.stopCountdown();
+      a.say('Paused.');
+      await vi.advanceTimersByTimeAsync(100);
+      expect(info.mock.calls).toEqual([['[voice]', '2', 'dropped'], ['[voice]', 'Paused.', 'clip']]);
+    } finally {
+      vi.unstubAllEnvs();
+      info.mockRestore();
+    }
   });
   it('cancel() stops a playing clip', async () => {
     const { a, f } = clipSetup();
@@ -714,7 +736,7 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
       a.say('Input source lost.', { priority: 'critical' });
       await flush();
       expect(live).toEqual([['Input source lost.', true]]);
-      expect(paths).toEqual([['Input source lost.', 'live']]);
+      expect(paths).toEqual([['Input source lost.', 'dropped'], ['Input source lost.', 'live']]); // the failed clip, then the line itself
       expect(a.speaking).toBe(false);
     });
     it('no speechSynthesis and audio locked: a clip line is announced in the live region, not dropped', () => {
@@ -755,6 +777,7 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
       a.say('Cannot pause now.', { category: 'alerts' });
       expect(live).toEqual([['Cannot pause now.', false]]);
       expect(a.say('Get ready', { category: 'countdown' })).toBe(true); // the stage chip says "Get ready, round n of m"
+      expect(a.say('Set', { category: 'countdown' })).toBe(true); // the stage chip announces the countdown itself
       expect(live).toEqual([['Cannot pause now.', false]]);
       stageShown = false; // e.g. another view: nothing else announces it, so the live region does
       a.say('3', { category: 'countdown' });

@@ -359,8 +359,9 @@ ADR 0012 rule that the session and audio keep running on other views.
   is allowed: lead-in, COUNTDOWN, ACTIVE, REST) ramps every tone to 0 over 15 ms
   (`SonifyEngine.stop()`), drops queued and current non-critical speech
   (`announcer.stopNormal()`; critical alerts keep playing), then pauses through
-  the normal command path. A pending Get ready lead-in is cancelled (round 1:
-  held). "Paused." is said once, as an alert (always on: the user may not be
+  the normal command path. A pending Get ready lead-in or Set is cancelled
+  (round 1: held). The spoken countdown is "Get ready ... Set ... Go!" (ADR
+  0015 amendment); the chip lights still show 3, 2, 1. "Paused." is said once, as an alert (always on: the user may not be
   looking).
 - **No auto-resume.** Back in view, a note ("Paused: chart was out of view.
   Press Space to resume.", the bound key) and one toast. Resume is the normal

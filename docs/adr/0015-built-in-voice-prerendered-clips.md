@@ -180,6 +180,42 @@ mode announced once by the stage chip status. The clip was rendered by
 one new line and merged into the manifest: a full `make voice` without the take
 cache would re-roll every other clip. `manifest.test.ts` checks it fits its slot.
 
+## Amendment: "Get ready ... Set ... Go!" (2026-12-17)
+Owner request, superseding the numbers above: the spoken countdown is
+`[pause] "Get ready" [beat] "Set" "Go!"`. The numbers are no longer spoken; the
+stage chip lights still show 3, 2, 1. Owner report: on Linux Chrome with
+Bluetooth headphones Get ready and Go played but 3, 2, 1 were silent; the
+Bluetooth keep-alive (ADR 0018) did not help and headless browsers cannot
+reproduce it.
+- **Set timing.** `sessionRunner` speaks Set on its own timer, never on the
+  core's `countdown` events: on every entry into COUNTDOWN (round-1 lead-in,
+  end of REST, restored source) it schedules Set at the countdown start +
+  `countdownMs - 1000` (`SET_BEFORE_GO_MS`), where the final "1" used to be, so
+  1 s before Go. Under 1 s of countdown: Set at the countdown start, dropped if
+  a Get ready slot is still running. A 0 s countdown has no Set. Any state
+  change (pause, stop, source loss, skip, out-of-view pause) cancels it; a
+  resume into COUNTDOWN reschedules it from the remaining countdown, only if
+  its point is still ahead. Go is unchanged (owner-pinned clips and variants,
+  on round start).
+- **Clip.** `set.mp3` was rendered like Get ready: `render.py` on the one line
+  (Cori, same cleanup, Whisper small.en check, 16 takes, 10 heard as "set",
+  take 6 ships, 494 ms), merged into the manifest and index, and preloaded in
+  place of 3, 2, 1. `manifest.test.ts` checks it ends before Go. The 1-60
+  number clips stay in the manifest unused (no re-render; drop them when the
+  next full `make voice` runs).
+- **Countdown toggle and Screen reader.** Set is in the countdown category; in
+  Screen reader mode the stage chip status announces the countdown once and
+  the announcer does not repeat Set.
+- **Delivery diagnostics.** The announcer reports `'dropped'` on its delivery
+  tap (`__tbtTest.voicePaths` in the e2e build) for every line that never
+  sounded (late past its deadline, `stopCountdown`, `stopNormal`, `cancel`,
+  interrupted before it started) and for a clip that failed to load (its
+  fallback is then reported too). The Vite dev server also logs
+  `console.info('[voice]', text, path)` for every line played or dropped
+  (`import.meta.env.MODE === 'development'`, folded away in production
+  builds). In headless Chromium the old number path dropped no number: every
+  3, 2, 1 was delivered as a clip.
+
 ## Consequences
 - Lines with numbers (round and session summaries, Engineer cues with "about N",
   the exercise intro with drill name and counts, countdown above 60) still use

@@ -10,11 +10,16 @@ const sources: Record<string, string> = {
   __tbtTest: read('../app/services.ts'), // the e2e hook, inside the MODE === 'e2e' block
   [DRIVER_SOURCE_ID]: read('./driver.ts'),
   'mock-normalized': read('./mockSource.ts'),
+  '[voice]': read('../audio/speech/announcer.ts'), // the dev-server delivery log, inside the MODE === 'development' guard
 };
 
 it('the gate markers are exactly the test-only identifiers the source uses', () => {
   expect(markers.sort()).toEqual(Object.keys(sources).sort());
   for (const [m, src] of Object.entries(sources)) expect(src, m).toContain(m);
+});
+
+it('the dev voice log is guarded by the development MODE (folded away in production builds)', () => {
+  expect(sources['[voice]']).toMatch(/if \(import\.meta\.env\.MODE === 'development'\) console\.info\('\[voice\]'/);
 });
 
 it('the hook name is defined only inside the e2e-only block of services.ts', () => {

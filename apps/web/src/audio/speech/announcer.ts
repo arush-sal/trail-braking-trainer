@@ -59,8 +59,8 @@ export type SayOptions = {
 /** Built-in: pre-rendered clips for fixed lines, speechSynthesis for the rest. System: speechSynthesis only. Screen reader: aria-live text, no audio. */
 export type VoiceMode = 'builtin' | 'system' | 'screenreader';
 export const VOICE_MODES: VoiceMode[] = ['builtin', 'system', 'screenreader'];
-/** How a line was delivered (test tap). */
-export type SpeechPath = 'clip' | 'synth' | 'live';
+/** How a line was delivered (test tap). 'dropped': it never sounded (late, cancelled, interrupted) or its clip failed. */
+export type SpeechPath = 'clip' | 'synth' | 'live' | 'dropped';
 /** Longest wait for a clip that is still loading before speechSynthesis takes the line. */
 const CLIP_WAIT_MS = { critical: 500, normal: 1500, noFallback: 15000 };
 /**
@@ -79,7 +79,7 @@ export type AnnouncerOptions = {
    * (the Train view's stage status and input-lost alert), so it is not announced twice.
    */
   shownElsewhere?: (text: string, cat: Category) => boolean;
-  /** Every line as it starts, with how it was delivered. */
+  /** Every line as it starts, with how it was delivered, or 'dropped'. */
   onUtter?: (text: string, path: SpeechPath) => void;
   /** undefined = use window.speechSynthesis if present; null = unsupported. */
   synth?: SynthLike | null;
@@ -103,7 +103,15 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   const now = o.now ?? (() => performance.now());
   const startCbs = new Set<() => void>();
   const endCbs = new Set<() => void>();
-  type Item = { text: string; critical: boolean; cat: Category; tone?: Tone; earcon: boolean; deadline?: number };
+  type Item = { text: string; critical: boolean; cat: Category; tone?: Tone; earcon: boolean; deadline?: number; sounded?: boolean };
+  /** Delivery tap; development builds (Vite dev server) also log it. MODE is replaced at build time, so production drops the log. */
+  const utter = (text: string, path: SpeechPath) => {
+    if (import.meta.env.MODE === 'development') console.info('[voice]', text, path);
+    o.onUtter?.(text, path);
+  };
+  const sounded = (item: Item, path: SpeechPath) => { item.sounded = true; utter(item.text, path); };
+  /** A line that will never sound (a line already heard and then cut is not reported). */
+  const drop = (item: Item | null) => { if (item && !item.sounded) utter(item.text, 'dropped'); };
   const queue: Item[] = [];
   let current: Item | null = null;
   let wd: ReturnType<typeof setTimeout> | null = null;
@@ -117,7 +125,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   const hasClip = (text: string) => mode === 'builtin' && !!o.clips?.has(text);
   /** Network-voice consent applies to every speechSynthesis line that has a fallback. */
   const synthUsable = () => synth !== null && !networkOnly();
-  const toLive = (item: { text: string; critical: boolean }) => { o.live?.(item.text, item.critical); o.onUtter?.(item.text, 'live'); };
+  const toLive = (item: { text: string; critical: boolean }) => { o.live?.(item.text, item.critical); utter(item.text, 'live'); };
   let rate = 1;
   let style: VoiceStyle = 'engineer';
   let radioBlip = true;
@@ -162,8 +170,8 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     while (!current && queue.length) {
       const item = queue.shift()!;
       const clip = hasClip(item.text);
-      if (!clip && !synth) continue;
-      if (item.deadline !== undefined && now() > item.deadline) continue; // its moment has passed
+      if (!clip && !synth) { drop(item); continue; }
+      if (item.deadline !== undefined && now() > item.deadline) { drop(item); continue; } // its moment has passed
       // Handlers of a cancelled/replaced utterance or clip are ignored (browsers report 'interrupted' late).
       const done = () => {
         if (current !== item) return;
@@ -213,11 +221,12 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     const speakNow = () => {
       try {
         synth.speak(u);
-        o.onUtter?.(item.text, 'synth');
+        sounded(item, 'synth');
         return true;
       } catch {
         clearWd();
         current = null;
+        drop(item);
         return false;
       }
     };
@@ -258,11 +267,12 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       if (settled || current !== item) return;
       settled = true;
       clearWd();
-      if (item.deadline !== undefined && now() > item.deadline) return done(); // late: dropped, never robotic
+      if (item.deadline !== undefined && now() > item.deadline) { drop(item); return done(); } // late: dropped, never robotic
+      if (!buf) utter(item.text, 'dropped'); // the clip failed (load error or timeout); the fallback still reports its own path
       if (!buf || !clips.ready()) return fallback(item, 0, done);
       wd = setTimeout(() => { if (current === item) { stopClip(); done(); } }, buf.duration * 1000 + 1000);
       playing = clips.play(buf, done);
-      o.onUtter?.(item.text, 'clip');
+      sounded(item, 'clip');
     };
     const go = () => {
       if (current !== item) return;
@@ -301,11 +311,13 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       // Critical items and interrupting items go ahead of queued normal items (after earlier criticals).
       const firstNormal = queue.findIndex((q) => !q.critical);
       queue.splice(critical || interrupt ? (firstNormal < 0 ? queue.length : firstNormal) : queue.length, 0, item);
-      if (interrupt && current) { current = null; clearWd(); stopBlip(); stopCurrent(); }
+      if (interrupt && current) { drop(current); current = null; clearWd(); stopBlip(); stopCurrent(); }
       next();
       return true;
     },
     cancel() {
+      queue.forEach(drop);
+      drop(current);
       queue.length = 0;
       current = null;
       stopBlip();
@@ -315,13 +327,13 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     },
     /** Drop queued and current non-critical speech; critical alerts keep playing (training paused out of view). */
     stopNormal() {
-      for (let i = queue.length - 1; i >= 0; i--) if (!queue[i]!.critical) queue.splice(i, 1);
-      if (current && !current.critical) { current = null; clearWd(); stopBlip(); stopCurrent(); next(); }
+      for (let i = queue.length - 1; i >= 0; i--) if (!queue[i]!.critical) drop(queue.splice(i, 1)[0]!);
+      if (current && !current.critical) { drop(current); current = null; clearWd(); stopBlip(); stopCurrent(); next(); }
     },
     /** The countdown became obsolete (pause, stop, loss): drop its queued and current lines. */
     stopCountdown() {
-      for (let i = queue.length - 1; i >= 0; i--) if (queue[i]!.cat === 'countdown') queue.splice(i, 1);
-      if (current?.cat === 'countdown') { current = null; clearWd(); stopCurrent(); }
+      for (let i = queue.length - 1; i >= 0; i--) if (queue[i]!.cat === 'countdown') drop(queue.splice(i, 1)[0]!);
+      if (current?.cat === 'countdown') { drop(current); current = null; clearWd(); stopCurrent(); }
       next();
     },
     test() { this.say(speechTest(), { category: 'alerts' }); },

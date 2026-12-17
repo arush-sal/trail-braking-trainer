@@ -20,7 +20,7 @@ const all = (k: BankKey, a: Args = {}) => (BANK[k] as readonly ((a: Args) => str
 
 const countdown = Array.from({ length: COUNTDOWN_MAX }, (_, i) => say.countdown(COUNTDOWN_MAX - i));
 const lines = [
-  say.getReady(), ...countdown, say.countdown(0),
+  say.getReady(), say.set(), ...countdown, say.countdown(0),
   say.paused(), say.resumed(), say.stopped(),
   ...axes.flatMap((a) => [say.sourceLost(a), say.sourceRestored(a)]),
   ...MIC.map(say.micState), say.confirmStop(), say.audioSuspended(), say.speechTest(),
@@ -33,12 +33,12 @@ const lines = [
 export const FIXED_LINES: readonly string[] = [...new Set(lines)];
 
 /**
- * Fetched and decoded as soon as audio is unlocked and never evicted: Get ready, the countdown, every Go,
+ * Fetched and decoded as soon as audio is unlocked and never evicted: Get ready, Set, every Go,
  * every wording (Engineer and Plain) of source lost, restored and stopped, and the stop
  * confirmation (about 140 KB). Everything else loads on first use.
  */
 export const PRELOAD_LINES: readonly string[] = [
-  say.getReady(), '3', '2', '1', say.countdown(0), ...all('go'),
+  say.getReady(), say.set(), say.countdown(0), ...all('go'),
   say.sourceLost(), ...all('sourceLost'), say.sourceRestored(), ...all('sourceRestored'), say.stopped(), ...all('stopped'),
   say.confirmStop(),
 ];
@@ -46,7 +46,7 @@ export const PRELOAD_LINES: readonly string[] = [
 /**
  * Lines the Train view already announces to screen readers in its own regions (StageChip status:
  * stage changes and countdown; TrainView alert: input lost). Screen reader mode does not repeat
- * them while that view is shown. The countdown category (Get ready, numbers and Go) is matched by category.
+ * them while that view is shown. The countdown category (Get ready, Set and Go) is matched by category.
  */
 export const STAGE_ANNOUNCED: ReadonlySet<string> = new Set([
   ...axes.flatMap((a) => [say.sourceLost(a)]), ...all('sourceLost'),

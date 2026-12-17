@@ -7,7 +7,7 @@ import { closeSettings, driver, fakeGamepad, mapFakeBrake, openDeviceSheet, setu
 // Runs against the e2e-mode bundle (`make test-e2e`), the only build that carries window.__tbtTest.
 type Hook = {
   phrases: string[];
-  voicePaths: { text: string; path: 'clip' | 'synth' | 'live' }[];
+  voicePaths: { text: string; path: 'clip' | 'synth' | 'live' | 'dropped' }[];
   alerts: { kind: string; latencyMs: number; scheduled: boolean }[];
   events: { kind: string; to?: string; outcome?: string }[];
   snapshot: () => { state: string } | null;
@@ -88,7 +88,9 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   // each graded round leads with one measured cue (a number backs corrections, praise needs none);
   // the metric dump stays on screen.
   expect(t.phrases[0]).toContain('Full trail brake. 2 rounds. 1 second rest.');
-  expect(t.phrases).toEqual(expect.arrayContaining(['Get ready', '1', expect.stringMatching(/^Go\b/)]));
+  // Every round's countdown is Get ready, Set, Go (countdown 1 s: Set at its start); no number is spoken.
+  const spokenCountdown = t.phrases.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p)).map((p) => p.replace(/^Go\b.*/, 'Go'));
+  expect(spokenCountdown).toEqual(['Get ready', 'Set', 'Go', 'Get ready', 'Set', 'Go']);
   // Each round summary is a graded line (not the outcome-only fallback): it carries a measured cue.
   for (const n of [1, 2]) {
     const line = t.phrases.find((p) => new RegExp(`\\bround ${n}\\b`, 'i').test(p) && !/session/i.test(p));
@@ -106,7 +108,7 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   expect(foreign()).toEqual([]);
 });
 
-test('Built-in voice: the countdown and Go play as pre-rendered clips, never through speechSynthesis', async ({ page, browserName }) => {
+test('Built-in voice: Get ready, Set and Go play as pre-rendered clips, never through speechSynthesis', async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
   test.setTimeout(60_000);
   await page.addInitScript(() => {
@@ -124,16 +126,16 @@ test('Built-in voice: the countdown and Go play as pre-rendered clips, never thr
   const t = await hook(page);
   const synthSaid = await page.evaluate(() => (window as unknown as { __synthSaid: string[] }).__synthSaid);
   // The phrase tap still records the exact text; the path field says how it was delivered.
-  expect(t.phrases).toEqual(expect.arrayContaining(['1', expect.stringMatching(/^Go\b/)]));
-  const countdown = t.voicePaths.filter((p) => p.text === 'Get ready' || p.text === '1' || /^Go\b/.test(p.text));
-  expect(countdown.map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`)).toEqual(['Get ready:clip', '1:clip', 'Go:clip']);
-  expect(synthSaid.filter((x) => x === 'Get ready' || x === '1' || /^Go\b/.test(x))).toEqual([]);
+  expect(t.phrases).toEqual(expect.arrayContaining(['Set', expect.stringMatching(/^Go\b/)]));
+  const countdown = t.voicePaths.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p.text));
+  expect(countdown.map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`)).toEqual(['Get ready:clip', 'Set:clip', 'Go:clip']); // countdown 1: Set at its start
+  expect(synthSaid.filter((x) => /^(Get ready|Set|\d+|Go\b.*)$/.test(x))).toEqual([]);
   // Hashed same-origin files (never data: URLs).
   expect(clipRequests.length).toBeGreaterThan(0);
   expect(clipRequests.every((r) => /^200 \/assets\/[\w-]+\.mp3$/.test(r))).toBe(true);
 });
 
-test('every countdown opens with Get ready: pause, Get ready, then 3, 2, 1 on the core events, then Go', async ({ page, browserName }) => {
+test('every countdown is Get ready, Set, Go: no numbers spoken, the core still counts 3, 2, 1', async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
   test.setTimeout(60_000);
   await setup(page, '40% brake hold (timed, B)', 1, 0, 3);
@@ -142,17 +144,18 @@ test('every countdown opens with Get ready: pause, Get ready, then 3, 2, 1 on th
   await expect.poll(() => page.evaluate(() => window.__tbtTest!.phrases.some((p) => /^Go\b/.test(p)))).toBe(true);
   const t = await hook(page);
   expect(t.phrases[0]).toContain('40% brake hold.');
-  // The lead-in and the countdown, in order, with nothing between them.
-  const lead = t.phrases.slice(1, 6).map((p) => p.replace(/^Go\b.*/, 'Go'));
-  expect(lead).toEqual(['Get ready', '3', '2', '1', 'Go']);
-  expect(t.phrases.filter((p) => p === 'Get ready')).toHaveLength(1);
-  // The numbers still come from the core's countdown events (one per second), Get ready from the app before them.
+  // The whole spoken countdown, in order, with nothing between them and no number anywhere.
+  const lead = t.phrases.slice(1, 4).map((p) => p.replace(/^Go\b.*/, 'Go'));
+  expect(lead).toEqual(['Get ready', 'Set', 'Go']);
+  expect(t.phrases.filter((p) => /^\d+$/.test(p))).toEqual([]);
+  expect(t.phrases.filter((p) => p === 'Get ready' || p === 'Set')).toEqual(['Get ready', 'Set']);
+  // The core still counts 3, 2, 1 (the chip lights); Set comes from the app's own timer.
   expect(t.events.filter((e) => e.kind === 'countdown')).toHaveLength(3);
-  const paths = t.voicePaths.filter((p) => p.text === 'Get ready');
-  expect(paths).toEqual([{ text: 'Get ready', path: 'clip' }]);
+  const paths = t.voicePaths.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p.text)).map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`);
+  expect(paths).toEqual(['Get ready:clip', 'Set:clip', 'Go:clip']); // nothing dropped
 });
 
-test('a resting gamepad under main-thread jank is never lost: Get ready, 3, 2, 1, Go once each, all clips', async ({ page, browserName }) => {
+test('a resting gamepad under main-thread jank is never lost: Get ready, Set, Go once each, all clips', async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
   test.setTimeout(60_000);
   // The real Gamepad adapter path: a connected pedal at rest (timestamp frozen, value constant), and
@@ -182,8 +185,8 @@ test('a resting gamepad under main-thread jank is never lost: Get ready, 3, 2, 1
   const t = await hook(page);
   expect(t.events.filter((e) => e.kind === 'stateChanged' && e.to === 'SOURCE_LOST')).toEqual([]);
   expect(t.phrases.filter((p) => /lost|restored/i.test(p))).toEqual([]);
-  const lead = t.voicePaths.filter((p) => /^(Get ready|[123]|Go\b.*)$/.test(p.text)).map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`);
-  expect(lead).toEqual(['Get ready:clip', '3:clip', '2:clip', '1:clip', 'Go:clip']);
+  const lead = t.voicePaths.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p.text)).map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`);
+  expect(lead).toEqual(['Get ready:clip', 'Set:clip', 'Go:clip']);
   // Genuine loss still lands quickly: unplug the pad.
   await page.evaluate(() => Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, value: () => [null, null, null, null] }));
   await expect.poll(state(page), { timeout: 1000 }).toBe('SOURCE_LOST');

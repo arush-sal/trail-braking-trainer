@@ -35,8 +35,8 @@ describe('clip player', () => {
     expect(await p.load('Paused.')).toBeTruthy(); // lazy
     expect(f.fetch).toHaveBeenCalledTimes(3);
   });
-  it('the app preload set is countdown, Go and critical alerts', () => {
-    expect(PRELOAD_LINES).toEqual(expect.arrayContaining(['3', '2', '1', 'Go', 'Go!', 'Input source lost.']));
+  it('the app preload set is Get ready, Set, Go and critical alerts', () => {
+    expect(PRELOAD_LINES).toEqual(expect.arrayContaining(['Get ready', 'Set', 'Go', 'Go!', 'Input source lost.']));
   });
   it('the lazy cache is bounded; preloaded clips are never evicted', async () => {
     const f = fakeClipCtx();
