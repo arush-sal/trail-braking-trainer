@@ -195,7 +195,7 @@ test('after the Change session sheet closes, Space pauses and resumes (focus is 
     await expect(sheet).toBeVisible();
     if (close === 'Escape') await page.keyboard.press('Escape'); else await sheet.getByRole('button', { name: 'Close' }).click();
     await expect(sheet).toHaveCount(0);
-    await expect(page.locator('.setline')).toBeFocused();
+    await expect(hero(page).locator('.setline')).toBeFocused();
     await page.keyboard.press('Space');
     await expect.poll(state(page)).toBe('PAUSED');
     await expect(page.getByRole('dialog', { name: 'Session' })).toHaveCount(0);
