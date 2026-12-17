@@ -505,6 +505,22 @@ describe('controller navigation (L1/R1 pages, D-pad/stick scroll)', () => {
     off();
   });
 
+  it('the command/navigation poll runs on its own timer, never on animation frames (throttled in WebKit, Low Power Mode, occluded windows)', () => {
+    vi.useFakeTimers();
+    const raf = vi.fn(() => 1);
+    vi.stubGlobal('requestAnimationFrame', raf);
+    const pad = { id: 'Std', index: 0, connected: true, mapping: 'standard', timestamp: 0, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ value: 0 })) };
+    const getGamepads = vi.fn(() => [pad]);
+    const svc = createServices({ synth: null, getGamepads, storage: null }); // default raf
+    const off = svc.watchPads();
+    getGamepads.mockClear();
+    vi.advanceTimersByTime(160);
+    expect(getGamepads.mock.calls.length).toBeGreaterThanOrEqual(8); // about every 16 ms
+    expect(raf).not.toHaveBeenCalled();
+    off();
+    vi.unstubAllGlobals();
+  });
+
   it('the setting defaults on, is saved only when off, restored, and Forget turns it back on', () => {
     vi.useFakeTimers();
     const storage = memStore();

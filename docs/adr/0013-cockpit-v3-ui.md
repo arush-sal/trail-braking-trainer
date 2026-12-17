@@ -413,6 +413,9 @@ ADR 0012 rule that the session and audio keep running on other views.
 - **Scope.** Standard mapping only: non-standard devices (many wheels) have no
   known L1/R1 or D-pad index; a later "learn" option can add them. It runs in
   the command-button poll (services), only while a standard pad is connected
-  and the tab is visible; the training input path is untouched.
+  and the tab is visible; the training input path is untouched. That poll runs
+  on its own 16 ms timer, not animation frames: rAF can be throttled while the
+  page is visible (measured about 2 Hz in Playwright WebKit right after load;
+  Safari Low Power Mode, occluded windows), and a short press would be missed.
 - **Evidence.** Unit: `padNav.test.ts`, `services.test.ts`, `App.test.tsx`.
   E2E (fake standard pad, not hardware): `device.spec.ts`.

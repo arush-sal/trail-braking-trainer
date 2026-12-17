@@ -7,7 +7,7 @@ import { expect, type Page } from '@playwright/test';
 
 export type DriverOptions = { follow?: boolean; offset?: number; noise?: number };
 type Driver = { start(o?: DriverOptions): void; stop(): void; set(o: DriverOptions): void; injectOverlap(): void };
-type Win = { __tbtTest?: { driver?: Driver }; __fakePad: { axes: number[]; buttons: number[]; sweep: boolean } };
+type Win = { __tbtTest?: { driver?: Driver }; __fakePad: { axes: number[]; buttons: number[]; sweep: boolean; reads: number; pulse: { index: number; seen: boolean } | null } };
 
 /** e2e-mode only: wait for the driver (loaded by a dynamic import) and call it. */
 export async function driver(page: Page, cmd: 'start' | 'stop' | 'set' | 'injectOverlap', o?: DriverOptions) {
@@ -28,8 +28,23 @@ export async function fakeGamepad(page: Page, { axes = [0, 0, 0, 0], sweep = fal
   await page.addInitScript(([initial, sw, rest, std]) => {
     const t0 = performance.now();
     const w = window as unknown as Win;
-    w.__fakePad = { axes: initial, buttons: Array(std ? 17 : 4).fill(0), sweep: sw };
-    const pad = () => ({
+    w.__fakePad = { axes: initial, buttons: Array(std ? 17 : 4).fill(0), sweep: sw, reads: 0, pulse: null };
+    // A press pulse is down until the command/navigation poll (a timer) has read it once, then up: one
+    // poll sees the press whatever the engine's speed. Holding it for the test's round trips instead
+    // can outlast the 400 ms auto-repeat delay on a slow engine. The training adapter reads the pad on
+    // animation frames, so reads inside a frame callback do not count.
+    let inFrame = false;
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => raf((t) => { inFrame = true; try { cb(t); } finally { inFrame = false; } });
+    const tick = () => {
+      const f = w.__fakePad;
+      f.reads++;
+      if (!f.pulse) return;
+      if (f.pulse.seen) { f.buttons[f.pulse.index] = 0; f.pulse = null; return; }
+      f.buttons[f.pulse.index] = 1;
+      if (!inFrame) f.pulse.seen = true;
+    };
+    const pad = () => (tick(), {
       id: 'Test pad (Vendor: 1234 Product: 5678)', index: 0, connected: true, mapping: std ? 'standard' : '', timestamp: rest ? t0 : performance.now(),
       axes: w.__fakePad.sweep ? [Math.sin(performance.now() / 318), ...w.__fakePad.axes.slice(1)] : [...w.__fakePad.axes],
       buttons: w.__fakePad.buttons.map((v) => ({ value: v, pressed: v > 0.5, touched: v > 0 })),
@@ -44,11 +59,22 @@ export async function padSet(page: Page, kind: 'buttons' | 'axes', index: number
   await page.evaluate(([k, i, v]) => { (window as unknown as Win).__fakePad[k as 'buttons' | 'axes'][i as number] = v as number; }, [kind, index, value] as const);
 }
 
-/** Press and release a fake pad button, held long enough for the poll to see both edges. */
+/**
+ * Wait until the app has read the fake pad a few more times. Presses wait on reads, not wall time:
+ * a press made before the poll first sees the pad is (rightly) not a press, and a slow engine
+ * (WebKit right after load) may not have polled yet.
+ */
+async function padRead(page: Page) {
+  const n = await page.evaluate(() => (window as unknown as Win).__fakePad.reads);
+  await page.waitForFunction((n0) => (window as unknown as Win).__fakePad.reads >= n0 + 4, n);
+}
+
+/** Press and release a fake pad button (a short pulse); the poll sees it up, down, then up again. */
 export async function padPress(page: Page, index: number) {
-  await padSet(page, 'buttons', index, 1);
-  await page.waitForTimeout(120);
-  await padSet(page, 'buttons', index, 0);
+  await padRead(page);
+  await page.evaluate((i) => { (window as unknown as Win).__fakePad.pulse = { index: i, seen: false }; }, index);
+  await page.waitForFunction(() => (window as unknown as Win).__fakePad.pulse === null);
+  await padRead(page);
   await page.waitForTimeout(300); // past the navigation debounce
 }
 

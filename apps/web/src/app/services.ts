@@ -47,6 +47,7 @@ export type ServicesOptions = AnnouncerOptions & {
   voiceCtor?: VoiceOptions['ctor'];
   queryMic?: VoiceOptions['queryMic'];
   getGamepads?: AdapterOptions['getGamepads'];
+  /** Command/navigation poll: default none (a 16 ms timer). */
   raf?: AdapterOptions['raf'];
   /** Saved device setup; default the browser's storage (setupStore.browserStorage), null = tab-only. */
   storage?: StorageLike | null;
@@ -190,7 +191,9 @@ export function createServices(o: ServicesOptions = {}) {
   // lightweight poll that runs only while a button is bound or being learned, or (navigation) while a
   // standard-mapping pad is connected and the tab is visible. Same device keying as the Devices panel.
   const getGamepads = o.getGamepads ?? (() => (typeof navigator !== 'undefined' && 'getGamepads' in navigator ? navigator.getGamepads() : []));
-  const pads = createGamepadAdapter({ getGamepads, raf: o.raf });
+  // Its own 16 ms timer, not animation frames: rAF is throttled (WebKit, Low Power Mode, occluded
+  // windows) and a short button press would be missed. Paint sync buys nothing here.
+  const pads = createGamepadAdapter({ getGamepads, raf: o.raf ?? null });
   // Pages never change during a session (ADR 0013): wheel shift paddles are often buttons 4/5. A, B and
   // focus moves (wheel buttons map there too) work mid-session only inside an open sheet (Settings).
   const running = () => !['IDLE', 'COMPLETE', 'ABORTED'].includes(runnerRef.current?.getSnapshot().state ?? 'IDLE');
