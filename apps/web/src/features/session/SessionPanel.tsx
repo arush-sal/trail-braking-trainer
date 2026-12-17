@@ -129,12 +129,13 @@ export const SessionPanel = memo(function SessionPanel({ runner, bridge, preview
   const numErr = (path: string) => (coreError?.path === path ? { invalid: true, describedBy: errId(path) } : {});
   return (
     <>
-      <p className="setline" ref={line}>
+      {/* tabIndex -1: the sheet returns focus here (visible, beside the button, never activated by Space/Enter). */}
+      <p className="setline" ref={line} tabIndex={-1}>
         <span className="setline__text"><strong>{summary}</strong>: {form.rounds} {form.rounds === 1 ? 'round' : 'rounds'}, {AUDIO_LABEL[audio].toLowerCase()}</span>
         {blocked && drillError && <span className="setline__warn">Drill rejected: fix it under Change session.</span>}
         <Button variant="outline" kbd="P" aria-keyshortcuts="P" onClick={() => setOpen(true)}>Change session</Button>
       </p>
-      <Sheet title="Session" open={open} onClose={() => setOpen(false)}>
+      <Sheet title="Session" open={open} onClose={() => setOpen(false)} returnFocus={() => line.current}>
         <div className="sheet__group">
           <h3 className="sheet__h">Drill</h3>
           <SegmentedControl legend="Mode" name="mode" value={mode} onChange={setMode} options={[{ value: 'freeform', label: 'Freeform' }, { value: 'guided', label: 'Guided' }]} />

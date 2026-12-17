@@ -31,6 +31,13 @@ overlay/shortcut policy and the removal of the MOCK input from the product.
   closes it; the component returns focus to the opener (or, if the opener is
   gone, to the visible view's heading) and locks page scroll with a
   reference-counted class on `<html>`, not an injected style.
+  Exception (2026-12-17, owner request): the Train Change session sheet returns
+  focus to its setup line (a `tabIndex=-1` paragraph beside the button), not
+  to the button. On the button, Space would reactivate it (the native
+  activation rule in `bindings.handleKey`) and reopen the sheet instead of
+  pausing. The setup line is visible, next to where the user was, cannot be
+  activated, and Tab reaches the button next; P and Esc work from it. The
+  native-activation rule itself stays uniform (Sheet `returnFocus`).
 
 **Theme.** Only `pace` ships (`:root`). The slate and charcoal token blocks stay
 in `tokens.css` as unused alternates behind `[data-theme]`; there is no UI to

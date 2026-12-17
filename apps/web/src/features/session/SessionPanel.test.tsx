@@ -4,6 +4,7 @@ import { CHANGE_SESSION_EVENT, SessionPanel } from './SessionPanel';
 import type { Setup } from './sessionRunner';
 import type { SessionResults, Snapshot } from '../../wasm/sessionBridge';
 import { fixture } from '../results/fixtures';
+import { createBindings } from '../../controls/bindings';
 
 afterEach(() => {
   cleanup();
@@ -230,6 +231,37 @@ describe('SessionPanel', () => {
     act(() => { window.dispatchEvent(new Event(CHANGE_SESSION_EVENT)); });
     expect(screen.queryByRole('dialog', { name: 'Session' })).toBeNull();
     other.remove();
+  });
+
+  it('closing the sheet (Close, Esc or P) puts focus on the setup line, not the button: Space then toggles pause, never reopens the sheet', () => {
+    const f = fakes();
+    const sent: string[] = [];
+    const b = createBindings({
+      dispatch: (c) => (sent.push(c), { ok: true }), allowed: (c) => c === 'pause', isTrainingInput: () => false,
+      onChangeSession: () => window.dispatchEvent(new Event(CHANGE_SESSION_EVENT)),
+    });
+    const off = b.attach(document);
+    render(<SessionPanel runner={f.runner} bridge={f.bridge} />);
+    const line = document.querySelector<HTMLElement>('.setline')!;
+    const space = () => fireEvent.keyDown(document.activeElement ?? document.body, { code: 'Space', key: ' ' });
+    const closers: [string, () => void][] = [
+      ['Close', close],
+      ['Esc', () => act(() => (screen.getByRole('dialog', { name: 'Session' }) as HTMLDialogElement).close())], // what Esc does natively
+      ['P', () => fireEvent.keyDown(document.activeElement!, { code: 'KeyP', key: 'p' })],
+    ];
+    for (const [how, shut] of closers) {
+      if (how === 'P') fireEvent.keyDown(document.body, { code: 'KeyP', key: 'p' }); else open();
+      expect(screen.getByRole('dialog', { name: 'Session' }), how).toBeTruthy();
+      shut();
+      expect(screen.queryByRole('dialog', { name: 'Session' }), how).toBeNull();
+      expect(document.activeElement, how).toBe(line); // visible, next to the button, not activatable
+      expect(line.tabIndex).toBe(-1);
+      sent.length = 0;
+      space();
+      expect(sent, how).toEqual(['pause']);
+      expect(screen.queryByRole('dialog', { name: 'Session' }), how).toBeNull();
+    }
+    off();
   });
 
   it('P does nothing while the Train view is hidden', () => {

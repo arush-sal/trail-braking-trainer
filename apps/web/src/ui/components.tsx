@@ -156,11 +156,16 @@ const lock = (d: 1 | -1) => {
  * Esc closes it (the dialog's cancel), and focus returns to the opener, or to the visible view's
  * heading if the opener is gone. Scroll lock is a reference-counted class on <html> (no injected styles). Closed sheets render nothing, so their content mounts on open.
  */
-export function Sheet({ title, open, onClose, side, wide, children }: { title: string; open: boolean; onClose: () => void; side?: 'left' | 'bottom'; wide?: boolean; children: ReactNode }) {
+/**
+ * returnFocus: where focus goes when the sheet closes (default: the element that had it, else the view's h1).
+ * Train's Change session sheet returns to its setup line, never the button: Space/Enter would reopen it (ADR 0013).
+ */
+export function Sheet({ title, open, onClose, side, wide, returnFocus, children }: { title: string; open: boolean; onClose: () => void; side?: 'left' | 'bottom'; wide?: boolean; returnFocus?: () => HTMLElement | null; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
   const onCloseRef = useRef(onClose);
-  useEffect(() => { onCloseRef.current = onClose; });
+  const returnRef = useRef(returnFocus);
+  useEffect(() => { onCloseRef.current = onClose; returnRef.current = returnFocus; });
   useEffect(() => {
     const d = ref.current;
     if (!open || !d) return;
@@ -173,7 +178,7 @@ export function Sheet({ title, open, onClose, side, wide, children }: { title: s
       d.removeEventListener('close', closed);
       if (d.open) d.close();
       lock(-1);
-      const target = opener?.isConnected ? opener : document.querySelector<HTMLElement>('.view:not([hidden]) > h1');
+      const target = returnRef.current?.() ?? (opener?.isConnected ? opener : document.querySelector<HTMLElement>('.view:not([hidden]) > h1'));
       target?.focus?.();
     };
   }, [open]);

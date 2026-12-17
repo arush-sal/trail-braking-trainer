@@ -185,6 +185,25 @@ test('P opens and closes the Change session sheet (also from inside it); it is n
   expect(await page.evaluate(() => window.__tbtTest!.snapshot()?.state ?? 'IDLE')).toBe('IDLE');
 });
 
+test('after the Change session sheet closes, Space pauses and resumes (focus is on the setup line, not the button)', async ({ page }) => {
+  test.setTimeout(60_000);
+  await start(page, { guided: true, drill: 'hold-brake-40-sp', countdown: 0 });
+  await expect.poll(state(page), { timeout: 15_000 }).toBe('ACTIVE');
+  for (const close of ['Escape', 'Close'] as const) {
+    await page.getByRole('button', { name: /^Change session/ }).click();
+    const sheet = page.getByRole('dialog', { name: 'Session' });
+    await expect(sheet).toBeVisible();
+    if (close === 'Escape') await page.keyboard.press('Escape'); else await sheet.getByRole('button', { name: 'Close' }).click();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.locator('.setline')).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect.poll(state(page)).toBe('PAUSED');
+    await expect(page.getByRole('dialog', { name: 'Session' })).toHaveCount(0);
+    await page.keyboard.press('Space');
+    await expect.poll(state(page)).toBe('ACTIVE');
+  }
+});
+
 test('Retry round from the paused hero: "Retrying round 1.", Get ready, a fresh countdown and attempt; History lists the retried one', async ({ page }) => {
   test.setTimeout(90_000);
   await start(page, { guided: true, drill: 'hold-brake-40', rounds: 1, countdown: 1 });
