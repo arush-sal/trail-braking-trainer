@@ -252,6 +252,48 @@ describe('latency, interrupted, visibility', () => {
   });
 });
 
+describe('session mute (Disable sound, ADR 0013)', () => {
+  it('schedules no alert, tone, pulse or test tone while muted; reports and emits the change; unmuting resumes', async () => {
+    const f = fakeCtx();
+    const e = new SonifyEngine(() => f.ctx);
+    await e.unlock();
+    const seen: boolean[] = [];
+    e.onState(() => seen.push(e.muted));
+    expect(e.muted).toBe(false);
+    e.setMuted(true);
+    expect([e.muted, seen]).toEqual([true, [true]]);
+    expect(e.state).toBe('running'); // a mute, not a suspend: no "audio paused" path
+    const nodes = f.nodes.length;
+    e.alert({ kind: 'round-start', atMs: performance.now() });
+    for (let t = 1; t < 2; t += 0.016) {
+      f.raw.currentTime = t;
+      e.update({ mode: 'guided-deviation', primary: 'brake', actual: { brake: 0.45, steering: null, throttle: null }, desired: { brake: 0.3 }, tolerance: { brake: 0.05 }, nowMs: t * 1000 });
+    }
+    expect(e.testTone()).toBe(false);
+    expect(e.previewBeeps('brake', 'gate')).toBe(false);
+    expect([e.alertLatency.summary().count, e.latency.summary().count, e.pulseLog().filter((b) => b.t >= 1)]).toEqual([0, 0, []]);
+    expect(f.nodes.length).toBe(nodes); // nothing created: nothing scheduled
+    e.setMuted(false);
+    expect(seen).toEqual([true, false]);
+    e.alert({ kind: 'round-start', atMs: performance.now() });
+    for (let t = 2; t < 3; t += 0.016) {
+      f.raw.currentTime = t;
+      e.update({ mode: 'guided-deviation', primary: 'brake', actual: { brake: 0.45, steering: null, throttle: null }, desired: { brake: 0.3 }, tolerance: { brake: 0.05 }, nowMs: t * 1000 });
+    }
+    expect(e.alertLatency.summary().count).toBe(1);
+    expect(e.pulseLog().filter((b) => b.t >= 2).length).toBeGreaterThan(0);
+    expect(e.testTone()).toBe(true);
+  });
+  it('muting halts tones already sounding', async () => {
+    const { f, e } = await setup();
+    e.update(scene(0.5));
+    const lvl = levels(f)[0]!;
+    expect(lvl.gain.value).toBeGreaterThan(0);
+    e.setMuted(true);
+    expect(lvl.gain.value).toBe(0);
+  });
+});
+
 describe('Pulse style (default)', () => {
   const dev = (brake: number, desired: number, nowMs = performance.now(), mode: AudioScene['mode'] = 'guided-deviation'): AudioScene => ({
     mode, primary: 'brake', actual: { brake, steering: null, throttle: null }, desired: { brake: desired }, tolerance: { brake: 0.05 }, nowMs,

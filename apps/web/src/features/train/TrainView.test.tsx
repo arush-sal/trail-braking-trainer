@@ -108,6 +108,19 @@ describe('TrainView hero', () => {
     expect(screen.getByTestId('session-audio').textContent).toBe('running');
   });
 
+  it('sound: running offers Disable sound; muted shows Sound off and Enable sound turns it back on', () => {
+    const onEnableSound = vi.fn(), onDisableSound = vi.fn();
+    const sound = () => within(document.querySelector<HTMLElement>('.hero__sound')!);
+    const { rerender } = render(<TrainView {...props({ audioState: 'running', onEnableSound, onDisableSound })} />);
+    fireEvent.click(sound().getByRole('button', { name: 'Disable sound' }));
+    expect(onDisableSound).toHaveBeenCalledTimes(1);
+    rerender(<TrainView {...props({ audioState: 'running', soundOff: true, onEnableSound, onDisableSound })} />);
+    expect(sound().queryByRole('button', { name: 'Disable sound' })).toBeNull();
+    expect(screen.getByTestId('session-audio').textContent).toBe('off');
+    fireEvent.click(sound().getByRole('button', { name: 'Enable sound' }));
+    expect(onEnableSound).toHaveBeenCalledTimes(1);
+  });
+
   it('paused: the instruction names the bound resume key', () => {
     const { r } = runner();
     const s = { session: { runner: r, bridge: {} as never } };

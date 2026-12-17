@@ -96,6 +96,9 @@ describe('soundSummary', () => {
     expect(soundSummary({ audio: 'running', volume: 0.09, heard: false })).toBe('Sound on, not confirmed yet.');
     expect(soundSummary({ audio: 'running', volume: 0, heard: true })).toBe('Sound on, volume 0%. Tone confirmed.');
   });
+  it('muted (Disable sound): says the sound is off', () => {
+    expect(soundSummary({ audio: 'running', volume: 0.09, heard: true, muted: true })).toBe('Sound off. Press Enable sound to turn it back on.');
+  });
   it('names the tone style and, for Pulse, each channel beep sound', () => {
     const sounds = { brake: 'gate', steering: 'wood', throttle: 'pop' } as const;
     expect(toneSummary({ style: 'pulse', sounds })).toBe('Pulse: brake classic, steering wood, throttle engine.');

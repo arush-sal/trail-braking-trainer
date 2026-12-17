@@ -118,6 +118,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   const clearWd = () => { if (wd) clearTimeout(wd); wd = null; };
   let speaking = false;
   let mode: VoiceMode = 'builtin';
+  let muted = false; // session sound off (ADR 0013)
   let playing: ClipPlayback | null = null; // the current item's clip
   const stopClip = () => { playing?.stop(); playing = null; };
   /** Stop whatever the current item is sounding (a clip fades out; speech is cancelled). */
@@ -297,7 +298,10 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       const critical = opt.priority === 'critical';
       const cat = opt.category ?? (critical ? 'alerts' : 'instructions');
       if (!text || (cat !== 'alerts' && !enabled[cat])) return false;
-      if (mode === 'screenreader') {
+      // Sound off: nothing is heard. Alerts (source lost, rejections, mic state) and critical lines still
+      // reach screen readers through the live region, unless the page already announces them (R-005).
+      if (muted && cat !== 'alerts' && !critical) return false;
+      if (mode === 'screenreader' || muted) {
         // One source per message: the page's own region already announces it.
         if (!o.shownElsewhere?.(text, cat)) toLive({ text, critical });
         return true;
@@ -337,6 +341,9 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       next();
     },
     test() { this.say(speechTest(), { category: 'alerts' }); },
+    /** Session sound off (Disable sound): stops the current clip or speech and drops the queue. Not saved. */
+    get muted() { return muted; },
+    setMuted(m: boolean) { if (m && !muted) this.cancel(); muted = m; },
     setEnabled(c: Toggleable, on: boolean) { enabled[c] = on; changed(); },
     isEnabled(c: Category) { return c === 'alerts' || enabled[c]; },
     setRate(r: number) { rate = clamp(r, 0.5, 2); changed(); },

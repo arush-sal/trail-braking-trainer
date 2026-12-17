@@ -14,6 +14,7 @@ const DEAD = ['IDLE', 'COMPLETE', 'ABORTED'];
 
 export function createKeepAlive(o: { ctx: () => CtxLike | null }) {
   let enabled = true;
+  let muted = false; // session sound off (ADR 0013): silent without changing the setting
   let session = false;
   let touched = false;
   let disposed = false;
@@ -28,7 +29,7 @@ export function createKeepAlive(o: { ctx: () => CtxLike | null }) {
   };
   const sync = () => {
     const c = o.ctx();
-    const want = !disposed && enabled && (session || touched) && c?.state === 'running';
+    const want = !disposed && enabled && !muted && (session || touched) && c?.state === 'running';
     if (!want) return off();
     if (node || !c) return;
     const osc = c.createOscillator(), gain = c.createGain();
@@ -43,6 +44,8 @@ export function createKeepAlive(o: { ctx: () => CtxLike | null }) {
     get active() { return node !== null; },
     get enabled() { return enabled; },
     setEnabled(on: boolean) { enabled = on; sync(); },
+    /** Session sound off/on (Disable sound). */
+    setMuted(m: boolean) { muted = m; sync(); },
     /** The core session state (from every bridge step). */
     setSession(state: string) { session = !DEAD.includes(state); sync(); },
     /** Unlock or Test tone: keep the sink awake for TOUCH_MS. */

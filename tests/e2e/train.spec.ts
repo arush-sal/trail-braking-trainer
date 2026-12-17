@@ -3,7 +3,10 @@ import { driver, setupSession, type DriverOptions } from './input';
 
 // Train view (Cockpit v3 Phase B): the fused stage chip, the live chart, the Change session sheet and
 // pause. e2e-mode bundle: the test driver feeds frames through the app's single ingestion boundary.
-type Hook = { snapshot: () => { state: string } | null; phrases: string[]; audio: () => { updates: number; alertsScheduled: number }; keepAlive: () => boolean };
+type Hook = {
+  snapshot: () => { state: string } | null; phrases: string[]; voicePaths: { text: string; path: string }[];
+  audio: () => { updates: number; alertsScheduled: number; pulses: unknown[] }; keepAlive: () => boolean;
+};
 declare global {
   interface Window { __tbtTest?: Hook }
 }
@@ -62,6 +65,35 @@ test('Bluetooth keep-alive: sounding from Start through the lead-in and countdow
   await page.getByRole('button', { name: 'Stop' }).click();
   await expect.poll(state(page)).toBe('ABORTED');
   await expect.poll(keep).toBe(false);
+});
+
+test('Disable sound: no tones, pulses, alerts, clips or keep-alive while off; Enable sound resumes them mid-session (ADR 0013)', async ({ page }) => {
+  test.setTimeout(60_000);
+  const audio = () => page.evaluate(() => {
+    const h = window.__tbtTest!, a = h.audio();
+    return { updates: a.updates, alerts: a.alertsScheduled, pulses: a.pulses.length, heard: h.voicePaths.filter((p) => p.path === 'clip' || p.path === 'synth').length, keep: h.keepAlive() };
+  });
+  await page.goto('/train');
+  await driver(page, 'start', { follow: true, noise: 0 });
+  await setupSession(page, { guided: true, drill: 'stage-bs', rounds: 3, countdown: 1 });
+  await page.getByRole('button', { name: 'Enable sound' }).click();
+  await expect(page.getByTestId('session-audio')).toHaveText('running');
+  await hero(page).getByRole('button', { name: 'Disable sound' }).click();
+  await expect(page.getByTestId('session-audio')).toHaveText('off');
+  await expect(hero(page)).toContainText('Sound off');
+  const off = await audio();
+  expect(off.keep).toBe(false); // the unlock window is cut: a real off
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('g');
+  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE'); // Get ready, Go and round start: all silent
+  await page.waitForTimeout(1500);
+  expect(await audio()).toEqual(off); // nothing scheduled: no tone update, pulse, alert, clip or speech; no keep-alive
+  await hero(page).getByRole('button', { name: 'Enable sound' }).click(); // a click: no new gesture needed
+  await expect(page.getByTestId('session-audio')).toHaveText('running');
+  await expect.poll(async () => (await audio()).updates).toBeGreaterThan(off.updates);
+  expect((await audio()).keep).toBe(true); // the session is alive
+  await expect.poll(async () => (await audio()).alerts, { timeout: 20_000 }).toBeGreaterThan(off.alerts); // a round end or start
+  await expect.poll(async () => (await audio()).heard, { timeout: 20_000 }).toBeGreaterThan(off.heard); // a summary or the next Get ready
 });
 
 test('the chart draws the dashed target and the solid actual, with a playhead and riding labels', async ({ page }) => {

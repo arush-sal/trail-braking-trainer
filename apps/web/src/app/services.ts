@@ -180,6 +180,9 @@ export function createServices(o: ServicesOptions = {}) {
   });
   let audioWas = sonify.state;
   sonify.onState((s) => {
+    // Disable sound (ADR 0013): one switch, the session engine's mute; speech and the keep-alive follow it.
+    announcer.setMuted(sonify.muted);
+    keepAlive.setMuted(sonify.muted);
     if (audioWas === 'running' && (s === 'suspended' || s === 'closed')) announcer.say(audioSuspended(), { priority: 'critical' });
     if (s === 'running') announcer.preloadClips(); // countdown, Go and critical alerts, as soon as audio is unlocked
     if (s === 'running' && audioWas !== 'running') keepAlive.touch(); // the unlock gesture itself wakes the sink

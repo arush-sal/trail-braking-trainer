@@ -217,6 +217,14 @@ describe('DeviceView', () => {
     expect(svc.sonify.state).toBe('running');
     expect(screen.queryByRole('button', { name: 'Enable sound' })).toBeNull();
     expect(snd.getByText('Sound on')).toBeTruthy(); // the badge sits with the controls, inside the section
+    // Every enable has a disable: Disable sound mutes the session engine; Enable sound turns it back on (no new context).
+    await act(async () => { fireEvent.click(snd.getByRole('button', { name: 'Disable sound' })); });
+    expect([svc.sonify.muted, svc.announcer.muted, svc.sonify.state]).toEqual([true, true, 'running']);
+    expect(snd.getByText('Sound off')).toBeTruthy();
+    await act(async () => { fireEvent.click(snd.getByRole('button', { name: 'Enable sound' })); });
+    expect([svc.sonify.muted, svc.announcer.muted]).toEqual([false, false]);
+    expect(unlock).toHaveBeenCalledTimes(1); // still running: unmuting needs no new unlock
+    expect(snd.getByText('Sound on')).toBeTruthy();
     const step3 = () => within(screen.getByRole('navigation', { name: 'Setup steps' })).getByRole('link', { name: /Check sound/ });
     expect(step3().classList.contains('is-done')).toBe(false); // running audio alone is not a sound check
     fireEvent.click(snd.getByRole('button', { name: 'Test tone' }));

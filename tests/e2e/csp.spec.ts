@@ -62,6 +62,10 @@ test('production bundle loads under the _headers CSP: WASM core and audio run; o
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Enable sound' }).click();
   await expect(page.getByTestId('session-audio')).toHaveText('running');
+  await page.getByRole('button', { name: 'Disable sound' }).click(); // every enable has a disable
+  await expect(page.getByTestId('session-audio')).toHaveText('off');
+  await page.getByRole('button', { name: 'Enable sound' }).click();
+  await expect(page.getByTestId('session-audio')).toHaveText('running');
   expect(await violations(page)).toEqual([]);
 
   // connect-src: a collector WebSocket on loopback is allowed (the connection itself fails: nothing listens);
@@ -156,6 +160,12 @@ test('Device: Detect brake, Calibrate range and Stop on a fake gamepad; the gaug
     const sheet = await openDeviceSheet(page, btn, title);
     if (title === 'Diagnostics') await expect(sheet.getByTestId('raw-axis-0')).toHaveText(/^-?\d\.\d{3}$/);
     if (title === 'Sound') { // tone style and beep sounds, with a Preview (synthesised: no fetch, no worklet)
+      await sheet.getByRole('button', { name: 'Enable sound' }).click();
+      await expect(sheet.getByText('Sound on', { exact: true })).toBeVisible();
+      await sheet.getByRole('button', { name: 'Disable sound' }).click();
+      await expect(sheet.getByText('Sound off', { exact: true })).toBeVisible();
+      await sheet.getByRole('button', { name: 'Enable sound' }).click();
+      await expect(sheet.getByText('Sound on', { exact: true })).toBeVisible();
       await sheet.getByLabel('Steering beep sound').selectOption('glass');
       await sheet.getByRole('button', { name: 'Preview steering' }).click();
       await expect(sheet.getByRole('group', { name: 'Tone style' })).toBeVisible();

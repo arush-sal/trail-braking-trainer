@@ -1,8 +1,8 @@
-// Check sound: Enable sound / Test tone, the "Did you hear the tone?" confirm, session volume,
+// Check sound: Enable sound / Disable sound, Test tone, the "Did you hear the tone?" confirm, session volume,
 // the Sound on/locked badge and More options (previews + latency). Rendered in Device step 3 AND
 // the Settings "Sound" sheet; both read the same state (useSoundCheck, owned by App) and the same
 // engines: svc.sonify for the session, one ToneEngine and one SonifyEngine for the previews.
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { TEST_TONE_MS, SonifyEngine } from '../../audio/sonify/SonifyEngine';
 import { ToneEngine } from '../../audio/synth/ToneEngine';
 import { MAX_GAIN } from '../../audio/synth/mapping';
@@ -81,10 +81,15 @@ export function SoundCheck({ sc, sonify, audioState, getLatestFrame, setup, okTe
     if (heard && focusOk.current) { focusOk.current = false; root.current?.querySelector<HTMLElement>('[data-after-yes]')?.focus(); }
   }, [heard]);
   const running = audioState === 'running';
+  const off = useSyncExternalStore((cb) => sonify.onState(cb), () => sonify.muted); // Disable sound (ADR 0013)
+  const on = running && !off;
+  // Enable sound: unmute, and unlock/resume when the context is not running (the click is the gesture).
+  const enable = () => { sonify.setMuted(false); if (!running) void sonify.unlock(); };
   const vol = sonify.volume; // read live: Forget (in Settings) resets it
   // One click: Test tone also enables sound (the click is the user gesture resume() needs).
   const play = async () => {
     setHeard(false); // asking again: only the latest answer counts
+    sonify.setMuted(false); // asking for a tone turns sound back on
     if (sonify.state !== 'running') await sonify.unlock();
     if (sonify.testTone() && sonify.state === 'running') setAsk('playing');
   };
@@ -94,12 +99,14 @@ export function SoundCheck({ sc, sonify, audioState, getLatestFrame, setup, okTe
   return (
     <div className="sndroot" ref={root}>
       <div className="snd">
-        {!running && <Button size="lg" variant="primary" onClick={() => void sonify.unlock()}>Enable sound</Button>}
-        <Button size="lg" variant={running ? 'primary' : 'outline'} aria-disabled={ask === 'playing'} onClick={() => void play()}>
+        {on
+          ? <Button size="lg" variant="outline" onClick={() => sonify.setMuted(true)}>Disable sound</Button>
+          : <Button size="lg" variant="primary" onClick={enable}>Enable sound</Button>}
+        <Button size="lg" variant={on ? 'primary' : 'outline'} aria-disabled={ask === 'playing'} onClick={() => void play()}>
           {ask === 'playing' ? 'Playing...' : 'Test tone'}
         </Button>
-        <Badge tone={running ? 'ok' : audioState === 'locked' ? undefined : 'warn'}>
-          <span className="lamp" aria-hidden="true" />{running ? 'Sound on' : `Sound ${audioState}`}
+        <Badge tone={on ? 'ok' : audioState === 'locked' || off ? undefined : 'warn'}>
+          <span className="lamp" aria-hidden="true" />{off ? 'Sound off' : running ? 'Sound on' : `Sound ${audioState}`}
         </Badge>
       </div>
       <span className="snd__vol">

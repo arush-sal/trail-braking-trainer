@@ -70,7 +70,7 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
     <>
       <Sheet title="Settings" open={open} onClose={close}>
         <section className="dvrows" aria-label="Sound, keys, voice and speech">
-          {row('Sound', soundSummary({ audio: audioState, volume: sonify.volume, heard: sound.heard, tones: sonify.tones }), 'sound', 'Check sound')}
+          {row('Sound', soundSummary({ audio: audioState, volume: sonify.volume, heard: sound.heard, tones: sonify.tones, muted: sonify.muted }), 'sound', 'Check sound')}
           {row('Keys', keysSummary(bindings.list()), 'keys', 'Customize keys')}
           {row('Voice', voiceSummary(voice.status, voice.supported), 'voice', 'Set up voice')}
           {row('Speech', speechSummary({ supported: announcer.supported, mode: announcer.voiceMode, style: announcer.style, enabled }), 'speech', 'Change speech')}

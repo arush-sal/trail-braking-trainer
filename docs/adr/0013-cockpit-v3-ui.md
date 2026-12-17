@@ -419,3 +419,47 @@ ADR 0012 rule that the session and audio keep running on other views.
   Safari Low Power Mode, occluded windows), and a short press would be missed.
 - **Evidence.** Unit: `padNav.test.ts`, `services.test.ts`, `App.test.tsx`.
   E2E (fake standard pad, not hardware): `device.spec.ts`.
+
+## Amendment: every enable has a disable; Disable sound (R-014, R-018, R-005)
+Owner: "There is an Enable Sound option but no disable sound option anywhere.
+Every setting that can be enabled should have a disable button also, and
+vice-versa."
+- **Pattern.** A Switch for persistent on/off settings; a button whose label
+  flips for actions (Enable/Disable, Connect/Disconnect, Calibrate/Stop,
+  Detect/Stop detecting, Turn preview audio on/off). No control is enable-only
+  or disable-only. The audit found session sound to be the only gap.
+- **Disable sound.** Wherever sound can be enabled (Train hero, Check sound in
+  Device step 3 and the Settings Sound sheet: one `SoundCheck` component),
+  running sound shows "Disable sound"; while off the button reads "Enable
+  sound" again. The Train hero lamp reads "Sound off", the Check sound badge
+  "Sound off", the Settings Sound row "Sound off. Press Enable sound to turn it
+  back on." The Main view has no sound control (it never plays session audio);
+  there is no separate phone bar for sound.
+- **Semantics: mute, not suspend.** `SonifyEngine.setMuted(true)` sets the
+  master gain to 0, halts sounding tones and schedules nothing new (tone
+  updates, pulses, alerts, Test tone, previews) until unmuted. It emits to the
+  engine's state listeners; `services` forwards the flag to the announcer
+  (cancels speechSynthesis, stops the current clip, drops the queue, plays
+  nothing new) and the keep-alive (stopped without changing the "Keep
+  Bluetooth audio awake" setting). The AudioContext keeps running, so the
+  session continues and Enable sound (a click) unmutes at once with no new
+  unlock. Suspending was rejected: a suspended context is the "audio paused"
+  failure path (spoken critical alert, warning badge), and Built-in clips
+  would fall back to speechSynthesis, so it would not be a real off. Test tone
+  turns sound back on (it is a request to hear something).
+- **Not persisted.** The mute lives in memory only and every page load starts
+  unmuted. Sound needs an Enable sound gesture on every load anyway, and a
+  saved mute would let a later session start silently for an eyes-free user
+  who forgot it (R-005 honesty). It is a session action, not a setting.
+- **Safety while off (R-005).** Nothing is heard, but nothing is hidden: the
+  Train view still shows source loss in its alert region, the stage chip still
+  shows the countdown, and the announcer still sends the always-on `alerts`
+  category and critical lines (source lost, rejections, mic state) to the
+  aria-live region for screen readers, unless the page already announces them.
+- **Evidence.** Unit: `engine.test.ts` (session mute), `keepAlive.test.ts`,
+  `announcer.test.ts` (session mute), `services.test.ts` (forwarding, not
+  saved), `summaries.test.ts`, `TrainView.test.tsx`, `DeviceView.test.tsx`.
+  e2e: `train.spec.ts` (no tone updates, pulses, alerts, clips, speech or
+  keep-alive while off; all resume after Enable sound mid-session),
+  `csp.spec.ts` (Train hero and Settings Sound toggles, no violations). Real
+  speakers and headphones are unverified (`docs/validation-log.md`).

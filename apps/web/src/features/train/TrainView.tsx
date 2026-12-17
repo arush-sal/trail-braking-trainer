@@ -111,7 +111,11 @@ export type TrainViewProps = {
   bindings: Pick<Bindings, 'list'> | null;
   audioState: string;
   audioInterrupted: boolean;
+  /** Enable sound: unlock, or unmute after Disable sound. */
   onEnableSound: () => void;
+  /** Session sound is off (Disable sound, ADR 0013). */
+  soundOff?: boolean;
+  onDisableSound?: () => void;
   visible: boolean;
   hasResults: boolean;
   historyEl: HTMLElement | null;
@@ -240,7 +244,7 @@ export function TrainView(p: TrainViewProps) {
   const can = (c: Command) => runner?.allowed(c) ?? false;
   const run = (c: string) => runner?.dispatcher.dispatch(c as Command, 'ui');
   const holding = stage === 'PAUSED' || state === 'SOURCE_LOST';
-  const soundLocked = p.audioState !== 'running';
+  const soundLocked = p.audioState !== 'running' || p.soundOff === true;
   const help = audioHelp(p.audioState as Parameters<typeof audioHelp>[0], p.audioInterrupted);
   const lost = state === 'SOURCE_LOST' && !snap.held; // held out of view: the out-of-view note says what to do
   const phase = drill && state === 'ACTIVE' && drill.timing === 'timed' ? phaseAt(drill, snap.elapsedMs ?? 0) : state === 'COUNTDOWN' ? 0 : -1;
@@ -293,8 +297,10 @@ export function TrainView(p: TrainViewProps) {
         {stage === 'PAUSED' && runner?.pausedOutOfView && <p className="hero__outofview">{outNote}</p>}
         {lost && <p className="hero__alert" role="alert">Input lost. Check the connection; the round restarts when input returns.</p>}
         <div className="hero__sound">
-          {soundLocked && <Button variant="primary" onClick={p.onEnableSound}>Enable sound</Button>}
-          <span className={soundLocked ? 'sound sound--off' : 'sound'}><span className="lamp" aria-hidden="true" />Sound <span data-testid="session-audio">{p.audioState}</span></span>
+          {soundLocked
+            ? <Button variant="primary" onClick={p.onEnableSound}>Enable sound</Button>
+            : <Button variant="outline" onClick={p.onDisableSound}>Disable sound</Button>}
+          <span className={soundLocked ? 'sound sound--off' : 'sound'}><span className="lamp" aria-hidden="true" />Sound <span data-testid="session-audio">{p.soundOff ? 'off' : p.audioState}</span></span>
         </div>
         {help && <p className="hero__alert" role="alert">{help}</p>}
       </section>

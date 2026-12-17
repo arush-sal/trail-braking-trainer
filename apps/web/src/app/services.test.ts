@@ -288,6 +288,25 @@ describe('Bluetooth keep-alive wiring (ADR 0018)', () => {
     expect([b.setup.keepAwake, b.keepAlive.enabled]).toEqual([true, true]);
   });
 
+  it('session mute (Disable sound) reaches the announcer and keep-alive; it is never saved and a reload starts unmuted', async () => {
+    vi.useFakeTimers();
+    const m = new Map<string, string>();
+    const storage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+    const f = fakeCtx();
+    const a = createServices({ ...fakeSynth().speech, audioCtx: () => f.ctx, getGamepads: () => [], raf: null, storage });
+    await a.sonify.unlock();
+    expect(a.keepAlive.active).toBe(true);
+    a.sonify.setMuted(true);
+    expect([a.announcer.muted, a.keepAlive.active, a.keepAlive.enabled]).toEqual([true, false, true]);
+    a.sonify.setVolume(0.05); a.setup.changed(); // force a save
+    vi.advanceTimersByTime(400);
+    expect(m.get('tbt.setup.v1')).not.toMatch(/mute/i);
+    const b = createServices({ synth: null, storage });
+    expect([b.sonify.muted, b.announcer.muted]).toEqual([false, false]);
+    a.sonify.setMuted(false);
+    expect([a.announcer.muted, a.keepAlive.active]).toEqual([false, true]);
+  });
+
   it('e2e hook reports the keep-alive and never counts it as an alert or speech', async () => {
     vi.stubEnv('MODE', 'e2e');
     try {

@@ -32,6 +32,17 @@ describe('keep-alive (Bluetooth sink wake-up, ADR 0018)', () => {
     }
   });
 
+  it('session mute stops it without touching the setting; unmute restarts it', async () => {
+    const { k, live } = await setup();
+    k.setSession('ACTIVE');
+    k.setMuted(true);
+    expect([k.active, k.enabled, live().length]).toEqual([false, true, 0]);
+    k.setSession('REST');
+    expect(k.active).toBe(false);
+    k.setMuted(false);
+    expect([k.active, live().length]).toEqual([true, 1]);
+  });
+
   it('keeps running across the out-of-view pause (the session is still alive)', async () => {
     const { k, oscs } = await setup();
     k.setSession('ACTIVE');

@@ -488,6 +488,33 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
   }
   const bufText = (s: { buffer: unknown }) => (s.buffer as { text: string }).text;
 
+  it('session mute: stops the clip and cancels speechSynthesis; nothing sounds; alerts and critical lines still reach the live region', async () => {
+    let elsewhere = false;
+    const { a, f, synth, spoken, live, paths } = clipSetup({ preload: ['Go'], shownElsewhere: (t) => elsewhere && t === 'Input source lost.' });
+    a.say('Go', { category: 'countdown' });
+    await flush();
+    a.say('Round 3 complete.', { category: 'roundSummary' });
+    expect(f.sources).toHaveLength(1);
+    a.setMuted(true);
+    expect(a.muted).toBe(true);
+    expect(f.sources[0]!.stopped.length).toBe(1); // the clip is stopped
+    expect(synth.cancel).toHaveBeenCalled();
+    expect(a.speaking).toBe(false);
+    expect(a.say('Go', { category: 'countdown' })).toBe(false);
+    expect(a.say('Round 4 complete.', { category: 'roundSummary' })).toBe(false);
+    expect(a.say('Input source lost.', { priority: 'critical' })).toBe(true);
+    expect(a.say('Cannot pause now.', { category: 'alerts' })).toBe(true);
+    elsewhere = true; // the Train view's own alert region already announces it
+    expect(a.say('Input source lost.', { priority: 'critical' })).toBe(true);
+    await flush();
+    expect(f.sources).toHaveLength(1);
+    expect(texts(spoken)).toEqual([]);
+    expect(live).toEqual([['Input source lost.', true], ['Cannot pause now.', false]]);
+    expect(paths.filter(([, p]) => p === 'clip' || p === 'synth')).toEqual([['Go', 'clip']]);
+    a.setMuted(false);
+    a.say('Round 5 complete.', { category: 'roundSummary' });
+    expect(texts(spoken)).toEqual(['Round 5 complete.']);
+  });
   it('defaults to Built-in; an exact manifest match plays the clip, anything else falls back to speechSynthesis', async () => {
     const { a, f, synth, spoken, paths } = clipSetup();
     expect(a.voiceMode).toBe('builtin');

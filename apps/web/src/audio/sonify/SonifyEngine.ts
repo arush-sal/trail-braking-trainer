@@ -50,7 +50,7 @@ export class SonifyEngine {
   private tone: Tones = { ...DEFAULT_TONES, sounds: { ...DEFAULT_BEEPS } };
   private preview: Beep[] = [];
   private vol = DEFAULT_GAIN;
-  private muted = false;
+  private muted_ = false;
   private lastNow = NaN;
   private busFreeAt = 0; // ctx time when the last scheduled one-shot ends
   private disposed = false;
@@ -88,7 +88,7 @@ export class SonifyEngine {
       const c = this.factory();
       c.onstatechange = () => this.emit();
       const g = () => c.createGain();
-      this.master = g(); this.master.gain.value = this.muted ? 0 : this.vol;
+      this.master = g(); this.master.gain.value = this.muted_ ? 0 : this.vol;
       this.duckNode = g(); this.duckNode.gain.value = 1; this.duckNode.connect(this.master);
       this.bus = g(); this.bus.gain.value = ALERT_BUS; this.bus.connect(this.master); // alerts bypass duck
       // Peak limiter before the output (not a leveller): beeps have sharper peaks than steady tones.
@@ -140,7 +140,7 @@ export class SonifyEngine {
   }
   /** Settings preview: a few beeps of `sound` at the channel's pitch on the session context. False while locked. */
   previewBeeps(ch: Axis, sound: BeepId): boolean {
-    if (!this.ctx || !this.duckNode || this.disposed) return false;
+    if (!this.ctx || !this.duckNode || this.disposed || this.muted_) return false;
     this.cancelPreview(PREVIEW_CUT); // a new preview replaces the old one
     const c = this.ctx, s = SOUNDS[sound], out = c.createGain(), t0 = c.currentTime + PREVIEW_CUT + 0.005;
     out.gain.value = PULSE_TRIM; out.connect(this.duckNode);
@@ -171,10 +171,22 @@ export class SonifyEngine {
   }
 
   private applyMaster() {
-    if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : this.vol, this.ctx.currentTime, TC);
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.muted_ ? 0 : this.vol, this.ctx.currentTime, TC);
   }
   setVolume(v: number) { this.vol = clampGain(v); this.applyMaster(); }
-  setMuted(m: boolean) { this.muted = m; this.applyMaster(); }
+  get muted() { return this.muted_; }
+  /**
+   * Mute (also the session's Disable sound, ADR 0013): master to 0, and nothing new is scheduled
+   * (tones, pulses, alerts, test tone, previews) until unmuted. Sounding tones are halted. Emits to
+   * onState listeners so the page (announcer, keep-alive, UI) follows. The context keeps running.
+   */
+  setMuted(m: boolean) {
+    if (m === this.muted_) return;
+    this.muted_ = m;
+    this.applyMaster();
+    if (m) this.silence();
+    this.emit();
+  }
 
   /** Lower continuous tones while speech plays. Alerts are unaffected. */
   duck(on: boolean) {
@@ -198,7 +210,7 @@ export class SonifyEngine {
 
   /** Call every audio tick (~60 Hz). */
   update(scene: AudioScene) {
-    if (!this.ctx || this.disposed) return;
+    if (!this.ctx || this.disposed || this.muted_) return;
     const t = this.ctx.currentTime;
     if (this.pulse) {
       const sc = pulseScene(scene);
@@ -212,14 +224,14 @@ export class SonifyEngine {
 
   /** One-shot alert, scheduled immediately; not affected by duck. */
   alert(a: AudioAlert) {
-    if (!this.ctx || !this.bus || this.disposed) return;
+    if (!this.ctx || !this.bus || this.disposed || this.muted_) return;
     this.play(ALERT_SPECS[a.kind], this.ctx.currentTime);
     this.alertLatency.add(performance.now() - a.atMs);
   }
 
   /** Device "Test tone": a short 440 Hz beep on the session context. False while locked. */
   testTone(): boolean {
-    if (!this.ctx || !this.bus || this.disposed) return false;
+    if (!this.ctx || !this.bus || this.disposed || this.muted_) return false;
     this.play(TEST_TONE, this.ctx.currentTime);
     return true;
   }
@@ -232,7 +244,7 @@ export class SonifyEngine {
    */
   earcon(): { ms: number; stop: () => void } {
     const none = { ms: 0, stop: () => {} };
-    if (!this.ctx || !this.bus || this.disposed || this.state !== 'running' || this.muted || this.vol <= 0) return none;
+    if (!this.ctx || !this.bus || this.disposed || this.state !== 'running' || this.muted_ || this.vol <= 0) return none;
     const c = this.ctx, now = c.currentTime, freeBefore = this.busFreeAt;
     const t0 = freeBefore > now ? freeBefore + EARCON_GAP : now;
     const oscs = this.play(EARCON_SPEC, t0);

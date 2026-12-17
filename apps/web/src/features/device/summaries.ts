@@ -83,7 +83,7 @@ export function toneSummary({ style, sounds }: Pick<Tones, 'style' | 'sounds'>) 
   if (style === 'continuous') return 'Classic continuous tones.';
   return `Pulse: ${(['brake', 'steering', 'throttle'] as const).map((a) => `${a} ${SOUNDS[sounds[a]].short}`).join(', ')}.`;
 }
-export function soundSummary({ audio, volume, heard, tones }: { audio: string; volume: number; heard: boolean; tones?: Pick<Tones, 'style' | 'sounds'> }) {
-  const s = audio !== 'running' ? `Sound ${audio}. Press Check sound.` : heard ? `Sound on, volume ${gainPct(volume)}. Tone confirmed.` : 'Sound on, not confirmed yet.';
+export function soundSummary({ audio, volume, heard, tones, muted }: { audio: string; volume: number; heard: boolean; tones?: Pick<Tones, 'style' | 'sounds'>; muted?: boolean }) {
+  const s = muted ? 'Sound off. Press Enable sound to turn it back on.' : audio !== 'running' ? `Sound ${audio}. Press Check sound.` : heard ? `Sound on, volume ${gainPct(volume)}. Tone confirmed.` : 'Sound on, not confirmed yet.';
   return tones ? `${s} ${toneSummary(tones)}` : s;
 }

@@ -129,6 +129,7 @@ export function App() {
     (cb) => svc.sonify.onState(cb),
     () => svc.sonify.state,
   );
+  const soundOff = useSyncExternalStore((cb) => svc.sonify.onState(cb), () => svc.sonify.muted);
   // Single ingestion boundary: every source writes here; consumers read it.
   const latest = useRef<InputFrame | null>(null);
   const count = useRef(0);
@@ -307,7 +308,8 @@ export function App() {
         <View at="/train" path={path} title="Train">
           <TrainView
             session={session} snap={snap} values={view ?? NO_VALUES} getLatestFrame={getLatestFrame} bindings={svc.bindings}
-            audioState={audioState} audioInterrupted={svc.sonify.interrupted} onEnableSound={() => void svc.sonify.unlock()}
+            audioState={audioState} audioInterrupted={svc.sonify.interrupted}
+            onEnableSound={() => { svc.sonify.setMuted(false); void svc.sonify.unlock(); }} soundOff={soundOff} onDisableSound={() => svc.sonify.setMuted(true)}
             visible={path === '/train'} hasResults={hasResults} historyEl={historyEl} onResults={setHasResults}
             coreStatus={coreStatus} toneStyle={svc.sonify.tones.style}
           />
