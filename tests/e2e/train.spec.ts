@@ -126,7 +126,8 @@ test('Esc in the Change session sheet closes the sheet only; the session keeps r
   await expect(sheet).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Change session' })).toBeFocused();
+  // Focus returns to the setup line (not the button), so Space toggles pause instead of reopening the sheet (ADR 0013).
+  await expect(page.locator('p.setline[tabindex="-1"]')).toBeFocused();
   await page.waitForTimeout(300);
   expect(await state(page)()).toBe('ACTIVE');
   // The More menu: Esc closes it and never stops the session either.
