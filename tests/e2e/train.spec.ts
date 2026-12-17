@@ -258,12 +258,17 @@ test('the chart leaving the view pauses training and stops the sound; no auto-re
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
   const updates = () => page.evaluate(() => window.__tbtTest!.audio().updates);
   await expect.poll(updates).toBeGreaterThan(0); // tones are being scheduled
+  // On this short viewport the hero (with the setup line on its sound row) fills the first screen: bring the
+  // chart into view first. Coming into view never pauses.
+  await page.evaluate(() => document.querySelector('.chartp')!.scrollIntoView({ block: 'center' }));
+  await page.waitForTimeout(400);
+  expect(await state(page)()).toBe('ACTIVE');
   // A tiny scroll that leaves the chart mostly visible does not pause.
   await page.mouse.wheel(0, 40);
   await page.waitForTimeout(400);
   expect(await state(page)()).toBe('ACTIVE');
   const said = await page.evaluate(() => window.__tbtTest!.phrases.length);
-  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.evaluate(() => window.scrollTo(0, 0)); // back to the hero: the chart is entirely below the fold
   await expect.poll(state(page)).toBe('PAUSED');
   await page.waitForTimeout(200);
   const frozen = await updates();
