@@ -10,7 +10,7 @@ import { createLiveRegion } from '../audio/speech/liveRegion';
 import { audioSuspended, commandRejected, confirmStop, micState } from '../audio/speech/phrases';
 import type { LatencySummary } from '../audio/synth/mapping';
 import { CHANGE_SESSION_EVENT, createBindings, editable } from '../controls/bindings';
-import { createPadNav, scrollPage } from '../controls/padNav';
+import { closeTop, createPadNav, moveFocus, pressFocused, scrollPage } from '../controls/padNav';
 import { ROUTES, navigate, toPath } from './route';
 import { createVoice, type VoiceOptions } from '../controls/voice';
 import type { Command, CommandSource, DispatchResult } from '../controls/dispatcher';
@@ -191,17 +191,25 @@ export function createServices(o: ServicesOptions = {}) {
   // standard-mapping pad is connected and the tab is visible. Same device keying as the Devices panel.
   const getGamepads = o.getGamepads ?? (() => (typeof navigator !== 'undefined' && 'getGamepads' in navigator ? navigator.getGamepads() : []));
   const pads = createGamepadAdapter({ getGamepads, raf: o.raf });
-  // Pages never change during a session (ADR 0013): wheel shift paddles are often buttons 4/5.
+  // Pages never change during a session (ADR 0013): wheel shift paddles are often buttons 4/5. A, B and
+  // focus moves (wheel buttons map there too) work mid-session only inside an open sheet (Settings).
   const running = () => !['IDLE', 'COMPLETE', 'ABORTED'].includes(runnerRef.current?.getSnapshot().state ?? 'IDLE');
+  const sheetOpen = () => !!document.querySelector('dialog[open]');
+  const learningPad = () => bindings.state().learning?.kind === 'gamepad';
+  const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const nav = createPadNav({
     go: (d) => { const r = ROUTES[ROUTES.findIndex((x) => x.path === toPath(location.pathname)) + d]; if (r) navigate(r.path); },
     scroll: scrollPage,
+    focus: (d) => moveFocus(d, !reduced()),
+    press: pressFocused,
+    back: closeTop,
     viewport: () => window.innerHeight,
     isTrainingInput,
     isCommandButton: bindings.hasButton,
-    canNavigate: () => padNav && !running() && bindings.state().learning?.kind !== 'gamepad' && !document.querySelector('dialog[open]'),
+    canNavigate: () => padNav && !running() && !learningPad() && !sheetOpen(),
     canScroll: () => padNav && !editable(document.activeElement),
-    reducedMotion: () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false,
+    canAct: () => padNav && !learningPad() && (sheetOpen() || !running()),
+    reducedMotion: reduced,
   });
   pads.setOnFrame(() => {
     const ds = pads.snapshot().devices;

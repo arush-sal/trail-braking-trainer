@@ -385,14 +385,25 @@ ADR 0012 rule that the session and audio keep running on other views.
   full deflection; whole steps under reduced motion) scroll the page, or the
   top open sheet. A candidate with any axis or button mapped as a training
   input (steering, brake or throttle) never scrolls; buttons that are training
-  inputs or command buttons never navigate. Settings > Keys has a
+  inputs or command buttons never navigate. Horizontal input (D-pad 14/15,
+  free stick X past 0.5) moves focus to the previous/next visible, enabled
+  control in DOM order inside the top open sheet or the visible view (a roving
+  Tab, no wrap, auto-repeat), scrolled into view with the focus ring. A
+  (button 0) presses the focused control (click; a select steps to its next
+  enabled option, since a picker needs a user gesture); B (button 1) closes the
+  top open sheet, as Close and Esc do, and does nothing when none is open.
+  Settings > Keys has a
   "Controller navigation" switch (default on, saved only when off).
 - **Safety.** L1/R1 do nothing while a session runs (PREPARE, COUNTDOWN,
   ACTIVE, REST, PAUSED): many wheels report their shift paddles as buttons 4/5,
   and leaving Train would trip the out-of-view pause mid-drive. Nothing is
   shown. They also do nothing while a modal sheet is open (nav links are inert
-  then) or a gamepad button is being learned. Scrolling stays allowed during a
-  session; the out-of-view pause covers the chart leaving the view.
+  then) or a gamepad button is being learned. A, B and focus moves are also
+  off during a session (wheel buttons map there), except while a sheet is
+  open: then focus moves only within that sheet and B closes it, so Settings
+  stays usable mid-session. B only ever closes a dialog; it never sends a
+  session command, so it can never stop a session. Scrolling stays allowed
+  during a session; the out-of-view pause covers the chart leaving the view.
 - **Scope.** Standard mapping only: non-standard devices (many wheels) have no
   known L1/R1 or D-pad index; a later "learn" option can add them. It runs in
   the command-button poll (services), only while a standard pad is connected

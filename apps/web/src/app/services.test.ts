@@ -405,6 +405,51 @@ describe('controller navigation (L1/R1 pages, D-pad/stick scroll)', () => {
     vi.unstubAllGlobals();
   });
 
+  it('during a session A, B and focus moves do nothing, except inside an open sheet; B never sends a command', () => {
+    vi.useFakeTimers();
+    Element.prototype.scrollIntoView = vi.fn();
+    const { svc, pad } = mk();
+    const dispatch = vi.fn();
+    svc.runnerRef.current = { getSnapshot: () => ({ state: 'ACTIVE' }), dispatcher: { dispatch }, allowed: () => true } as never;
+    document.body.innerHTML = '<main><section class="view"><button id="v1">1</button><button id="v2">2</button></section></main>';
+    const clicked = vi.fn();
+    document.getElementById('v1')!.addEventListener('click', clicked);
+    document.getElementById('v1')!.focus();
+    const off = svc.watchPads();
+    vi.advanceTimersByTime(50);
+    press(pad, 15); press(pad, 0); press(pad, 1);
+    expect([document.activeElement?.id, clicked.mock.calls.length]).toEqual(['v1', 0]);
+    document.body.insertAdjacentHTML('beforeend', '<dialog open id="s"><button id="s1">1</button><button id="s2">2</button></dialog><dialog open id="t"><button id="t1">1</button></dialog>');
+    press(pad, 15);
+    expect(document.activeElement?.id).toBe('t1'); // only within the top sheet
+    press(pad, 1);
+    expect([...document.querySelectorAll('dialog[open]')].map((d) => d.id)).toEqual(['s']); // one sheet at a time
+    press(pad, 1);
+    expect(document.querySelectorAll('dialog[open]')).toHaveLength(0);
+    press(pad, 1); // nothing open: nothing happens
+    expect(dispatch).not.toHaveBeenCalled();
+    off();
+  });
+
+  it('idle: D-pad right moves focus and A presses the focused control; off when the setting is off', () => {
+    vi.useFakeTimers();
+    Element.prototype.scrollIntoView = vi.fn();
+    const { svc, pad } = mk();
+    document.body.innerHTML = '<main><section class="view"><h1 tabindex="-1" id="h">T</h1><button id="v1">1</button></section></main>';
+    const clicked = vi.fn();
+    document.getElementById('v1')!.addEventListener('click', clicked);
+    document.getElementById('h')!.focus();
+    const off = svc.watchPads();
+    vi.advanceTimersByTime(50);
+    svc.setup.setPadNav(false);
+    press(pad, 15);
+    expect(document.activeElement?.id).toBe('h');
+    svc.setup.setPadNav(true);
+    press(pad, 15); press(pad, 0);
+    expect([document.activeElement?.id, clicked.mock.calls.length]).toEqual(['v1', 1]);
+    off();
+  });
+
   it('the setting defaults on, is saved only when off, restored, and Forget turns it back on', () => {
     vi.useFakeTimers();
     const storage = memStore();

@@ -169,7 +169,7 @@ describe('App navigation', () => {
     const keys = within(screen.getByRole('dialog', { name: 'Keys' }));
     const sw = keys.getByRole('switch', { name: 'Controller navigation' });
     expect(sw.getAttribute('aria-checked')).toBe('true');
-    expect(keys.getByText('L1/R1 change page. D-pad or free stick scrolls.')).toBeTruthy();
+    expect(keys.getByText('L1/R1 change page. D-pad or free stick scrolls and moves between controls. A selects, B goes back.')).toBeTruthy();
     fireEvent.click(sw);
     expect(sw.getAttribute('aria-checked')).toBe('false');
     expect(keys.queryByText(/L1\/R1 change page/)).toBeNull();

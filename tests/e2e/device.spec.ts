@@ -217,3 +217,58 @@ test('controller: with steering on the left stick X, the left stick does not scr
   await padPress(page, 13); // D-pad down
   await expect.poll(() => scrollY(page)).toBeGreaterThan(50);
 });
+
+test('controller: right/left move focus through Device; A presses it; B closes the sub-sheet, then Settings', async ({ page }) => {
+  test.setTimeout(90_000);
+  await fakeGamepad(page, { standard: true });
+  await page.goto('/');
+  await padPress(page, 5); // R1: Device, heading focused
+  await expect(current(page)).toHaveText('Device');
+  const focused = () => page.evaluate(() => {
+    const e = document.activeElement as HTMLElement | null;
+    return e ? `${e.tagName}:${(e.getAttribute('aria-label') ?? e.textContent ?? '').trim()}` : '';
+  });
+  await padPress(page, 15);
+  const first = await focused();
+  await padPress(page, 15);
+  const second = await focused();
+  expect(second).not.toBe(first);
+  await padPress(page, 14);
+  expect(await focused()).toBe(first);
+  await expect(page.locator('main > .view:not([hidden])').locator(':focus-visible')).toHaveCount(1); // the focus ring shows
+  const focusTo = async (label: string) => {
+    for (let i = 0; i < 40 && (await focused()) !== `BUTTON:${label}`; i++) await padPress(page, 15);
+    expect(await focused()).toBe(`BUTTON:${label}`);
+  };
+  await focusTo('Open Settings');
+  await padPress(page, 0); // A
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await expect(settings).toBeVisible();
+  await focusTo('Customize keys');
+  await padPress(page, 0);
+  const keys = page.getByRole('dialog', { name: 'Keys' });
+  await expect(keys).toBeVisible();
+  await padPress(page, 1); // B
+  await expect(keys).toHaveCount(0);
+  await expect(settings).toBeVisible(); // one sheet at a time
+  await padPress(page, 1);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('controller: during a session B closes Settings and never stops it; A and focus moves outside a sheet do nothing', { tag: '@hooks' }, async ({ page }) => {
+  test.setTimeout(60_000);
+  await fakeGamepad(page, { standard: true });
+  await page.goto('/train');
+  await driver(page, 'start', { follow: true, noise: 0 });
+  await setupSession(page, { rounds: 3, rest: 5, countdown: 0, roundLength: 20 });
+  await page.keyboard.press('g');
+  await expect.poll(state(page), { timeout: 10_000 }).toMatch(/^(ACTIVE|REST)$/);
+  const before = await page.evaluate(() => document.activeElement?.tagName);
+  await padPress(page, 15); await padPress(page, 0);
+  expect(await page.evaluate(() => document.activeElement?.tagName)).toBe(before);
+  await openSettings(page);
+  await padPress(page, 1);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await padPress(page, 1);
+  expect(RUNNING).toContain(await state(page)());
+});

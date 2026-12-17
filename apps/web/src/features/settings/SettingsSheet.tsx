@@ -102,7 +102,7 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
         {setup.setPadNav && (
           <div className="padnav">
             <Switch label="Controller navigation" checked={padNav} onChange={(v) => { setup.setPadNav!(v); bump(); }} />
-            {padNav && <p className="hint">L1/R1 change page. D-pad or free stick scrolls.</p>}
+            {padNav && <p className="hint">L1/R1 change page. D-pad or free stick scrolls and moves between controls. A selects, B goes back.</p>}
           </div>
         )}
       </Sheet>

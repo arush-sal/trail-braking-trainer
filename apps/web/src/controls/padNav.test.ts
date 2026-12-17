@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createPadNav, scrollPage, type NavPad, type PadNavOptions } from './padNav';
+import { closeTop, createPadNav, moveFocus, pressFocused, scrollPage, type NavPad, type PadNavOptions } from './padNav';
 
 type Pad = NavPad & { axes: number[]; buttons: number[] };
 const pad = (o: Partial<NavPad> = {}): Pad => ({ key: 'P#0', mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array<number>(17).fill(0), ...o } as Pad);
@@ -8,13 +8,16 @@ function setup(o: Partial<PadNavOptions> = {}) {
   let t = 0;
   const go = vi.fn();
   const scroll = vi.fn();
+  const focus = vi.fn();
+  const press = vi.fn();
+  const back = vi.fn();
   const nav = createPadNav({
-    go, scroll, viewport: () => 1000, isTrainingInput: () => false, isCommandButton: () => false,
+    go, scroll, focus, press, back, canAct: () => true, viewport: () => 1000, isTrainingInput: () => false, isCommandButton: () => false,
     canNavigate: () => true, canScroll: () => true, reducedMotion: () => false, now: () => t, ...o,
   });
   const p = pad();
   const at = (ms: number, x: NavPad = p) => { t = ms; nav.poll([x]); };
-  return { go, scroll, p, at };
+  return { go, scroll, focus, press, back, p, at };
 }
 
 describe('L1/R1 page navigation', () => {
@@ -136,5 +139,99 @@ describe('scrollPage', () => {
     expect(el).toHaveBeenCalledWith({ top: -50, behavior: 'smooth' });
     expect(el.mock.contexts[0]).toBe(document.getElementById('top'));
     vi.unstubAllGlobals();
+  });
+});
+
+describe('focus moves, A and B', () => {
+  it('D-pad left/right and a free stick X move focus once per press, repeating while held', () => {
+    const s = setup();
+    s.at(0);
+    s.p.buttons[15] = 1; s.at(16); s.at(200); s.at(420); s.at(560);
+    expect(s.focus.mock.calls).toEqual([[1], [1], [1]]);
+    s.p.buttons[15] = 0; s.p.buttons[14] = 1; s.at(600);
+    expect(s.focus).toHaveBeenLastCalledWith(-1);
+    s.p.buttons[14] = 0; s.p.axes[2] = -0.9; s.at(1000);
+    expect(s.focus).toHaveBeenLastCalledWith(-1);
+    expect(s.focus).toHaveBeenCalledTimes(5);
+    expect(s.scroll).not.toHaveBeenCalled(); // horizontal never scrolls
+  });
+
+  it('a stick used by steering never moves focus; nor does a D-pad that is a training input', () => {
+    const s = setup({ isTrainingInput: (_d, k, i) => (k === 'axis' && i === 0) || (k === 'button' && i === 12) });
+    s.at(0); s.p.axes[0] = 1; s.at(16); s.p.buttons[15] = 1; s.at(32);
+    expect(s.focus).not.toHaveBeenCalled();
+  });
+
+  it('A presses and B goes back, once per press; never a training input or command button', () => {
+    const s = setup();
+    s.at(0); s.p.buttons[0] = 1; s.at(16); s.at(600); s.p.buttons[1] = 1; s.at(632);
+    expect([s.press.mock.calls.length, s.back.mock.calls.length]).toEqual([1, 1]);
+    const x = setup({ isTrainingInput: (_d, k, i) => k === 'button' && i === 0, isCommandButton: (_d, i) => i === 1 });
+    x.at(0); x.p.buttons[0] = 1; x.p.buttons[1] = 1; x.at(16);
+    expect([x.press.mock.calls.length, x.back.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it('nothing while acting is not allowed (a running session with no sheet open)', () => {
+    const s = setup({ canAct: () => false });
+    s.at(0); s.p.buttons[0] = 1; s.p.buttons[1] = 1; s.p.buttons[15] = 1; s.at(16);
+    expect([s.press, s.back, s.focus].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
+  });
+});
+
+describe('DOM: moveFocus, pressFocused, closeTop', () => {
+  afterEach(() => { document.body.innerHTML = ''; });
+  const page = () => {
+    document.body.innerHTML = `<nav><a href="/x" id="nav">Nav</a></nav>
+      <main><section class="view" hidden><button id="hid">H</button></section>
+      <section class="view"><h1 tabindex="-1" id="h">Title</h1><button id="a">A</button><button id="dis" disabled>D</button>
+      <details><summary id="sum">More</summary><button id="inside">I</button></details>
+      <a href="/y" id="link">Link</a><button role="switch" aria-checked="false" id="sw">S</button>
+      <select id="sel"><option>one</option><option disabled>two</option><option>three</option></select></section></main>`;
+    Element.prototype.scrollIntoView = vi.fn();
+  };
+  const id = () => document.activeElement?.id;
+
+  it('moves through the active view in DOM order, skipping hidden, disabled and closed-details content; stops at the edges', () => {
+    page();
+    document.getElementById('h')!.focus();
+    const seen: (string | undefined)[] = [];
+    for (let i = 0; i < 7; i++) { moveFocus(1, false); seen.push(id()); }
+    expect(seen).toEqual(['a', 'sum', 'link', 'sw', 'sel', 'sel', 'sel']);
+    (document.querySelector('details') as HTMLDetailsElement).open = true;
+    moveFocus(-1, false); moveFocus(-1, false); moveFocus(-1, false);
+    expect(id()).toBe('inside');
+    for (let i = 0; i < 5; i++) moveFocus(-1, true);
+    expect(id()).toBe('a'); // first control: no wrap
+    expect(Element.prototype.scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest', behavior: 'smooth' });
+  });
+
+  it('inside an open sheet, only the top sheet', () => {
+    page();
+    document.body.insertAdjacentHTML('beforeend', '<dialog open><button id="s1">1</button></dialog><dialog open><button id="t1">1</button><button id="t2">2</button></dialog>');
+    moveFocus(1, false); expect(id()).toBe('t1');
+    moveFocus(1, false); moveFocus(1, false); expect(id()).toBe('t2');
+  });
+
+  it('A: clicks buttons, links and switches; steps a select through enabled options', () => {
+    page();
+    const clicks: string[] = [];
+    document.addEventListener('click', (e) => { e.preventDefault(); clicks.push((e.target as HTMLElement).id); });
+    for (const x of ['a', 'link', 'sw']) { document.getElementById(x)!.focus(); pressFocused(); }
+    expect(clicks).toEqual(['a', 'link', 'sw']);
+    const sel = document.getElementById('sel') as HTMLSelectElement;
+    const changed = vi.fn();
+    sel.addEventListener('change', changed);
+    sel.focus(); pressFocused();
+    expect([sel.selectedIndex, changed.mock.calls.length]).toEqual([2, 1]); // 'two' is disabled
+    pressFocused();
+    expect(sel.selectedIndex).toBe(0); // wraps round the options
+  });
+
+  it('B: closes only the top open dialog; nothing when none is open', () => {
+    document.body.innerHTML = '<dialog open id="d1"></dialog><dialog open id="d2"></dialog>';
+    closeTop();
+    expect([...document.querySelectorAll('dialog[open]')].map((d) => d.id)).toEqual(['d1']);
+    closeTop(); closeTop();
+    expect(document.querySelectorAll('dialog[open]')).toHaveLength(0);
   });
 });
