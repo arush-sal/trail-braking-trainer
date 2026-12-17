@@ -80,8 +80,13 @@ describe('sessionRunner events', () => {
     expect(s.alerts).toEqual([{ kind: 'fluctuation', atMs: 5 }]);
   });
 
-  it('round start/end and session complete are alerted and spoken; countdown numbers are never spoken', () => {
+  it('round start/end and session complete are alerted and spoken; countdown numbers are never spoken; with no countdown Go is spoken on round start', () => {
     const s = setup();
+    s.runner.configure({ name: 'Brake hold', config: { drill: { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], phases: [], rounds: 2, restMs: 3000, countdownMs: 0 } }, audioMode: 'dual' } as never);
+    vi.useFakeTimers(); // start() runs a lead-in; drop its Get ready and leave the timers unfired
+    s.runner.pushFrame(frame(1000));
+    s.runner.dispatcher.dispatch('start', 'keyboard');
+    s.said.length = 0;
     s.step([{ kind: 'countdown', atMs: 1, round: 1, remaining: 3 }], { ...active, state: 'COUNTDOWN' });
     s.step([{ kind: 'roundStarted', atMs: 2, round: 1 }], active);
     s.step([{ kind: 'roundEnded', atMs: 3, round: 1, outcome: 'completedTimed' }], { ...active, state: 'REST' });
@@ -89,6 +94,7 @@ describe('sessionRunner events', () => {
     expect(s.alerts.map((a) => a.kind)).toEqual(['round-start', 'round-end', 'round-end', 'session-complete']);
     expect(s.texts()).toEqual(['Go', 'Round 1 complete.', 'Round 2 skipped.', 'Session complete. 1 of 2 rounds completed. 1 skipped.']);
     expect(s.said[0]!.opt?.category).toBe('countdown'); // Go
+    vi.useRealTimers();
   });
 
   it('ducks tones and suppresses voice recognition while speaking', () => {
@@ -323,7 +329,7 @@ const res = (rounds: { n: number; mae: number; bias?: number; outcome?: RoundRes
 function run(o: { style: VoiceStyle; seed: number; results?: SessionResults; rounds?: number; skip?: number[] }) {
   const s = setup({ style: o.style, seed: o.seed, results: o.results });
   const n = o.rounds ?? 2;
-  s.runner.configure({ name: 'Brake hold', config: { drill: { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], phases: [], rounds: n, restMs: 3000 } }, audioMode: 'dual' });
+  s.runner.configure({ name: 'Brake hold', config: { drill: { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], phases: [], rounds: n, restMs: 3000, countdownMs: 0 } }, audioMode: 'dual' });
   s.runner.pushFrame(frame(1000));
   s.runner.dispatcher.dispatch('start', 'keyboard');
   for (let r = 1; r <= n; r++) {
@@ -338,8 +344,14 @@ function run(o: { style: VoiceStyle; seed: number; results?: SessionResults; rou
 describe('sessionRunner voice style', () => {
   it('Engineer is the default when the announcer has no style', () => {
     const s = setup({ style: null });
+    s.runner.configure({ name: 'Brake hold', config: { drill: { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], phases: [], rounds: 2, restMs: 3000, countdownMs: 0 } }, audioMode: 'dual' } as never);
+    vi.useFakeTimers(); // start() runs a lead-in; drop its Get ready and leave the timers unfired
+    s.runner.pushFrame(frame(1000));
+    s.runner.dispatcher.dispatch('start', 'keyboard');
+    s.said.length = 0;
     s.step([{ kind: 'roundStarted', atMs: 2, round: 1 }], active);
     expect(s.said[0]).toMatchObject({ text: expect.stringMatching(/^Go\b.*!$/), opt: { category: 'countdown', interrupt: true, tone: 'go' } });
+    vi.useRealTimers();
   });
 
   it('Engineer lines are deterministic under a seed and vary across seeds', () => {
@@ -509,7 +521,7 @@ describe('sessionRunner Get ready lead-in', () => {
     expect(LEAD_IN_MS).toBe(LEAD_PAUSE_MS + GET_READY_MS + LEAD_BEAT_MS);
   });
 
-  it('first round: Start -> pause -> Get ready -> beat -> core start; Set 1 s before Go on the runner timer; numbers silent', () => {
+  it('first round: Start -> pause -> Get ready -> beat -> core start; Set at the 2 light, Go at the 1 light, on the runner timer; numbers silent', () => {
     const s = started();
     expect(s.commands).toEqual([]);
     expect(s.runner.leadIn).toBe('getReady'); // the chip shows Get ready from Start (state PREPARE)
@@ -526,17 +538,19 @@ describe('sessionRunner Get ready lead-in', () => {
     s.setNow(1000 + LEAD_IN_MS); // the injected clock does not follow the fake timers
     s.step([{ kind: 'stateChanged', atMs: 1000 + LEAD_IN_MS, from: 'PREPARE', to: 'COUNTDOWN' }, { kind: 'countdown', atMs: 1000 + LEAD_IN_MS, round: 1, remaining: 3 }], { ...active, state: 'COUNTDOWN' });
     expect(countdowns(s)).toEqual(['Get ready']); // 3 is shown by the lights, never spoken
-    vi.advanceTimersByTime(1000);
-    s.step([{ kind: 'countdown', atMs: 2000 + LEAD_IN_MS, round: 1, remaining: 2 }], { ...active, state: 'COUNTDOWN' });
     vi.advanceTimersByTime(999);
     expect(countdowns(s)).toEqual(['Get ready']);
-    vi.advanceTimersByTime(1); // countdown start + (3 - 1) s: where 1 used to be, from the runner's own timer
+    vi.advanceTimersByTime(1); // countdown start + (3 - 2) s: the "2" light, from the runner's own timer
     expect(countdowns(s)).toEqual(['Get ready', 'Set']);
     expect(s.said.at(-1)!.opt).toMatchObject({ category: 'countdown', interrupt: true });
-    s.step([{ kind: 'countdown', atMs: 3000 + LEAD_IN_MS, round: 1, remaining: 1 }], { ...active, state: 'COUNTDOWN' }); // the old trigger: ignored
+    s.step([{ kind: 'countdown', atMs: 2000 + LEAD_IN_MS, round: 1, remaining: 2 }], { ...active, state: 'COUNTDOWN' }); // core events never speak
+    vi.advanceTimersByTime(999);
     expect(countdowns(s)).toEqual(['Get ready', 'Set']);
-    s.step([{ kind: 'stateChanged', atMs: 4000 + LEAD_IN_MS, from: 'COUNTDOWN', to: 'ACTIVE' }, { kind: 'roundStarted', atMs: 4000 + LEAD_IN_MS, round: 1 }], active);
+    vi.advanceTimersByTime(1); // countdown start + (3 - 1) s: the "1" light
     expect(countdowns(s)).toEqual(['Get ready', 'Set', 'Go']);
+    expect(s.said.at(-1)!.opt).toMatchObject({ category: 'countdown', interrupt: true, tone: 'go' });
+    s.step([{ kind: 'stateChanged', atMs: 4000 + LEAD_IN_MS, from: 'COUNTDOWN', to: 'ACTIVE' }, { kind: 'roundStarted', atMs: 4000 + LEAD_IN_MS, round: 1 }], active);
+    expect(countdowns(s)).toEqual(['Get ready', 'Set', 'Go']); // nothing at lights out
     vi.advanceTimersByTime(60_000);
     expect(countdowns(s)).toEqual(['Get ready', 'Set', 'Go']); // nothing stray
   });
@@ -557,7 +571,7 @@ describe('sessionRunner Get ready lead-in', () => {
     vi.advanceTimersByTime(0);
     s.step([{ kind: 'stateChanged', atMs: 1000, from: 'COUNTDOWN', to: 'ACTIVE' }, { kind: 'roundStarted', atMs: 1000, round: 1 }], active);
     vi.advanceTimersByTime(60_000);
-    expect(countdowns(s)).toEqual(['Get ready', 'Go']);
+    expect(countdowns(s)).toEqual(['Get ready', 'Go']); // no countdown: Go on roundStarted
   });
 
   it('later rounds: Get ready ends one beat before the first number at the end of REST', () => {
@@ -577,7 +591,7 @@ describe('sessionRunner Get ready lead-in', () => {
     expect(countdowns(s)).toEqual(['Get ready', 'Get ready']);
     expect(s.runner.leadIn).toBeNull(); // the lights take over
     vi.advanceTimersByTime(2000);
-    expect(countdowns(s)).toEqual(['Get ready', 'Get ready', 'Set']);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready', 'Set', 'Go']);
   });
 
   it('self-paced drills get the same lead-in', () => {
@@ -717,7 +731,7 @@ describe('sessionRunner Get ready lead-in', () => {
   });
 });
 
-describe('sessionRunner Set (1 s before Go, from the runner timer)', () => {
+describe('sessionRunner Set and Go (2 and 1 lights, from the runner timer)', () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
   const cfg = (countdownMs?: number, restMs = 5000) => ({ name: 'Brake hold', audioMode: 'dual' as const, config: { drill: { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], phases: [], rounds: 3, restMs, ...(countdownMs === undefined ? {} : { countdownMs }) } } }) as never;
@@ -740,52 +754,51 @@ describe('sessionRunner Set (1 s before Go, from the runner timer)', () => {
     s.setNow(t);
     s.step([{ kind: 'stateChanged', atMs: t, from, to: state } as SessionEvent], { ...active, state });
   };
+  /** Exact fire times (ms after countdown entry) of every countdown line. */
+  const timeline = (s: ReturnType<typeof setup>, ms: number) => {
+    const out: [number, string][] = [];
+    let seen = 0;
+    for (let t = 0; t <= ms; t++) {
+      vi.advanceTimersByTime(t === 0 ? 0 : 1);
+      const c = countdowns(s);
+      while (seen < c.length) out.push([t, c[seen++]!]);
+    }
+    return out;
+  };
+  const roundStart = (s: ReturnType<typeof setup>, t: number) => s.step([{ kind: 'stateChanged', atMs: t, from: 'COUNTDOWN', to: 'ACTIVE' }, { kind: 'roundStarted', atMs: t, round: 1 }], active);
 
-  it('N = 1: Set right at the countdown start', () => {
+  it('N = 3: Set at +1 s, Go at +2 s, nothing at lights out (+3 s)', () => {
+    const s = inCountdown(3000);
+    expect(timeline(s, 3000)).toEqual([[1000, 'Set'], [2000, 'Go']]);
+    roundStart(s, T + 3000);
+    expect(countdowns(s)).toEqual(['Set', 'Go']);
+  });
+  it('N = 2: Set at entry, Go at +1 s', () => {
+    expect(timeline(inCountdown(2000), 2000)).toEqual([[0, 'Set'], [1000, 'Go']]);
+  });
+  it('N = 1: no Set, Go at entry', () => {
+    expect(timeline(inCountdown(1000), 1500)).toEqual([[0, 'Go']]);
+  });
+  it('N = 0: no Set; Go on roundStarted', () => {
+    const s = inCountdown(0);
+    expect(timeline(s, 1500)).toEqual([]);
+    roundStart(s, T);
+    expect(countdowns(s)).toEqual(['Go']);
+  });
+  it('N = 5: silent until the 2 light: Set at +3 s, Go at +4 s', () => {
+    expect(timeline(inCountdown(5000), 5000)).toEqual([[3000, 'Set'], [4000, 'Go']]);
+  });
+  it('a fractional countdown (2.5 s): Set at +0.5 s, Go at +1.5 s', () => {
+    expect(timeline(inCountdown(2500), 2500)).toEqual([[500, 'Set'], [1500, 'Go']]);
+  });
+  it('Go keeps its tone and the countdown category', () => {
     const s = inCountdown(1000);
     vi.advanceTimersByTime(0);
-    expect(countdowns(s)).toEqual(['Set']);
+    expect(s.said[0]!.opt).toMatchObject({ category: 'countdown', interrupt: true, tone: 'go' });
   });
-  it('a fractional countdown (2.5 s): Set 1 s before Go', () => {
-    const s = inCountdown(2500);
-    vi.advanceTimersByTime(1499);
-    expect(countdowns(s)).toEqual([]);
-    vi.advanceTimersByTime(1);
-    expect(countdowns(s)).toEqual(['Set']);
-  });
-  it('N = 1 is dropped when it would overlap a Get ready still in its slot', () => {
+  it('Go still plays when Set is dropped behind a late Get ready', () => {
     const s = setup();
-    s.runner.configure(cfg(1000, GET_READY_MS + 100));
-    s.runner.pushFrame(frame(1000));
-    s.runner.dispatcher.dispatch('start', 'keyboard');
-    vi.advanceTimersByTime(LEAD_IN_MS);
-    to(s, T, 'ACTIVE', 'REST');
-    vi.advanceTimersByTime(0);
-    expect(countdowns(s)).toEqual(['Get ready', 'Get ready']); // round 1, then at rest start
-    to(s, T + 50, 'REST', 'COUNTDOWN'); // a countdown starting while Get ready may still sound
-    vi.advanceTimersByTime(60_000);
-    expect(countdowns(s)).toEqual(['Get ready', 'Get ready']);
-  });
-  it('a 1 s countdown after a 1 s rest processed late: Set waits until Get ready has surely ended, still well before Go', () => {
-    const s = setup();
-    s.runner.configure(cfg(1000, 1000));
-    s.runner.pushFrame(frame(1000));
-    s.runner.dispatcher.dispatch('start', 'keyboard');
-    vi.advanceTimersByTime(LEAD_IN_MS);
-    s.setNow(T + 150); // the step reporting REST arrives 150 ms after the rest began
-    s.step([{ kind: 'stateChanged', atMs: T, from: 'ACTIVE', to: 'REST' }], { ...active, state: 'REST' });
-    vi.advanceTimersByTime(0);
-    expect(countdowns(s)).toEqual(['Get ready', 'Get ready']); // at once: its slot still ends before the countdown
-    to(s, T + 1000, 'REST', 'COUNTDOWN'); // Get ready said at T + 150 may sound until T + 150 + 250 (late limit) + 900 (slot)
-    vi.advanceTimersByTime(0);
-    expect(countdowns(s)).toEqual(['Get ready', 'Get ready']);
-    s.setNow(T + 1300);
-    vi.advanceTimersByTime(300);
-    expect(countdowns(s)).toEqual(['Get ready', 'Get ready', 'Set']); // 700 ms before Go
-  });
-  it('Get ready said so late that Set could not end it 200 ms before Go: Set is dropped', () => {
-    const s = setup();
-    s.runner.configure(cfg(1000, 1000));
+    s.runner.configure(cfg(2000, 1000));
     s.runner.pushFrame(frame(1000));
     s.runner.dispatcher.dispatch('start', 'keyboard');
     vi.advanceTimersByTime(LEAD_IN_MS);
@@ -794,58 +807,80 @@ describe('sessionRunner Set (1 s before Go, from the runner timer)', () => {
     vi.advanceTimersByTime(0);
     to(s, T + 1000, 'REST', 'COUNTDOWN');
     vi.advanceTimersByTime(60_000);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready', 'Go']);
+  });
+  it('a 2 s countdown after a 1 s rest processed late: Set waits until Get ready has surely ended, still 700 ms before Go', () => {
+    const s = setup();
+    s.runner.configure(cfg(2000, 1000));
+    s.runner.pushFrame(frame(1000));
+    s.runner.dispatcher.dispatch('start', 'keyboard');
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    s.setNow(T + 150); // the step reporting REST arrives 150 ms after the rest began
+    s.step([{ kind: 'stateChanged', atMs: T, from: 'ACTIVE', to: 'REST' }], { ...active, state: 'REST' });
+    vi.advanceTimersByTime(0);
     expect(countdowns(s)).toEqual(['Get ready', 'Get ready']);
+    to(s, T + 1000, 'REST', 'COUNTDOWN'); // Get ready said at T + 150 may sound until T + 150 + 250 + 900
+    vi.advanceTimersByTime(0);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready']);
+    s.setNow(T + 1300);
+    vi.advanceTimersByTime(300);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready', 'Set']);
+    vi.advanceTimersByTime(700);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready', 'Set', 'Go']);
   });
-  it('a resume exactly at the Set point never repeats Set', () => {
+  it('a resume exactly at the Set point never repeats Set; one at the Go point never repeats Go', () => {
     const s = inCountdown();
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(1000);
     expect(countdowns(s)).toEqual(['Set']);
-    to(s, T + 2000, 'COUNTDOWN', 'PAUSED'); // paused at the very moment Set fired
+    to(s, T + 1000, 'COUNTDOWN', 'PAUSED'); // paused at the very moment Set fired
     to(s, 10_000, 'PAUSED', 'COUNTDOWN');
+    vi.advanceTimersByTime(1000);
+    expect(countdowns(s)).toEqual(['Set', 'Go']);
+    to(s, 11_000, 'COUNTDOWN', 'PAUSED'); // paused at the very moment Go fired
+    to(s, 20_000, 'PAUSED', 'COUNTDOWN');
     vi.advanceTimersByTime(60_000);
-    expect(countdowns(s)).toEqual(['Set']);
-    to(s, 11_000, 'COUNTDOWN', 'SOURCE_LOST'); // a restored source restarts the countdown: a fresh Set
-    to(s, 12_000, 'SOURCE_LOST', 'COUNTDOWN');
+    expect(countdowns(s)).toEqual(['Set', 'Go']);
+    to(s, 21_000, 'COUNTDOWN', 'SOURCE_LOST'); // a restored source restarts the countdown: fresh cues
+    to(s, 22_000, 'SOURCE_LOST', 'COUNTDOWN');
     vi.advanceTimersByTime(2000);
-    expect(countdowns(s)).toEqual(['Set', 'Set']);
+    expect(countdowns(s)).toEqual(['Set', 'Go', 'Set', 'Go']);
   });
-  it('pause before Set cancels it; resume reschedules it from the remaining countdown; never twice', () => {
+  it('pause before a cue cancels it; resume reschedules from the remaining countdown; never twice', () => {
     const s = inCountdown();
-    vi.advanceTimersByTime(1500);
-    to(s, T + 1500, 'COUNTDOWN', 'PAUSED');
+    vi.advanceTimersByTime(500);
+    to(s, T + 500, 'COUNTDOWN', 'PAUSED');
     vi.advanceTimersByTime(60_000);
     expect(countdowns(s)).toEqual([]);
-    to(s, 10_000, 'PAUSED', 'COUNTDOWN'); // 1.5 s of countdown left: Set in 0.5 s
+    to(s, 10_000, 'PAUSED', 'COUNTDOWN'); // 2.5 s left: Set in 0.5 s, Go in 1.5 s
     vi.advanceTimersByTime(499);
     expect(countdowns(s)).toEqual([]);
     vi.advanceTimersByTime(1);
     expect(countdowns(s)).toEqual(['Set']);
-    to(s, 10_700, 'COUNTDOWN', 'PAUSED'); // paused after Set
+    vi.advanceTimersByTime(1000);
+    expect(countdowns(s)).toEqual(['Set', 'Go']);
+    to(s, 11_700, 'COUNTDOWN', 'PAUSED');
     to(s, 20_000, 'PAUSED', 'COUNTDOWN');
     vi.advanceTimersByTime(60_000);
-    expect(countdowns(s)).toEqual(['Set']);
+    expect(countdowns(s)).toEqual(['Set', 'Go']);
   });
-  it('stop, source loss and skip before Set cancel it', () => {
+  it('stop, source loss and skip before a cue cancel both Set and Go', () => {
     for (const state of ['ABORTED', 'SOURCE_LOST', 'REST'] as const) {
       const s = inCountdown();
-      to(s, T + 1000, 'COUNTDOWN', state);
-      vi.advanceTimersByTime(1500); // past the Set point, before a REST Get ready
-      expect(countdowns(s).filter((t) => t === 'Set'), state).toEqual([]);
+      to(s, T + 500, 'COUNTDOWN', state);
+      vi.advanceTimersByTime(2500); // past both cue points, before a REST Get ready
+      expect(countdowns(s).filter((t) => t === 'Set' || t === 'Go'), state).toEqual([]);
     }
   });
-  it('out of view during the countdown: the pause cancels Set', () => {
+  it('out of view during the countdown: the pause cancels Set and Go', () => {
     const s = inCountdown();
     expect(s.runner.pauseOutOfView()).toBe(true);
     to(s, T + 200, 'COUNTDOWN', 'PAUSED');
     vi.advanceTimersByTime(60_000);
     expect(countdowns(s)).toEqual([]);
   });
-  it('source restored mid-round: the fresh countdown gets its own Set at N - 1', () => {
+  it('source restored mid-round: the fresh countdown gets its own Set (+1 s) and Go (+2 s)', () => {
     const s = inCountdown(undefined, 'SOURCE_LOST');
-    vi.advanceTimersByTime(1999);
-    expect(countdowns(s)).toEqual([]);
-    vi.advanceTimersByTime(1);
-    expect(countdowns(s)).toEqual(['Set']);
+    expect(timeline(s, 3000)).toEqual([[1000, 'Set'], [2000, 'Go']]);
   });
 });
 

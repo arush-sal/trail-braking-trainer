@@ -58,7 +58,7 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
   test.setTimeout(60_000);
   const foreign = trackOrigins(page);
-  await setup(page, 'Full trail brake (timed, B+S+T)', 2);
+  await setup(page, 'Full trail brake (timed, B+S+T)', 2, 0, 1);
 
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
@@ -88,9 +88,9 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   // each graded round leads with one measured cue (a number backs corrections, praise needs none);
   // the metric dump stays on screen.
   expect(t.phrases[0]).toContain('Full trail brake. 2 rounds. 1 second rest.');
-  // Every round's countdown is Get ready, Set, Go (countdown 1 s: Set at its start); no number is spoken.
+  // Every round's countdown is Get ready, then Go with the "1" light (countdown 1 s: no Set, it needs 2 s); no number is spoken (Set and the 3 s timing: the Built-in voice test).
   const spokenCountdown = t.phrases.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p)).map((p) => p.replace(/^Go\b.*/, 'Go'));
-  expect(spokenCountdown).toEqual(['Get ready', 'Set', 'Go', 'Get ready', 'Set', 'Go']);
+  expect(spokenCountdown).toEqual(['Get ready', 'Go', 'Get ready', 'Go']);
   // Each round summary is a graded line (not the outcome-only fallback): it carries a measured cue.
   for (const n of [1, 2]) {
     const line = t.phrases.find((p) => new RegExp(`\\bround ${n}\\b`, 'i').test(p) && !/session/i.test(p));
@@ -119,7 +119,7 @@ test('Built-in voice: Get ready, Set and Go play as pre-rendered clips, never th
   });
   const clipRequests: string[] = [];
   page.on('response', (r) => { if (r.url().endsWith('.mp3')) clipRequests.push(`${r.status()} ${new URL(r.url()).pathname}`); });
-  await setup(page, '40% brake hold (timed, B)', 1);
+  await setup(page, '40% brake hold (timed, B)', 1, 0, 3);
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
   await expect.poll(() => page.evaluate(() => window.__tbtTest!.voicePaths.some((p) => /^Go\b/.test(p.text)))).toBe(true);
@@ -128,7 +128,7 @@ test('Built-in voice: Get ready, Set and Go play as pre-rendered clips, never th
   // The phrase tap still records the exact text; the path field says how it was delivered.
   expect(t.phrases).toEqual(expect.arrayContaining(['Set', expect.stringMatching(/^Go\b/)]));
   const countdown = t.voicePaths.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p.text));
-  expect(countdown.map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`)).toEqual(['Get ready:clip', 'Set:clip', 'Go:clip']); // countdown 1: Set at its start
+  expect(countdown.map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`)).toEqual(['Get ready:clip', 'Set:clip', 'Go:clip']); // countdown 3 s
   expect(synthSaid.filter((x) => /^(Get ready|Set|\d+|Go\b.*)$/.test(x))).toEqual([]);
   // Hashed same-origin files (never data: URLs).
   expect(clipRequests.length).toBeGreaterThan(0);
@@ -138,6 +138,21 @@ test('Built-in voice: Get ready, Set and Go play as pre-rendered clips, never th
 test('every countdown is Get ready, Set, Go: no numbers spoken, the core still counts 3, 2, 1', async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
   test.setTimeout(60_000);
+  // Page-side stopwatch: when each countdown phrase was issued and when the core entered COUNTDOWN / ACTIVE (5 ms resolution).
+  await page.addInitScript(() => {
+    const w = window as unknown as { __marks: { what: string; t: number }[] };
+    w.__marks = [];
+    let said = 0;
+    let last = '';
+    setInterval(() => {
+      const h = (window as unknown as { __tbtTest?: { phrases: string[]; snapshot: () => { state: string } | null } }).__tbtTest;
+      if (!h) return;
+      for (; said < h.phrases.length; said++) w.__marks.push({ what: h.phrases[said]!.replace(/^Go\b.*/, 'Go'), t: performance.now() });
+      const st = h.snapshot()?.state ?? '';
+      if (st !== last) w.__marks.push({ what: `state:${st}`, t: performance.now() });
+      last = st;
+    }, 5);
+  });
   await setup(page, '40% brake hold (timed, B)', 1, 0, 3);
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
@@ -153,6 +168,23 @@ test('every countdown is Get ready, Set, Go: no numbers spoken, the core still c
   expect(t.events.filter((e) => e.kind === 'countdown')).toHaveLength(3);
   const paths = t.voicePaths.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p.text)).map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`);
   expect(paths).toEqual(['Get ready:clip', 'Set:clip', 'Go:clip']); // nothing dropped
+  // Timing (countdown 3 s): Set with the "2" light (~1 s after COUNTDOWN), Go with the "1" light (~2 s), nothing at lights out (~3 s).
+  const marks = await page.evaluate(() => (window as unknown as { __marks: { what: string; t: number }[] }).__marks);
+  const at = (what: string, from = 0) => marks.filter((m) => m.t >= from && m.what === what)[0]?.t ?? NaN;
+  for (const entry of marks.filter((m) => m.what === 'state:COUNTDOWN')) {
+    const set = at('Set', entry.t);
+    const goT = at('Go', entry.t);
+    const lightsOut = at('state:ACTIVE', entry.t);
+    expect(set - entry.t, 'Set ~1 s after countdown entry').toBeGreaterThan(850);
+    expect(set - entry.t).toBeLessThan(1150);
+    expect(goT - entry.t, 'Go ~2 s after countdown entry').toBeGreaterThan(1850);
+    expect(goT - entry.t).toBeLessThan(2150);
+    expect(goT - set, 'Set to Go ~1 s').toBeGreaterThan(850);
+    expect(goT - set).toBeLessThan(1150);
+    expect(lightsOut - goT, 'Go ~1 s before lights out').toBeGreaterThan(850);
+    expect(lightsOut - goT).toBeLessThan(1150);
+  }
+  expect(marks.filter((m) => m.what === 'state:COUNTDOWN')).toHaveLength(1);
 });
 
 test('a resting gamepad under main-thread jank is never lost: Get ready, Set, Go once each, all clips', async ({ page, browserName }) => {

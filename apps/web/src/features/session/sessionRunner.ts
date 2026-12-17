@@ -50,18 +50,20 @@ export const isPaused = (s: RunnerSnapshot) => s.state === 'PAUSED' || s.held ==
 const AXES: Axis[] = ['brake', 'steering', 'throttle'];
 /**
  * Spoken countdown (owner request): a short pause, "Get ready", a beat, the core countdown (3, 2, 1
- * shown by the lights, never spoken), "Set" 1 s before Go, then Go on round start, never delayed.
+ * shown by the lights, never spoken), "Set" with the "2" light, "Go!" with the "1" light (1 s before
+ * the round starts at lights out; nothing is spoken at lights out unless there is no countdown).
  * Round 1: the core start is held back by LEAD_IN_MS (state PREPARE, the chip shows "Get ready").
  * Later rounds: Get ready is scheduled in REST to end LEAD_BEAT_MS before the countdown (no pause:
- * the rest is one). Set runs on the runner's own timer from the countdown start (any entry into
- * COUNTDOWN: lead-in, REST, restored source, resume), never from the core's countdown events.
+ * the rest is one). Set and Go run on the runner's own timer from the countdown start (any entry
+ * into COUNTDOWN: lead-in, REST, restored source, resume), never from the core's countdown events.
  */
 export const LEAD_PAUSE_MS = 375;
 /** The slot for the "Get ready" clip (manifest.test.ts checks the clip fits). */
 export const GET_READY_MS = 900;
 export const LEAD_BEAT_MS = 500;
 export const LEAD_IN_MS = LEAD_PAUSE_MS + GET_READY_MS + LEAD_BEAT_MS;
-/** "Set" sounds this long before Go (where the final "1" used to be). */
+/** "Go!" sounds this long before the round starts (the "1" light); "Set" this long before Go (the "2" light). */
+export const GO_BEFORE_START_MS = 1000;
 export const SET_BEFORE_GO_MS = 1000;
 /** A Set delayed behind a still-sounding Get ready must still start at least this long before Go, or it is dropped. */
 export const SET_MIN_BEFORE_GO_MS = 200;
@@ -119,7 +121,9 @@ export function createSessionRunner(o: RunnerOptions) {
   let restEnd = 0;
   let countdownEnd = 0;
   let readyUntil = 0; // latest moment the last Get ready can still be sounding: Set never overlaps it
+  let goAt = 0; // when this countdown's Go sounds
   let setFired = false; // this countdown's Set has had its moment (reset only by a fresh countdown, never a resume)
+  let goFired = false; // likewise for Go
   let pausedAt = 0;
   const later = (ms: number, fn: () => void) => void timers.push(setTimeout(fn, Math.max(0, ms)));
   let outOfView = false;
@@ -132,12 +136,13 @@ export function createSessionRunner(o: RunnerOptions) {
    * fits GET_READY_MS (manifest.test.ts): so Get ready has surely ended by readyUntil, however late it went out.
    */
   const sayGetReady = () => { leadIn = 'getReady'; readyUntil = now() + COUNTDOWN_LATE_MS + GET_READY_MS; speak(say.getReady(), { category: 'countdown', interrupt: true }); };
+  const speakGo = () => { goFired = true; speak(line('go', say.countdown(0)), { category: 'countdown', interrupt: true, tone: 'go' }); };
   const speakSet = () => speak(say.set(), { category: 'countdown', interrupt: true });
   /** Set, or after a Get ready that may still sound (if that still leaves SET_MIN_BEFORE_GO_MS before Go), or never. Once per countdown. */
   const saySet = () => {
     setFired = true;
     if (now() >= readyUntil) speakSet();
-    else if (readyUntil <= countdownEnd - SET_MIN_BEFORE_GO_MS) later(readyUntil - now(), speakSet);
+    else if (readyUntil <= goAt - SET_MIN_BEFORE_GO_MS) later(readyUntil - now(), speakSet);
   };
   function leadInStart() {
     cancelLead();
@@ -180,11 +185,19 @@ export function createSessionRunner(o: RunnerOptions) {
     const c = active?.config;
     return (c && ('drill' in c ? c.drill.countdownMs : c.session?.countdownMs)) ?? DEFAULT_COUNTDOWN_MS;
   };
-  /** COUNTDOWN entered at `at`: Set 1 s before Go (at the start if shorter); a resume reschedules it unless it already fired. None for a 0 s countdown. */
-  function scheduleSet(at: number, resumed: boolean) {
+  /**
+   * COUNTDOWN entered at `at`: Go 1 s before the round starts, Set 1 s before Go (the "2" and "1" lights).
+   * Go is at the start if the countdown is shorter than 1 s; Set is left out unless it fits a full second
+   * before Go. A resume reschedules whatever has not fired. A 0 s countdown has neither (Go is on roundStarted).
+   */
+  function scheduleCues(at: number, resumed: boolean) {
     countdownEnd = resumed ? countdownEnd + at - pausedAt : at + countdownMs();
-    if (!resumed) setFired = false; // a new round or a restored source's restart
-    if (countdownMs() > 0 && !setFired) later(Math.max(at, countdownEnd - SET_BEFORE_GO_MS) - now(), saySet);
+    if (!resumed) { setFired = false; goFired = false; } // a new round or a restored source's restart
+    if (countdownMs() <= 0) return;
+    goAt = Math.max(at, countdownEnd - GO_BEFORE_START_MS);
+    const setAt = Math.max(at, goAt - SET_BEFORE_GO_MS);
+    if (!goFired) later(goAt - now(), speakGo);
+    if (!setFired && goAt - setAt >= SET_MIN_BEFORE_GO_MS) later(setAt - now(), saySet);
   }
 
   const offs: (() => unknown)[] = [
@@ -204,10 +217,11 @@ export function createSessionRunner(o: RunnerOptions) {
     switch (e.kind) {
       case 'overlapOnset': return alert({ kind: 'overlap', atMs: e.atMs }); // audio only, never spoken
       case 'fluctuation': return alert({ kind: 'fluctuation', atMs: e.atMs });
-      case 'countdown': return; // the lights show 3, 2, 1; Set comes from the runner's own timer
+      case 'countdown': return; // the lights show 3, 2, 1; Set and Go come from the runner's own timer
       case 'roundStarted':
         alert({ kind: 'round-start', atMs: e.atMs });
-        return speak(line('go', say.countdown(0)), { category: 'countdown', interrupt: true, tone: 'go' });
+        if (countdownMs() <= 0) speakGo(); // with a countdown, Go already sounded with the "1" light
+        return;
       case 'roundEnded': {
         const out = OUTCOME[e.outcome];
         if (!out) return;
@@ -228,7 +242,7 @@ export function createSessionRunner(o: RunnerOptions) {
         else if (e.to !== 'PAUSED') outOfView = false;
         if (e.to !== 'SOURCE_LOST') restoreHeld = false;
         if (e.to === 'PAUSED') pausedAt = e.atMs;
-        if (e.to === 'COUNTDOWN') scheduleSet(e.atMs, e.from === 'PAUSED');
+        if (e.to === 'COUNTDOWN') scheduleCues(e.atMs, e.from === 'PAUSED');
         if (e.to === 'REST') {
           restEnd = e.from === 'PAUSED' ? restEnd + e.atMs - pausedAt : e.atMs + restMs();
           leadInRest(e.atMs);

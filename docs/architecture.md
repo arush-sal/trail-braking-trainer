@@ -59,7 +59,7 @@ commands; it holds no session state (it reads `Snapshot` every step):
   the core acts on it, invalidating an ACTIVE attempt (ADR 0016).
 - Countdown speech: a countdown line starts within 250 ms of its event or is
   dropped (never handed late to speechSynthesis); pause, stop, loss or a held
-  lead-in drops any pending countdown line (ADR 0016).
+  lead-in drops any pending countdown line (ADR 0016). Set (the "2" light) and Go! (the "1" light, 1 s before lights out) are runner-timed (ADR 0015).
 - Commands: one `createDispatcher`; `allowed()` from `snapshot.state`, sink
   -> `bridge.command` (`complete`/`skip` -> `completeRound`/`skipRound`);
   `start` outside PREPARE first calls `bridge.start(setup)` with the axes the

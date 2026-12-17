@@ -200,8 +200,8 @@ reproduce it.
   any state change (pause, stop, source loss, skip, out-of-view pause) cancels a
   pending Set, a resume into COUNTDOWN reschedules it from the remaining
   countdown only if it has not fired yet, and only a fresh countdown (a new
-  round or a restored source's restart) allows another. Go is unchanged (owner-pinned clips and variants,
-  on round start).
+  round or a restored source's restart) allows another. (Timing superseded by
+  the amendment below; Go has the owner-pinned clips and variants.)
 - **Clip.** `set.mp3` was rendered like Get ready: `render.py` on the one line
   (Cori, same cleanup, Whisper small.en check, 16 takes, 10 heard as "set",
   take 6 ships, 494 ms), merged into the manifest and index, and preloaded in
@@ -220,6 +220,31 @@ reproduce it.
   (`import.meta.env.DEV`, false in every `vite build` whatever `--mode`, so no
   bundle keeps it; `[voice]` is a check-dist marker). In headless Chromium the old number path dropped no number: every
   3, 2, 1 was delivered as a clip.
+
+## Amendment: Set with the "2" light, Go! with the "1" light (2026-12-17)
+Owner request: "Set-Go is at too short of an interval, set should come as 2 is
+being displayed, and Go! with 1." Supersedes the Set and Go timing above (R-014,
+R-016). For the default 3 s countdown, counted from the entry into COUNTDOWN:
+Set at +1 s (the "2" light), Go! at +2 s (the "1" light), nothing at +3 s
+(lights out). **"Go!" now comes 1 s before the round starts.** The start delay
+the drill sees is still measured from lights out (the core's roundStarted), not
+from Go!; the core, the lights and the drill timing are unchanged.
+- **Timing.** Both cues run on the runner's own timer, the same mechanism Set
+  already used (`GO_BEFORE_START_MS` = 1000, `SET_BEFORE_GO_MS` = 1000). Go is
+  at `max(entry, countdownMs - 1000)`, Set 1 s before Go (at the entry if
+  later). N = 2: Set at entry, Go +1 s. N = 1 (or any countdown under 2 s, where
+  Set would not fit a 200 ms gap): no Set, Go at entry (or +N-1 s). N = 0: no
+  Set, and Go on roundStarted since there is no countdown. N >= 4: silent until
+  the "2" and "1" lights. A restored source's restart follows the same rule.
+- **Guards.** Go has its own once-only flag (`goFired`) beside `setFired`: any
+  state change cancels a pending cue, a resume into COUNTDOWN reschedules only
+  what has not fired, and only a fresh countdown re-arms them. Set still waits
+  for a possibly sounding Get ready (`readyUntil`) and is dropped if that leaves
+  less than 200 ms before Go; Go always plays. Go keeps the owner-pinned clip
+  variants and the countdown category (the Countdown toggle, and the single
+  Screen reader announcement by the stage chip, are unchanged).
+- **Chip.** The lights and the chip status are unchanged ("Countdown" while the
+  lights run); nothing on screen claims Go happens at lights out.
 
 ## Consequences
 - Lines with numbers (round and session summaries, Engineer cues with "about N",
