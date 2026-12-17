@@ -170,6 +170,8 @@ export function createSessionRunner(o: RunnerOptions) {
         const r = bridge.command('pause');
         if (r.error) throw new Error(r.error);
       } finally { retryPausing = false; }
+      // R-005: the step this pause published may have reported a source loss. Never talk over it.
+      if (bridge.getSnapshot().state !== 'PAUSED') return;
     }
     cancelLead();
     dropCountdownLines();
@@ -179,6 +181,7 @@ export function createSessionRunner(o: RunnerOptions) {
     later(RETRY_LINE_MS, sayGetReady);
     later(RETRY_LINE_MS + GET_READY_MS + LEAD_BEAT_MS, () => {
       cancelLead();
+      if (bridge.getSnapshot().state !== 'PAUSED') return; // lost, stopped or resumed meanwhile: nothing to retry
       retryIssued = true;
       try {
         const r = bridge.command('retry');

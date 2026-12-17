@@ -312,6 +312,7 @@ describe('sessionRunner retry (discard the attempt, restart the round)', () => {
       { kind: 'stateChanged', atMs: 9000, from, to: 'COUNTDOWN' },
       { kind: 'countdown', atMs: 9000, round: 3, remaining: 3 },
     ], { state }];
+    if (c === 'sourceLost') return state = 'SOURCE_LOST', [[{ kind: 'stateChanged', atMs: 1000, from, to: 'SOURCE_LOST' }], { state }];
     if (c === 'stop') return state = 'ABORTED', [[{ kind: 'stateChanged', atMs: 1000, from, to: 'ABORTED' }], { state }];
   };
   function at(state: Snapshot['state'], style?: VoiceStyle) {
@@ -378,6 +379,27 @@ describe('sessionRunner retry (discard the attempt, restart the round)', () => {
     t.runner.dispatcher.dispatch('stop', 'ui');
     expect(t.commands).toEqual(['stop']);
     for (const st of ['REST', 'SOURCE_LOST', 'PREPARE', 'IDLE', 'COMPLETE'] as const) expect(at(st).runner.allowed('retry')).toBe(false);
+  });
+
+  it('R-005: if the pause it issues ends in a source loss, the retry is abandoned: no lead-in, no lines over the loss alert, no core retry', () => {
+    const s = at('COUNTDOWN');
+    s.setNow(5000); // the last frame (1000) is stale: the step published by the pause reports the loss
+    s.runner.dispatcher.dispatch('retry', 'keyboard');
+    expect(s.commands).toEqual(['pause', 'sourceLost']);
+    expect(s.alerts.map((a) => a.kind)).toContain('source-lost');
+    expect(s.texts()).toEqual(['Input source lost.']);
+    expect(s.runner.leadIn).toBeNull();
+    vi.advanceTimersByTime(10_000);
+    expect(s.commands).toEqual(['pause', 'sourceLost']);
+    expect(s.texts()).toEqual(['Input source lost.']);
+  });
+
+  it('the core retry is only sent if the core is still PAUSED when the lead-in ends', () => {
+    const s = at('PAUSED');
+    s.runner.dispatcher.dispatch('retry', 'ui');
+    s.step([], { state: 'SOURCE_LOST' }); // a state change seen without its event
+    vi.advanceTimersByTime(RETRY_LINE_MS + GET_READY_MS + LEAD_BEAT_MS);
+    expect(s.commands).not.toContain('retry');
   });
 
   it('Engineer says the round too', () => {
