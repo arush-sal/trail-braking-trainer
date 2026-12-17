@@ -521,6 +521,31 @@ describe('controller navigation (L1/R1 pages, D-pad/stick scroll)', () => {
     vi.unstubAllGlobals();
   });
 
+  it('no pad: no timer at all; a standard pad at rest or inside the deadzone: no scroll or focus calls', () => {
+    vi.useFakeTimers();
+    const winScroll = vi.fn();
+    vi.stubGlobal('scrollBy', winScroll);
+    const elScroll = vi.fn();
+    HTMLElement.prototype.scrollBy = elScroll as never;
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = into;
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    document.body.innerHTML = '<main><section class="view"><button>1</button></section></main>';
+    const none = createServices({ synth: null, getGamepads: () => [null, null], storage: null });
+    const timers = vi.getTimerCount();
+    const offNone = none.watchPads();
+    expect(vi.getTimerCount()).toBe(timers); // nothing scheduled without a standard pad
+    offNone();
+    const { svc, pad } = mk();
+    const off = svc.watchPads();
+    pad.axes[0] = 0.24; pad.axes[1] = -0.24; pad.axes[2] = 0.49; pad.axes[3] = 0.25;
+    vi.advanceTimersByTime(1000);
+    expect([winScroll, elScroll, into, focus].map((f) => f.mock.calls.length)).toEqual([0, 0, 0, 0]);
+    off();
+    focus.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it('the setting defaults on, is saved only when off, restored, and Forget turns it back on', () => {
     vi.useFakeTimers();
     const storage = memStore();
