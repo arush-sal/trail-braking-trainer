@@ -1,5 +1,5 @@
-// Train view (Cockpit v3, DESIGN.md section 5): hero (stage chip, round, instruction, Next, commands),
-// the chart as the working surface, the Inputs panel and the one-line setup with its sheet. Session
+// Train view (Cockpit v3, DESIGN.md section 5): hero (stage chip, round, instruction, Next, commands, and
+// the sound row with the one-line setup and its sheet), the chart as the working surface and the Inputs panel. Session
 // state is read from the core snapshot (polled by App at 10 Hz); the trace is fed from the bridge's
 // step cadence and App's single ingestion boundary, so it keeps recording while this view is hidden.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -70,7 +70,7 @@ export function keysFor(bindings: Pick<Bindings, 'list'> | null) {
   const list = bindings?.list().keys ?? [];
   const find = (...as: Action[]) => list.find((k) => as.includes(k.action))?.code;
   const of = (...as: Action[]) => { const c = find(...as); return c ? { kbd: keyLabel(c), aria: KEY_ARIA[c] ?? keyLabel(c) } : { kbd: undefined, aria: undefined }; };
-  return { start: of('start'), pause: of('togglePause', 'pause'), resume: of('togglePause', 'resume'), complete: of('complete'), skip: of('skip'), stop: of('stop') };
+  return { start: of('start'), pause: of('togglePause', 'pause'), resume: of('togglePause', 'resume'), complete: of('complete'), skip: of('skip'), retry: of('retry'), stop: of('stop') };
 }
 
 /** The More menu items (also used by the phone command bar). */
@@ -81,6 +81,7 @@ export function moreItems(runner: Pick<RunnerLike, 'allowed'> | null, keys: Retu
     { id: 'resume', label: 'Resume', kbd: keys.resume.kbd, disabled: !ok('resume') },
     { id: 'complete', label: 'Complete round', kbd: keys.complete.kbd, disabled: !ok('complete') },
     { id: 'skip', label: 'Skip round', kbd: keys.skip.kbd, disabled: !ok('skip') },
+    { id: 'retry', label: 'Retry round', kbd: keys.retry.kbd, disabled: !ok('retry') },
   ];
 }
 
@@ -288,6 +289,7 @@ export function TrainView(p: TrainViewProps) {
               {holding
                 ? <Button keycap="signal" keycapSize="lg" kbd={keys.resume.kbd} aria-keyshortcuts={keys.resume.aria} aria-disabled={!can('resume')} onClick={() => run('resume')}>Resume</Button>
                 : <Button keycap="signal" keycapSize="lg" kbd={keys.pause.kbd} aria-keyshortcuts={keys.pause.aria} aria-disabled={!can('pause')} onClick={() => run('pause')}>Pause</Button>}
+              {stage === 'PAUSED' && can('retry') && <Button keycap="default" keycapSize="lg" kbd={keys.retry.kbd} aria-keyshortcuts={keys.retry.aria} onClick={() => run('retry')}>Retry round</Button>}
               <Button keycap="danger" keycapSize="lg" kbd={keys.stop.kbd} aria-keyshortcuts={keys.stop.aria} onClick={() => run('stop')}>Stop</Button>
             </>
           )}
@@ -301,6 +303,13 @@ export function TrainView(p: TrainViewProps) {
             ? <Button variant="primary" onClick={p.onEnableSound}>Enable sound</Button>
             : <Button variant="outline" onClick={p.onDisableSound}>Disable sound</Button>}
           <span className={soundLocked ? 'sound sound--off' : 'sound'}><span className="lamp" aria-hidden="true" />Sound <span data-testid="session-audio">{p.soundOff ? 'off' : p.audioState}</span></span>
+          {/* The one-line setup and its Change session sheet (P) share the sound row (owner request). */}
+          {session && (
+            <SessionPanel
+              runner={session.runner as SessionRunner} bridge={session.bridge} previewSamples={session.bridge.previewSamples}
+              resultsTarget={p.historyEl} onResults={onResults} coreStatus={p.coreStatus} toneStyle={p.toneStyle}
+            />
+          )}
         </div>
         {help && <p className="hero__alert" role="alert">{help}</p>}
       </section>
@@ -338,12 +347,7 @@ export function TrainView(p: TrainViewProps) {
         <InputsPanel channels={channels} values={values} targets={targets} overlap={overlap} />
       </div>
 
-      {session ? (
-        <SessionPanel
-          runner={session.runner as SessionRunner} bridge={session.bridge} previewSamples={session.bridge.previewSamples}
-          resultsTarget={p.historyEl} onResults={onResults} coreStatus={p.coreStatus} toneStyle={p.toneStyle}
-        />
-      ) : (
+      {!session && (
         <section className="nocore" aria-labelledby="session-h">
           <h2 id="session-h">Session</h2>
           <p>Sessions need the training core (WASM). It is loading, or it failed: see Core (WASM) below for the reason and Retry.</p>

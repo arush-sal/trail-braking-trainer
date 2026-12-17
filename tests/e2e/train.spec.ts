@@ -185,6 +185,38 @@ test('P opens and closes the Change session sheet (also from inside it); it is n
   expect(await page.evaluate(() => window.__tbtTest!.snapshot()?.state ?? 'IDLE')).toBe('IDLE');
 });
 
+test('Retry round from the paused hero: "Retrying round 1.", Get ready, a fresh countdown and attempt; History lists the retried one', async ({ page }) => {
+  test.setTimeout(90_000);
+  await start(page, { guided: true, drill: 'hold-brake-40', rounds: 1, countdown: 1 });
+  await expect.poll(state(page), { timeout: 15_000 }).toBe('ACTIVE');
+  await page.waitForTimeout(600);
+  await hero(page).getByRole('button', { name: /^Pause/ }).click();
+  await expect.poll(state(page)).toBe('PAUSED');
+  const retry = hero(page).getByRole('button', { name: /^Retry round/ });
+  await expect(retry).toHaveAttribute('aria-keyshortcuts', 'R');
+  await expect(hero(page).getByRole('button', { name: /^Resume/ })).toBeVisible();
+  await expect(hero(page).getByRole('button', { name: /^Stop/ })).toBeVisible();
+  const said = await page.evaluate(() => window.__tbtTest!.phrases.length);
+  await retry.click();
+  await expect(chip(page)).toHaveAttribute('data-stage', 'prepare'); // the Get ready lead-in, not the paused hero
+  await expect(chip(page)).toHaveText(/Get ready/);
+  await expect(retry).toBeHidden();
+  await expect(hero(page).getByRole('button', { name: /^Pause/ })).toBeVisible();
+  await expect.poll(state(page), { timeout: 10_000 }).toBe('COUNTDOWN');
+  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  const lines = await page.evaluate((n) => window.__tbtTest!.phrases.slice(n), said);
+  expect(lines[0]).toMatch(/round 1\.$/); // "Retrying round 1." (Engineer varies the opener)
+  expect(lines).toContain('Get ready');
+  await expect.poll(state(page), { timeout: 30_000 }).toBe('COMPLETE');
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'History' }).click();
+  const rounds = page.getByRole('region', { name: 'Session results' }).getByRole('list', { name: 'Choose a round' }).getByRole('button');
+  await expect(rounds).toHaveCount(2);
+  await expect(rounds.first()).toHaveAttribute('data-outcome', 'retried');
+  await expect(rounds.first()).toHaveText(/^R1\.1 \(round 1, attempt 1\), retried/);
+  await expect(rounds.last()).toHaveAttribute('data-outcome', 'completedTimed');
+  await expect(page.getByText(/1 completed\./)).toBeVisible();
+});
+
 for (const [w, h] of [[390, 400], [1366, 657]] as const) {
   test(`${w}x${h}: the chart does not move vertically from idle through the lead-in, countdown and active`, async ({ page }) => {
     test.setTimeout(60_000);

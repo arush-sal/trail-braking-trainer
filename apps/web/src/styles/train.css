@@ -99,7 +99,7 @@
 .train[data-state="paused"] .irow__v, .train[data-state="source_lost"] .irow__v { color: var(--muted); }
 
 /* ---- setup line ---- */
-.train .setline { padding-top: var(--s6); border-top: 1px solid var(--divider); max-width: none; }
+.hero__sound .setline { margin: 0; padding-left: var(--s5); border-left: 1px solid var(--divider); max-width: none; }
 .setline__warn { color: var(--led-a); font-weight: 700; font-size: var(--fs-label); }
 .nocore { display: grid; gap: var(--s4); }
 
@@ -224,6 +224,6 @@
   .irow .pedal { width: 18px; height: 48px; }
   .irow .dial { width: 40px; height: 39px; }
   .irow__v { font-size: 30px; }
-  .train .setline { font-size: 15px; }
+  .hero__sound .setline { font-size: 15px; padding-left: 0; border-left: 0; flex-basis: 100%; }
   .cmdbar { grid-template-columns: 1.4fr 1fr 1.4fr; }
 }

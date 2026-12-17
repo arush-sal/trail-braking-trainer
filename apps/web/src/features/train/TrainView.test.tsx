@@ -121,11 +121,45 @@ describe('TrainView hero', () => {
     expect(onEnableSound).toHaveBeenCalledTimes(1);
   });
 
+  it('the setup line (with Change session) sits in the sound row under the instruction, not at the bottom', () => {
+    const { r } = runner();
+    render(<TrainView {...props({ session: { runner: r, bridge: {} as never }, audioState: 'running', onDisableSound: () => undefined })} />);
+    const row = document.querySelector<HTMLElement>('.hero__sound')!;
+    expect(within(row).getByText('setup line')).toBeTruthy();
+    expect(within(row).getByRole('button', { name: 'Disable sound' })).toBeTruthy();
+    expect(screen.getAllByText('setup line')).toHaveLength(1);
+    expect(document.querySelector('.hero__say')!.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('paused: the instruction names the bound resume key', () => {
     const { r } = runner();
     const s = { session: { runner: r, bridge: {} as never } };
     render(<TrainView {...props({ ...s, snap: snap({ state: 'PAUSED', round: 1, rounds: 2 }) })} />);
     expect(document.querySelector('.instruction')!.textContent).toBe('Press Space to resume');
+  });
+
+  it('paused: a Retry round (R) keycap next to Resume and Stop; not while running or with input lost', () => {
+    const { r, dispatched } = runner({ allowed: (c) => c !== 'pause' });
+    const s = { session: { runner: r, bridge: {} as never } };
+    const { rerender } = render(<TrainView {...props({ ...s, snap: snap({ state: 'PAUSED', round: 3, rounds: 8 }) })} />);
+    const retry = hero().getByRole('button', { name: /^Retry round/ });
+    expect(retry.getAttribute('aria-keyshortcuts')).toBe('R');
+    expect(retry.querySelector('kbd')!.textContent).toBe('R');
+    expect(hero().getAllByRole('button').map((b) => b.textContent)).toEqual(expect.arrayContaining(['ResumeSpace', 'Retry roundR', 'StopEsc']));
+    fireEvent.click(retry);
+    expect(dispatched).toEqual(['retry']);
+    for (const state of ['ACTIVE', 'COUNTDOWN', 'SOURCE_LOST', 'IDLE'] as const) {
+      rerender(<TrainView {...props({ ...s, snap: snap({ state, round: 3, rounds: 8 }) })} />);
+      expect(hero().queryByRole('button', { name: /^Retry round/ }), state).toBeNull();
+    }
+  });
+
+  it('the More menu offers Retry round (the controller reaches it there)', () => {
+    const { r } = runner({ allowed: (c) => c === 'retry' });
+    render(<TrainView {...props({ session: { runner: r, bridge: {} as never }, snap: snap({ state: 'ACTIVE', round: 3, rounds: 8 }) })} />);
+    fireEvent.click(hero().getByRole('button', { name: 'More' }));
+    const item = screen.getByRole('menuitem', { name: /Retry round/ });
+    expect(item.getAttribute('aria-disabled') === 'true' || (item as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('pause freezes the displayed values', () => {
@@ -292,7 +326,7 @@ describe('TrainView pauses when the chart leaves the view', () => {
 describe('CommandBar (phone)', () => {
   it('a held round-1 lead-in (snapshot still PREPARE) shows Resume, not Pause', () => {
     const sent: string[] = [];
-    const keys = { start: {}, pause: {}, resume: {}, complete: {}, skip: {}, stop: {} } as never;
+    const keys = { start: {}, pause: {}, resume: {}, complete: {}, skip: {}, retry: {}, stop: {} } as never;
     const { rerender } = render(<CommandBar snap={{ ...snap({ state: 'PREPARE' }), held: true }} runner={null} keys={keys} dispatch={(c) => void sent.push(c)} />);
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
     expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
@@ -301,5 +335,8 @@ describe('CommandBar (phone)', () => {
     rerender(<CommandBar snap={snap({ state: 'IDLE' })} runner={null} keys={keys} dispatch={(c) => void sent.push(c)} />);
     expect(screen.queryByRole('group', { name: 'Session commands' })).toBeNull();
     expect(sent).toEqual(['resume', 'pause']);
+    // The retry lead-in (core PAUSED, runner reports the Get ready stage) offers Pause, not Resume.
+    rerender(<CommandBar snap={{ ...snap({ state: 'PREPARE' }), retrying: true }} runner={null} keys={keys} dispatch={(c) => void sent.push(c)} />);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy();
   });
 });
