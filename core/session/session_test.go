@@ -324,14 +324,14 @@ func sessionIn(t *testing.T, st State) *Session {
 }
 
 func TestCommandValidity(t *testing.T) {
-	cmds := []Command{CmdStart, CmdPause, CmdResume, CmdCompleteRound, CmdSkipRound, CmdStop}
+	cmds := []Command{CmdStart, CmdPause, CmdResume, CmdCompleteRound, CmdSkipRound, CmdStop, CmdRetry}
 	valid := map[State][]Command{
 		Idle:       {},
 		Prepare:    {CmdStart, CmdStop},
-		Countdown:  {CmdPause, CmdSkipRound, CmdStop},
-		Active:     {CmdPause, CmdCompleteRound, CmdSkipRound, CmdStop},
+		Countdown:  {CmdPause, CmdSkipRound, CmdStop, CmdRetry},
+		Active:     {CmdPause, CmdCompleteRound, CmdSkipRound, CmdStop, CmdRetry},
 		Rest:       {CmdPause, CmdStop},
-		Paused:     {CmdResume, CmdStop},
+		Paused:     {CmdResume, CmdStop, CmdRetry},
 		SourceLost: {CmdStop},
 		Complete:   {},
 		Aborted:    {},
@@ -398,6 +398,59 @@ func TestSkip(t *testing.T) {
 	}
 	if at[0].StartMs != 1000 || at[0].EndMs != 1000 || at[1].StartMs != 9000 || at[1].EndMs != 10000 {
 		t.Fatalf("skip times: %+v", at)
+	}
+}
+
+// Retry discards the open attempt (kept as retried, samples dropped, round
+// not consumed) and restarts the same round from its countdown.
+func TestRetry(t *testing.T) {
+	c := timedCfg()
+	c.Rounds = 2
+	s := mustNew(t, c)
+	must(s.Dispatch(CmdStart, 0))
+	must(s.Tick(3000))
+	must(s.Observe(frame(3100, 0.4)))
+	must(s.Dispatch(CmdPause, 4000))
+	evs := must(s.Dispatch(CmdRetry, 6000))
+	wantState(t, s, Countdown)
+	if count(evs, EvRoundEnded) != 1 || evs[0].Outcome != OutcomeRetried || evs[0].Round != 1 {
+		t.Fatalf("retry events: %+v", evs)
+	}
+	if s.RoundsDone() != 0 || s.invalids != 0 {
+		t.Fatalf("retry consumed a round: done %d invalids %d", s.RoundsDone(), s.invalids)
+	}
+	a := s.Attempts()
+	if len(a) != 1 || a[0].Outcome != OutcomeRetried || a[0].Round != 1 || a[0].StartMs != 3000 || a[0].EndMs != 6000 ||
+		a[0].PausedMs != 2000 || len(a[0].Frames) != 0 || len(a[0].Paused) != 0 {
+		t.Fatalf("retried attempt: %+v", a)
+	}
+	// Full countdown again, then a fresh attempt at round 1.
+	restart := count(evs, EvCountdown) // "3" is announced at the retry itself
+	evs = must(s.Tick(9000))
+	if restart+count(evs, EvCountdown) != 3 || count(evs, EvRoundStarted) != 1 || evs[len(evs)-1].Round != 1 {
+		t.Fatalf("restart events: %+v", evs)
+	}
+	wantState(t, s, Active)
+	// Retry straight from ACTIVE and from COUNTDOWN (no attempt open: nothing recorded).
+	must(s.Dispatch(CmdRetry, 9500))
+	must(s.Dispatch(CmdRetry, 10000))
+	wantState(t, s, Countdown)
+	if a := s.Attempts(); len(a) != 2 || a[1].Outcome != OutcomeRetried {
+		t.Fatalf("attempts: %+v", a)
+	}
+	must(s.Tick(13000))
+	must(s.Observe(frame(13000, 0.4)))
+	must(s.Tick(23000))
+	wantState(t, s, Rest)
+	if a := s.Attempts(); len(a) != 3 || a[2].Outcome != OutcomeCompletedTimed || a[2].Round != 1 || s.RoundsDone() != 1 {
+		t.Fatalf("after retry the round completes normally: %+v", a)
+	}
+	// Paused from REST: restarts the upcoming round's countdown.
+	must(s.Dispatch(CmdPause, 24000))
+	must(s.Dispatch(CmdRetry, 25000))
+	wantState(t, s, Countdown)
+	if len(s.Attempts()) != 3 {
+		t.Fatal("retry from rest recorded an attempt")
 	}
 }
 

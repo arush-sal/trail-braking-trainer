@@ -32,13 +32,13 @@ const (
 // Transitions is the complete table of legal state changes. Reset (any
 // state -> IDLE) is outside the table: it discards the session.
 var Transitions = map[State][]State{
-	Idle:       {Prepare},                                             // Configure
-	Prepare:    {Countdown, Aborted},                                  // start, stop
-	Countdown:  {Active, Paused, Rest, Complete, Aborted, SourceLost}, // expiry, pause, skip, stop, lost
-	Active:     {Rest, Complete, Paused, Aborted, SourceLost},         // round end, pause, stop, lost
-	Rest:       {Countdown, Paused, Aborted, SourceLost},              // expiry, pause, stop, lost
-	Paused:     {Countdown, Active, Rest, Aborted, SourceLost},        // resume, stop, lost
-	SourceLost: {Countdown, Rest, Complete, Aborted},                  // restored (same round, or next once capped), stop
+	Idle:       {Prepare},                                                        // Configure
+	Prepare:    {Countdown, Aborted},                                             // start, stop
+	Countdown:  {Active, Paused, Rest, Complete, Aborted, SourceLost, Countdown}, // expiry, pause, skip, stop, lost, retry
+	Active:     {Rest, Complete, Paused, Aborted, SourceLost, Countdown},         // round end, pause, stop, lost, retry
+	Rest:       {Countdown, Paused, Aborted, SourceLost},                         // expiry, pause, stop, lost
+	Paused:     {Countdown, Active, Rest, Aborted, SourceLost},                   // resume, retry, stop, lost
+	SourceLost: {Countdown, Rest, Complete, Aborted},                             // restored (same round, or next once capped), stop
 	Complete:   {},
 	Aborted:    {},
 }
@@ -54,6 +54,11 @@ const (
 	CmdCompleteRound Command = "completeRound"
 	CmdSkipRound     Command = "skipRound"
 	CmdStop          Command = "stop"
+	// CmdRetry discards the open attempt (recorded as retried, its samples
+	// dropped, the round not consumed) and restarts the same round from its
+	// countdown. Valid in COUNTDOWN, ACTIVE and PAUSED; paused from REST it
+	// starts the upcoming round's countdown now.
+	CmdRetry Command = "retry"
 )
 
 // Outcome is how a round attempt ended. Only completed* and skipped consume
@@ -68,6 +73,7 @@ const (
 	OutcomeSkipped           Outcome = "skipped"
 	OutcomeInvalidSourceLost Outcome = "invalidSourceLost"
 	OutcomeAborted           Outcome = "aborted"
+	OutcomeRetried           Outcome = "retried" // discarded by the driver (CmdRetry); never scored
 )
 
 // EventKind names an event.
@@ -262,6 +268,15 @@ func (s *Session) Dispatch(cmd Command, nowMs float64) ([]Event, error) {
 				s.closeAttempt(OutcomeAborted)
 			}
 			s.setState(Aborted, s.now)
+		case CmdRetry:
+			if s.state != Countdown && s.state != Active && s.state != Paused {
+				return s.invalid(cmd)
+			}
+			if s.attemptOpen() {
+				s.closeAttempt(OutcomeRetried)
+			}
+			s.resetCompletion()
+			s.enterCountdown()
 		default:
 			return fmt.Errorf("%w: unknown command %q", ErrInvalidTransition, cmd)
 		}
@@ -454,6 +469,9 @@ func (s *Session) closeAttempt(o Outcome) {
 		s.invalids++
 	}
 	s.cur.EndMs, s.cur.Outcome = s.now, o
+	if o == OutcomeRetried { // discarded: keep the record, drop the samples
+		s.cur.Frames, s.cur.Paused, s.cur.Truncated, s.cur.PausedTruncated = nil, nil, false, false
+	}
 	s.attempts = append(s.attempts, s.cur)
 	s.emit(Event{Kind: EvRoundEnded, AtMs: s.now, Round: s.cur.Round, Outcome: o})
 	s.cur = Attempt{}

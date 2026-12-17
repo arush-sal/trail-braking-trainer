@@ -128,3 +128,48 @@ func TestPreviewSamples(t *testing.T) {
 		t.Errorf("invalid drill must fail with an envelope: %+v", bad)
 	}
 }
+
+// A retried attempt is kept in results as "retried" (round attempt 1, not
+// scored, no samples) and does not count toward consistency or recommendations.
+func TestResultsRetriedAttempt(t *testing.T) {
+	r := New()
+	start(t, r, `{"apiVersion":1,`+all+`,"drill":`+sweepDrill+`}`)
+	ok(t, r.Command("start", 0))
+	for now := 0.0; now < 500; now += 10 {
+		step(t, r, now, frame(now, now/1000, 0, 0))
+	}
+	ok(t, r.Command("pause", 500))
+	ok(t, r.Command("retry", 600))
+	if s := r.Snapshot(600); s.State != "ACTIVE" || s.Round != 1 || s.RoundsDone != 0 { // countdownMs 0: straight back in
+		t.Fatalf("after retry: %+v", s)
+	}
+	for now := 600.0; now <= 2700; now += 10 {
+		b := 0.2
+		if now <= 1600 {
+			b = (now - 600) / 1000
+		}
+		step(t, r, now, frame(now, b, 0, 0))
+	}
+	res := r.Results(false)
+	if len(res.Rounds) != 3 {
+		t.Fatalf("rounds: %d", len(res.Rounds))
+	}
+	x, r1 := res.Rounds[0], res.Rounds[1]
+	if x.Round != 1 || x.Attempt != 1 || x.Outcome != "retried" || x.DurationMs != 500 || len(x.Display["brake"].T) != 0 {
+		t.Errorf("retried attempt: %+v", x)
+	}
+	for _, m := range x.Accuracy {
+		if m.Applicable {
+			t.Errorf("retried attempt scored: %+v", m)
+		}
+	}
+	if r1.Round != 1 || r1.Attempt != 2 || r1.Outcome != "completedTimed" {
+		t.Errorf("redo: %+v", r1)
+	}
+	if len(res.Consistency) == 0 || !res.Consistency[0].Applicable || len(res.Recommendations) != 0 {
+		t.Errorf("consistency %+v recs %+v", res.Consistency, res.Recommendations)
+	}
+	if res := r.Command("retry", 2800); res.Error == "" { // COMPLETE
+		t.Error("retry accepted after the session completed")
+	}
+}

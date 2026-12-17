@@ -12,6 +12,7 @@ import (
 func FuzzSession(f *testing.F) {
 	f.Add([]byte{0, 0, 1, 50, 2, 9, 3, 200, 4, 7, 5, 1, 6, 80, 7, 3, 8, 255, 9, 1})
 	f.Add([]byte{0, 0, 8, 255, 8, 255, 8, 255, 8, 255})
+	f.Add([]byte{0, 0, 8, 200, 1, 5, 10, 3, 8, 200, 10, 1, 8, 250})
 	f.Fuzz(func(t *testing.T, ops []byte) {
 		sp := len(ops) > 0 && ops[0]%2 == 1
 		var c Config
@@ -31,7 +32,7 @@ func FuzzSession(f *testing.F) {
 		now, lastEv := 0.0, 0.0
 		cmds := []Command{CmdStart, CmdPause, CmdResume, CmdCompleteRound, CmdSkipRound, CmdStop}
 		for i := 0; i+1 < len(ops); i += 2 {
-			op, arg := ops[i]%11, ops[i+1]
+			op, arg := ops[i]%12, ops[i+1]
 			dt := float64(arg) * 10
 			if arg == 255 {
 				dt = -5 // occasional non-monotonic time
@@ -53,6 +54,8 @@ func FuzzSession(f *testing.F) {
 				evs, err = s.Tick(now + dt)
 			case op == 9:
 				evs, err = s.SourceRestored(now + dt)
+			case op == 10:
+				evs, err = s.Dispatch(CmdRetry, now+dt)
 			default:
 				if arg%31 == 0 {
 					s.Reset()
@@ -103,8 +106,14 @@ func checkInvariants(t *testing.T, s *Session) {
 	if s.state == Idle {
 		return
 	}
-	if len(s.attempts) > s.cfg.Rounds*s.cfg.MaxAttemptsPerRound {
-		t.Fatalf("%d attempts exceed rounds*cap", len(s.attempts))
+	kept := 0 // retried attempts are discarded (no samples), so only the rest is bounded
+	for _, a := range s.attempts {
+		if a.Outcome != OutcomeRetried {
+			kept++
+		}
+	}
+	if kept > s.cfg.Rounds*s.cfg.MaxAttemptsPerRound {
+		t.Fatalf("%d attempts exceed rounds*cap", kept)
 	}
 	done, invalid := 0, map[int]int{}
 	for _, a := range s.attempts {
@@ -116,6 +125,10 @@ func checkInvariants(t *testing.T, s *Session) {
 				done++ // round used up by the cap
 			}
 		case OutcomeAborted:
+		case OutcomeRetried:
+			if len(a.Frames) != 0 || len(a.Paused) != 0 {
+				t.Fatalf("retried attempt kept samples: %+v", a)
+			}
 		default:
 			t.Fatalf("bad outcome %q", a.Outcome)
 		}

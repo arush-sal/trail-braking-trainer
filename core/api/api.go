@@ -298,7 +298,7 @@ func (r *Runner) guided(sc StartConfig) error {
 var errNoSession = errors.New("no session: call start first")
 
 // Command dispatches a session command (start, pause, resume,
-// completeRound, skipRound, stop) or a source report (sourceLost,
+// completeRound, skipRound, stop, retry) or a source report (sourceLost,
 // sourceRestored) at nowMs. An invalid command changes nothing.
 func (r *Runner) Command(name string, nowMs float64) Result {
 	if r.sess == nil {
