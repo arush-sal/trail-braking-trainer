@@ -89,21 +89,6 @@
    }
   },
   {
-   "text": "Set",
-   "file": "set.mp3",
-   "durationMs": 494,
-   "bytes": 4616,
-   "sha256": "08f389084b77f65466d3015f83c6a77b3cc8c655df2162e85e0072c34708ea44",
-   "take": 6,
-   "takes": 16,
-   "passed": 10,
-   "asr": {
-    "text": "Set.",
-    "confidence": 0.736,
-    "noSpeech": 0.033
-   }
-  },
-  {
    "text": "60",
    "file": "60.mp3",
    "durationMs": 594,

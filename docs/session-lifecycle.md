@@ -93,8 +93,9 @@ back on error, including any timer expiry the call's time would have fired.
   overlap, fluctuation and primary detectors every time (ADR 0007).
 - Countdown emits `countdown` events with `remaining` = 3, 2, 1 (whole
   seconds, `ceil(countdownMs/1000)` first) for the stage chip lights. They are
-  not spoken: the app says "Get ready" before the countdown, "Set" 1 s before
-  Go on its own timer, and "Go!" on round start (ADR 0015 amendment).
+  not spoken: the app says "Get ready" before the countdown and "Go!" with the
+  "1" light (1 s before round start) on its own timer; there is no "Set"
+  (ADR 0015 amendments).
 
 ## Rounds
 

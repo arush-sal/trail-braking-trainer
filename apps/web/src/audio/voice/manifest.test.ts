@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FIXED_LINES, PRELOAD_LINES } from '../speech/fixed';
-import { GET_READY_MS, SET_BEFORE_GO_MS } from '../../features/session/sessionRunner';
+import { GET_READY_MS } from '../../features/session/sessionRunner';
 import manifest from './cori/manifest.json';
 import index from './cori/index.json';
 
@@ -48,7 +48,6 @@ describe('voice clip manifest', () => {
     for (const c of clips) if (/^\d+$/.test(c.text)) expect(c.durationMs, c.text).toBeLessThan(900);
     // The lead-in schedules Get ready to end one beat before 3: the clip must fit its slot.
     expect(byText.get('Get ready')!.durationMs).toBeLessThanOrEqual(GET_READY_MS);
-    expect(byText.get('Set')!.durationMs).toBeLessThan(SET_BEFORE_GO_MS); // ends before Go
   });
   it('normalises like render.py', () => {
     expect([norm('3'), norm('Three.')]).toEqual(['three', 'three']);

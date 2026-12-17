@@ -246,6 +246,27 @@ from Go!; the core, the lights and the drill timing are unchanged.
 - **Chip.** The lights and the chip status are unchanged ("Countdown" while the
   lights run); nothing on screen claims Go happens at lights out.
 
+## Amendment: "Get ready ... Go!", no Set (2026-12-17)
+Owner request: "Remove the Set part. Get Ready, and Go is good." Supersedes
+every Set rule above (R-014). The spoken countdown is
+`[pause] "Get ready" [beat] ... "Go!"`; the "2" light is silent.
+- **Go timing unchanged.** Runner-timed at countdown entry + (N - 1) s (the
+  "1" light; at entry for N < 1 s), the `goFired`/`goPending` once-only guard,
+  the 250 ms roundStarted fallback (`GO_FALLBACK_MAX_LATE_MS`), cancellation on
+  any state change and rescheduling on resume are all as before. N = 0: Go on
+  roundStarted.
+- **Removed.** `setFired`, `readyUntil` (it only kept Set off a still-sounding
+  Get ready; Go is at least 1 s after the countdown entry, and Get ready ends a
+  beat before it), `SET_BEFORE_GO_MS`, `SET_MIN_BEFORE_GO_MS`,
+  `SET_MIN_ON_RESUME_MS`, `phrases.set`, the "Set" fixed line, its preload
+  entry, and `set.mp3` with its manifest and index entries. No other clip was
+  re-rendered. `manifest.test.ts` (one clip per fixed line, no stray files)
+  and check-dist still pass.
+- **Evidence.** `sessionRunner.test.ts` (Go-only timelines for N = 0, 1, 2,
+  2.5, 3, 5; resume, late transitions, delivery edge cases) and
+  `tests/e2e/eyes-free.spec.ts` (exactly "Get ready, Go" each round, all clips,
+  Go ~2 s after countdown entry for N = 3, nothing spoken in between).
+
 ## Consequences
 - Lines with numbers (round and session summaries, Engineer cues with "about N",
   the exercise intro with drill name and counts, countdown above 60) still use

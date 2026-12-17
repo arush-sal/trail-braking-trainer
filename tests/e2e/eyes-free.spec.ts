@@ -88,9 +88,9 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   // each graded round leads with one measured cue (a number backs corrections, praise needs none);
   // the metric dump stays on screen.
   expect(t.phrases[0]).toContain('Full trail brake. 2 rounds. 1 second rest.');
-  // Every round's countdown is Get ready, Set, Go (countdown 3 s); no number is spoken. Timing: the "every countdown" test.
+  // Every round's countdown is exactly Get ready, Go (countdown 3 s; owner: no Set); no number is spoken. Timing: the "every countdown" test.
   const spokenCountdown = t.phrases.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p)).map((p) => p.replace(/^Go\b.*/, 'Go'));
-  expect(spokenCountdown).toEqual(['Get ready', 'Set', 'Go', 'Get ready', 'Set', 'Go']);
+  expect(spokenCountdown).toEqual(['Get ready', 'Go', 'Get ready', 'Go']);
   // Each round summary is a graded line (not the outcome-only fallback): it carries a measured cue.
   for (const n of [1, 2]) {
     const line = t.phrases.find((p) => new RegExp(`\\bround ${n}\\b`, 'i').test(p) && !/session/i.test(p));
@@ -108,7 +108,7 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   expect(foreign()).toEqual([]);
 });
 
-test('Built-in voice: Get ready, Set and Go play as pre-rendered clips, never through speechSynthesis', async ({ page, browserName }) => {
+test('Built-in voice: Get ready and Go play as pre-rendered clips, never through speechSynthesis', async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
   test.setTimeout(60_000);
   await page.addInitScript(() => {
@@ -126,16 +126,17 @@ test('Built-in voice: Get ready, Set and Go play as pre-rendered clips, never th
   const t = await hook(page);
   const synthSaid = await page.evaluate(() => (window as unknown as { __synthSaid: string[] }).__synthSaid);
   // The phrase tap still records the exact text; the path field says how it was delivered.
-  expect(t.phrases).toEqual(expect.arrayContaining(['Set', expect.stringMatching(/^Go\b/)]));
+  expect(t.phrases).toEqual(expect.arrayContaining(['Get ready', expect.stringMatching(/^Go\b/)]));
+  expect(t.phrases).not.toContain('Set');
   const countdown = t.voicePaths.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p.text));
-  expect(countdown.map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`)).toEqual(['Get ready:clip', 'Set:clip', 'Go:clip']); // countdown 3 s
+  expect(countdown.map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`)).toEqual(['Get ready:clip', 'Go:clip']); // countdown 3 s
   expect(synthSaid.filter((x) => /^(Get ready|Set|\d+|Go\b.*)$/.test(x))).toEqual([]);
   // Hashed same-origin files (never data: URLs).
   expect(clipRequests.length).toBeGreaterThan(0);
   expect(clipRequests.every((r) => /^200 \/assets\/[\w-]+\.mp3$/.test(r))).toBe(true);
 });
 
-test('every countdown is Get ready, Set, Go: no numbers spoken, the core still counts 3, 2, 1', async ({ page, browserName }) => {
+test('every countdown is Get ready, Go: no numbers spoken, the core still counts 3, 2, 1', async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
   test.setTimeout(60_000);
   // Page-side stopwatch: when each countdown phrase was issued and when the core entered COUNTDOWN / ACTIVE (5 ms resolution).
@@ -160,34 +161,30 @@ test('every countdown is Get ready, Set, Go: no numbers spoken, the core still c
   const t = await hook(page);
   expect(t.phrases[0]).toContain('40% brake hold.');
   // The whole spoken countdown, in order, with nothing between them and no number anywhere.
-  const lead = t.phrases.slice(1, 4).map((p) => p.replace(/^Go\b.*/, 'Go'));
-  expect(lead).toEqual(['Get ready', 'Set', 'Go']);
+  const lead = t.phrases.slice(1, 3).map((p) => p.replace(/^Go\b.*/, 'Go'));
+  expect(lead).toEqual(['Get ready', 'Go']);
   expect(t.phrases.filter((p) => /^\d+$/.test(p))).toEqual([]);
-  expect(t.phrases.filter((p) => p === 'Get ready' || p === 'Set')).toEqual(['Get ready', 'Set']);
-  // The core still counts 3, 2, 1 (the chip lights); Set comes from the app's own timer.
+  expect(t.phrases.filter((p) => p === 'Get ready' || p === 'Set')).toEqual(['Get ready']); // never a Set
+  // The core still counts 3, 2, 1 (the chip lights); Go comes from the app's own timer.
   expect(t.events.filter((e) => e.kind === 'countdown')).toHaveLength(3);
   const paths = t.voicePaths.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p.text)).map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`);
-  expect(paths).toEqual(['Get ready:clip', 'Set:clip', 'Go:clip']); // nothing dropped
-  // Timing (countdown 3 s): Set with the "2" light (~1 s after COUNTDOWN), Go with the "1" light (~2 s), nothing at lights out (~3 s).
+  expect(paths).toEqual(['Get ready:clip', 'Go:clip']); // nothing dropped
+  // Timing (countdown 3 s): nothing with the "2" light, Go with the "1" light (~2 s after COUNTDOWN), nothing at lights out (~3 s).
   const marks = await page.evaluate(() => (window as unknown as { __marks: { what: string; t: number }[] }).__marks);
   const at = (what: string, from = 0) => marks.filter((m) => m.t >= from && m.what === what)[0]?.t ?? NaN;
   for (const entry of marks.filter((m) => m.what === 'state:COUNTDOWN')) {
-    const set = at('Set', entry.t);
     const goT = at('Go', entry.t);
     const lightsOut = at('state:ACTIVE', entry.t);
-    expect(set - entry.t, 'Set ~1 s after countdown entry').toBeGreaterThan(850);
-    expect(set - entry.t).toBeLessThan(1150);
     expect(goT - entry.t, 'Go ~2 s after countdown entry').toBeGreaterThan(1850);
     expect(goT - entry.t).toBeLessThan(2150);
-    expect(goT - set, 'Set to Go ~1 s').toBeGreaterThan(850);
-    expect(goT - set).toBeLessThan(1150);
+    expect(marks.filter((m) => m.t >= entry.t && m.t < goT && !m.what.startsWith('state:')), 'nothing spoken between entry and Go').toEqual([]);
     expect(lightsOut - goT, 'Go ~1 s before lights out').toBeGreaterThan(850);
     expect(lightsOut - goT).toBeLessThan(1150);
   }
   expect(marks.filter((m) => m.what === 'state:COUNTDOWN')).toHaveLength(1);
 });
 
-test('a resting gamepad under main-thread jank is never lost: Get ready, Set, Go once each, all clips', async ({ page, browserName }) => {
+test('a resting gamepad under main-thread jank is never lost: Get ready, Go once each, all clips', async ({ page, browserName }) => {
   test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
   test.setTimeout(60_000);
   // The real Gamepad adapter path: a connected pedal at rest (timestamp frozen, value constant), and
@@ -218,7 +215,7 @@ test('a resting gamepad under main-thread jank is never lost: Get ready, Set, Go
   expect(t.events.filter((e) => e.kind === 'stateChanged' && e.to === 'SOURCE_LOST')).toEqual([]);
   expect(t.phrases.filter((p) => /lost|restored/i.test(p))).toEqual([]);
   const lead = t.voicePaths.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p.text)).map((p) => `${p.text.replace(/^Go\b.*/, 'Go')}:${p.path}`);
-  expect(lead).toEqual(['Get ready:clip', 'Set:clip', 'Go:clip']);
+  expect(lead).toEqual(['Get ready:clip', 'Go:clip']);
   // Genuine loss still lands quickly: unplug the pad.
   await page.evaluate(() => Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, value: () => [null, null, null, null] }));
   await expect.poll(state(page), { timeout: 1000 }).toBe('SOURCE_LOST');

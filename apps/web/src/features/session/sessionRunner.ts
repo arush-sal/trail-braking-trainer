@@ -6,7 +6,7 @@ import { MAX_FRAME_GAP_MS, type Axis, type InputFrame } from '../../input/types'
 import type { SessionBridge, SessionConfig, SessionEvent, SessionResults, SessionState, Snapshot, Command as CoreCommand, Outcome } from '../../wasm/sessionBridge';
 import { summaryText } from '../results/summaryText';
 import type { AudioAlert, AudioScene } from '../../audio/sonify/types';
-import { COUNTDOWN_LATE_MS, type Announcer } from '../../audio/speech/announcer';
+import { type Announcer } from '../../audio/speech/announcer';
 import * as say from '../../audio/speech/phrases';
 import { createPicker, engineerRound, engineerSession, plainCue, type BankKey, type VoiceStyle } from '../../audio/speech/bank';
 import { roundCue, roundStats, sessionTakeaway } from '../../audio/speech/coach';
@@ -50,11 +50,11 @@ export const isPaused = (s: RunnerSnapshot) => s.state === 'PAUSED' || s.held ==
 const AXES: Axis[] = ['brake', 'steering', 'throttle'];
 /**
  * Spoken countdown (owner request): a short pause, "Get ready", a beat, the core countdown (3, 2, 1
- * shown by the lights, never spoken), "Set" with the "2" light, "Go!" with the "1" light (1 s before
+ * shown by the lights, never spoken; owner request: no "Set"), "Go!" with the "1" light (1 s before
  * the round starts at lights out; nothing is spoken at lights out unless there is no countdown).
  * Round 1: the core start is held back by LEAD_IN_MS (state PREPARE, the chip shows "Get ready").
  * Later rounds: Get ready is scheduled in REST to end LEAD_BEAT_MS before the countdown (no pause:
- * the rest is one). Set and Go run on the runner's own timer from the countdown start (any entry
+ * the rest is one). Go runs on the runner's own timer from the countdown start (any entry
  * into COUNTDOWN: lead-in, REST, restored source, resume), never from the core's countdown events.
  */
 export const LEAD_PAUSE_MS = 375;
@@ -62,13 +62,8 @@ export const LEAD_PAUSE_MS = 375;
 export const GET_READY_MS = 900;
 export const LEAD_BEAT_MS = 500;
 export const LEAD_IN_MS = LEAD_PAUSE_MS + GET_READY_MS + LEAD_BEAT_MS;
-/** "Go!" sounds this long before the round starts (the "1" light); "Set" this long before Go (the "2" light). */
+/** "Go!" sounds this long before the round starts (the "1" light). */
 export const GO_BEFORE_START_MS = 1000;
-export const SET_BEFORE_GO_MS = 1000;
-/** A Set delayed behind a still-sounding Get ready must still start at least this long before Go, or it is dropped. */
-export const SET_MIN_BEFORE_GO_MS = 200;
-/** A resume leaving less than this before Go plays no Set (it would start right at the resume and Go would clip it). */
-export const SET_MIN_ON_RESUME_MS = 600;
 /** A Go that missed its timer (COUNTDOWN and ACTIVE reported in one batch) still plays if lights out was at most this long ago; later it would be stale. */
 export const GO_FALLBACK_MAX_LATE_MS = 250;
 /** Core defaults when the session config leaves them out. */
@@ -124,10 +119,7 @@ export function createSessionRunner(o: RunnerOptions) {
   let heldBy: 'pause' | 'loss' | null = null;
   let restEnd = 0;
   let countdownEnd = 0;
-  let readyUntil = 0; // latest moment the last Get ready can still be sounding: Set never overlaps it
-  let goAt = 0; // when this countdown's Go sounds
-  let setFired = false; // this countdown's Set has had its moment (reset only by a fresh countdown, never a resume)
-  let goFired = false; // likewise for Go: requested and not since dropped undelivered
+  let goFired = false; // this countdown's Go was requested and not since dropped undelivered (reset only by a fresh countdown, never a resume)
   let goPending = false; // Go requested, not yet started by the announcer (clip loading); a cancel then un-fires it
   let pausedAt = 0;
   const later = (ms: number, fn: () => void) => void timers.push(setTimeout(fn, Math.max(0, ms)));
@@ -141,19 +133,8 @@ export function createSessionRunner(o: RunnerOptions) {
     if (goPending) { goPending = false; goFired = false; }
   };
   const cancelLead = () => { timers.forEach(clearTimeout); timers = []; firstLead = false; heldBy = null; leadIn = null; };
-  /**
-   * The announcer starts a countdown line within COUNTDOWN_LATE_MS of being said or never, and the clip
-   * fits GET_READY_MS (manifest.test.ts): so Get ready has surely ended by readyUntil, however late it went out.
-   */
-  const sayGetReady = () => { leadIn = 'getReady'; readyUntil = now() + COUNTDOWN_LATE_MS + GET_READY_MS; speak(say.getReady(), { category: 'countdown', interrupt: true }); };
+  const sayGetReady = () => { leadIn = 'getReady'; speak(say.getReady(), { category: 'countdown', interrupt: true }); };
   const speakGo = () => { goFired = true; goPending = true; speak(line('go', say.countdown(0)), { category: 'countdown', interrupt: true, tone: 'go' }); };
-  const speakSet = () => speak(say.set(), { category: 'countdown', interrupt: true });
-  /** Set, or after a Get ready that may still sound (if that still leaves SET_MIN_BEFORE_GO_MS before Go), or never. Once per countdown. */
-  const saySet = () => {
-    setFired = true;
-    if (now() >= readyUntil) speakSet();
-    else if (readyUntil <= goAt - SET_MIN_BEFORE_GO_MS) later(readyUntil - now(), speakSet);
-  };
   function leadInStart() {
     cancelLead();
     outOfView = false;
@@ -196,21 +177,14 @@ export function createSessionRunner(o: RunnerOptions) {
     return (c && ('drill' in c ? c.drill.countdownMs : c.session?.countdownMs)) ?? DEFAULT_COUNTDOWN_MS;
   };
   /**
-   * COUNTDOWN entered at `at`: Go 1 s before the round starts, Set 1 s before Go (the "2" and "1" lights).
-   * Go is at the start if the countdown is shorter than 1 s; Set is left out unless it fits a full second
-   * before Go. A resume reschedules whatever has not fired. A 0 s countdown has neither (Go is on roundStarted).
+   * COUNTDOWN entered at `at`: Go 1 s before the round starts (the "1" light), or at the start if the
+   * countdown is shorter than 1 s. A resume reschedules it if it has not fired. A 0 s countdown has none (Go is on roundStarted).
    */
   function scheduleCues(at: number, resumed: boolean) {
     countdownEnd = resumed ? countdownEnd + at - pausedAt : at + countdownMs();
-    if (!resumed) { setFired = false; goFired = false; } // a new round or a restored source's restart
+    if (!resumed) goFired = false; // a new round or a restored source's restart
     if (countdownMs() <= 0) return;
-    goAt = Math.max(at, countdownEnd - GO_BEFORE_START_MS);
-    const setAt = Math.max(at, goAt - SET_BEFORE_GO_MS);
-    if (!goFired) later(goAt - now(), speakGo);
-    // Set at its time, or at once if the transition was reported late; never when that leaves under 200 ms before Go
-    // (600 ms on a resume), so it cannot cut Go off.
-    const gap = goAt - Math.max(setAt, now());
-    if (!setFired && gap >= (resumed ? SET_MIN_ON_RESUME_MS : SET_MIN_BEFORE_GO_MS)) later(setAt - now(), saySet);
+    if (!goFired) later(Math.max(at, countdownEnd - GO_BEFORE_START_MS) - now(), speakGo);
   }
 
   const offs: (() => unknown)[] = [
@@ -230,7 +204,7 @@ export function createSessionRunner(o: RunnerOptions) {
     switch (e.kind) {
       case 'overlapOnset': return alert({ kind: 'overlap', atMs: e.atMs }); // audio only, never spoken
       case 'fluctuation': return alert({ kind: 'fluctuation', atMs: e.atMs });
-      case 'countdown': return; // the lights show 3, 2, 1; Set and Go come from the runner's own timer
+      case 'countdown': return; // the lights show 3, 2, 1; Go comes from the runner's own timer
       case 'roundStarted':
         alert({ kind: 'round-start', atMs: e.atMs });
         // With a countdown Go sounded with the "1" light. If it did not (COUNTDOWN and ACTIVE reported in one batch cancelled its

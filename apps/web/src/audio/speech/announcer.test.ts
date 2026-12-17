@@ -783,7 +783,7 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
       a.say('Cannot pause now.', { category: 'alerts' });
       expect(live).toEqual([['Cannot pause now.', false]]);
       expect(a.say('Get ready', { category: 'countdown' })).toBe(true); // the stage chip says "Get ready, round n of m"
-      expect(a.say('Set', { category: 'countdown' })).toBe(true); // the stage chip announces the countdown itself
+      expect(a.say('Go', { category: 'countdown' })).toBe(true); // the stage chip announces the countdown itself
       expect(live).toEqual([['Cannot pause now.', false]]);
       stageShown = false; // e.g. another view: nothing else announces it, so the live region does
       a.say('3', { category: 'countdown' });
