@@ -58,7 +58,7 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
   test.setTimeout(60_000);
   const foreign = trackOrigins(page);
-  await setup(page, 'Full trail brake (timed, B+S+T)', 2, 0, 1);
+  await setup(page, 'Full trail brake (timed, B+S+T)', 2, 0, 3);
 
   await page.keyboard.press('g');
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
@@ -88,9 +88,9 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   // each graded round leads with one measured cue (a number backs corrections, praise needs none);
   // the metric dump stays on screen.
   expect(t.phrases[0]).toContain('Full trail brake. 2 rounds. 1 second rest.');
-  // Every round's countdown is Get ready, then Go with the "1" light (countdown 1 s: no Set, it needs 2 s); no number is spoken (Set and the 3 s timing: the Built-in voice test).
+  // Every round's countdown is Get ready, Set, Go (countdown 3 s); no number is spoken. Timing: the "every countdown" test.
   const spokenCountdown = t.phrases.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p)).map((p) => p.replace(/^Go\b.*/, 'Go'));
-  expect(spokenCountdown).toEqual(['Get ready', 'Go', 'Get ready', 'Go']);
+  expect(spokenCountdown).toEqual(['Get ready', 'Set', 'Go', 'Get ready', 'Set', 'Go']);
   // Each round summary is a graded line (not the outcome-only fallback): it carries a measured cue.
   for (const n of [1, 2]) {
     const line = t.phrases.find((p) => new RegExp(`\\bround ${n}\\b`, 'i').test(p) && !/session/i.test(p));
