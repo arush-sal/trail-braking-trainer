@@ -67,6 +67,10 @@ export const GO_BEFORE_START_MS = 1000;
 export const SET_BEFORE_GO_MS = 1000;
 /** A Set delayed behind a still-sounding Get ready must still start at least this long before Go, or it is dropped. */
 export const SET_MIN_BEFORE_GO_MS = 200;
+/** A resume leaving less than this before Go plays no Set (it would start right at the resume and Go would clip it). */
+export const SET_MIN_ON_RESUME_MS = 600;
+/** A Go that missed its timer (COUNTDOWN and ACTIVE reported in one batch) still plays if lights out was at most this long ago; later it would be stale. */
+export const GO_FALLBACK_MAX_LATE_MS = 250;
 /** Core defaults when the session config leaves them out. */
 const DEFAULT_REST_MS = 5000;
 const DEFAULT_COUNTDOWN_MS = 3000;
@@ -123,20 +127,26 @@ export function createSessionRunner(o: RunnerOptions) {
   let readyUntil = 0; // latest moment the last Get ready can still be sounding: Set never overlaps it
   let goAt = 0; // when this countdown's Go sounds
   let setFired = false; // this countdown's Set has had its moment (reset only by a fresh countdown, never a resume)
-  let goFired = false; // likewise for Go
+  let goFired = false; // likewise for Go: requested and not since dropped undelivered
+  let goPending = false; // Go requested, not yet started by the announcer (clip loading); a cancel then un-fires it
   let pausedAt = 0;
   const later = (ms: number, fn: () => void) => void timers.push(setTimeout(fn, Math.max(0, ms)));
   let outOfView = false;
   let restoreHeld = false; // SOURCE_LOST while out of view: sourceRestored waits for an explicit Resume // the current pause came from the chart leaving the view (Train note)
   /** Out of view the user may not be looking: the pause is an alert (never toggled off), said once. */
   const sayPaused = () => speak(line('paused', say.paused()), { category: outOfView ? 'alerts' : 'instructions' });
+  /** Drop countdown lines still loading; a Go among them never sounded, so the resume must play it. */
+  const dropCountdownLines = () => {
+    announcer.stopCountdown?.();
+    if (goPending) { goPending = false; goFired = false; }
+  };
   const cancelLead = () => { timers.forEach(clearTimeout); timers = []; firstLead = false; heldBy = null; leadIn = null; };
   /**
    * The announcer starts a countdown line within COUNTDOWN_LATE_MS of being said or never, and the clip
    * fits GET_READY_MS (manifest.test.ts): so Get ready has surely ended by readyUntil, however late it went out.
    */
   const sayGetReady = () => { leadIn = 'getReady'; readyUntil = now() + COUNTDOWN_LATE_MS + GET_READY_MS; speak(say.getReady(), { category: 'countdown', interrupt: true }); };
-  const speakGo = () => { goFired = true; speak(line('go', say.countdown(0)), { category: 'countdown', interrupt: true, tone: 'go' }); };
+  const speakGo = () => { goFired = true; goPending = true; speak(line('go', say.countdown(0)), { category: 'countdown', interrupt: true, tone: 'go' }); };
   const speakSet = () => speak(say.set(), { category: 'countdown', interrupt: true });
   /** Set, or after a Get ready that may still sound (if that still leaves SET_MIN_BEFORE_GO_MS before Go), or never. Once per countdown. */
   const saySet = () => {
@@ -168,7 +178,7 @@ export function createSessionRunner(o: RunnerOptions) {
   }
   function hold(by: 'pause' | 'loss') {
     cancelLead();
-    announcer.stopCountdown?.(); // a Get ready still loading or playing is obsolete
+    dropCountdownLines(); // a Get ready still loading or playing is obsolete
     heldBy = by;
     leadIn = 'held';
   }
@@ -197,11 +207,14 @@ export function createSessionRunner(o: RunnerOptions) {
     goAt = Math.max(at, countdownEnd - GO_BEFORE_START_MS);
     const setAt = Math.max(at, goAt - SET_BEFORE_GO_MS);
     if (!goFired) later(goAt - now(), speakGo);
-    if (!setFired && goAt - setAt >= SET_MIN_BEFORE_GO_MS) later(setAt - now(), saySet);
+    // Set at its time, or at once if the transition was reported late; never when that leaves under 200 ms before Go
+    // (600 ms on a resume), so it cannot cut Go off.
+    const gap = goAt - Math.max(setAt, now());
+    if (!setFired && gap >= (resumed ? SET_MIN_ON_RESUME_MS : SET_MIN_BEFORE_GO_MS)) later(setAt - now(), saySet);
   }
 
   const offs: (() => unknown)[] = [
-    announcer.onStart(() => { sonify.duck(true); voice?.suppress(); }),
+    announcer.onStart(() => { goPending = false; sonify.duck(true); voice?.suppress(); }),
     announcer.onEnd(() => { sonify.duck(false); voice?.release(); }),
   ];
 
@@ -220,7 +233,9 @@ export function createSessionRunner(o: RunnerOptions) {
       case 'countdown': return; // the lights show 3, 2, 1; Set and Go come from the runner's own timer
       case 'roundStarted':
         alert({ kind: 'round-start', atMs: e.atMs });
-        if (countdownMs() <= 0) speakGo(); // with a countdown, Go already sounded with the "1" light
+        // With a countdown Go sounded with the "1" light. If it did not (COUNTDOWN and ACTIVE reported in one batch cancelled its
+        // timer), play it now, but only while lights out is fresh: a stale Go must never sound well into the round.
+        if (countdownMs() <= 0 || (!goFired && now() - e.atMs <= GO_FALLBACK_MAX_LATE_MS)) speakGo();
         return;
       case 'roundEnded': {
         const out = OUTCOME[e.outcome];
@@ -237,7 +252,7 @@ export function createSessionRunner(o: RunnerOptions) {
       case 'stateChanged':
         cancelLead();
         // Only COUNTDOWN (from PREPARE/REST/SOURCE_LOST) and its Go into ACTIVE keep countdown speech.
-        if (e.to !== 'COUNTDOWN' && !(e.from === 'COUNTDOWN' && e.to === 'ACTIVE')) announcer.stopCountdown?.();
+        if (e.to !== 'COUNTDOWN' && !(e.from === 'COUNTDOWN' && e.to === 'ACTIVE')) dropCountdownLines();
         if (e.to === 'SOURCE_LOST' && outOfView) restoreHeld = true; // paused out of view, then the input dropped
         else if (e.to !== 'PAUSED') outOfView = false;
         if (e.to !== 'SOURCE_LOST') restoreHeld = false;

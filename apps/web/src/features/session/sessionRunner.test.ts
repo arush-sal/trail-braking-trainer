@@ -14,7 +14,7 @@ const frame = (t: number, v: { brake?: number | null; steering?: number | null; 
 });
 const base: Snapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
 
-function setup(opts: { commandError?: string; startError?: string; results?: SessionResults; style?: VoiceStyle | null; seed?: number } = {}) {
+function setup(opts: { commandError?: string; startError?: string; results?: SessionResults; style?: VoiceStyle | null; seed?: number; manual?: boolean } = {}) {
   let snap = base;
   let now = 1000;
   const subs = new Set<(b: { events: SessionEvent[]; snapshot: Snapshot }) => void>();
@@ -46,11 +46,21 @@ function setup(opts: { commandError?: string; startError?: string; results?: Ses
   // Existing expectations use Plain (today's wording); Engineer has its own tests below. null = no style (default).
   let normalStops = 0;
   let countdownStops = 0;
+  // manual: a line is in flight until begin() (clip loading); stopCountdown drops in-flight countdown lines, as the real announcer does.
+  const inflight: { text: string; opt?: SayOptions }[] = [];
   const announcer = {
-    stopCountdown: () => void countdownStops++,
+    stopCountdown: () => {
+      countdownStops++;
+      for (const l of inflight.splice(0)) if (l.opt?.category === 'countdown') said.splice(said.findIndex((y) => y.opt === l.opt), 1);
+    },
     ...(opts.style === null ? {} : { style: opts.style ?? 'plain' }),
     stopNormal: () => void normalStops++,
-    say: (text: string, opt?: SayOptions) => (said.push({ text, opt }), true),
+    say: (text: string, opt?: SayOptions) => {
+      said.push({ text, opt });
+      if (opts.manual) inflight.push({ text, opt });
+      else startCbs.forEach((cb) => cb());
+      return true;
+    },
     onStart: (cb: () => void) => (startCbs.push(cb), () => true),
     onEnd: (cb: () => void) => (endCbs.push(cb), () => true),
   };
@@ -61,6 +71,8 @@ function setup(opts: { commandError?: string; startError?: string; results?: Ses
     runner, commands, starts, pushed, alerts, scenes, duck, said, voiceLog, step, startCbs, endCbs,
     setNow: (t: number) => (now = t), silenced: () => silenced, stopped: () => stopped, normalStops: () => normalStops, countdownStops: () => countdownStops,
     texts: () => said.map((s) => s.text),
+    /** Manual mode: the in-flight lines start playing now. */
+    begin: () => { inflight.length = 0; startCbs.forEach((cb) => cb()); },
   };
 }
 
@@ -862,6 +874,118 @@ describe('sessionRunner Set and Go (2 and 1 lights, from the runner timer)', () 
     to(s, 20_000, 'PAUSED', 'COUNTDOWN');
     vi.advanceTimersByTime(60_000);
     expect(countdowns(s)).toEqual(['Set', 'Go']);
+  });
+  describe('delivery edge cases', () => {
+    /** Manual announcer: lines stay in flight (clip loading) until begin(); stopCountdown drops them. */
+    function manualCountdown(countdownMs = 3000) {
+      const s = setup({ manual: true });
+      s.runner.configure(cfg(countdownMs));
+      s.runner.pushFrame(frame(1000));
+      s.runner.dispatcher.dispatch('start', 'keyboard');
+      vi.advanceTimersByTime(LEAD_IN_MS);
+      s.setNow(T);
+      s.step([], { ...active, state: 'REST' });
+      s.step([{ kind: 'stateChanged', atMs: T, from: 'REST', to: 'COUNTDOWN' } as SessionEvent], { ...active, state: 'COUNTDOWN' });
+      s.begin();
+      s.said.length = 0;
+      return s;
+    }
+    it('a pause while Go is still loading drops it; the resume plays it (never lost)', () => {
+      const s = manualCountdown();
+      vi.advanceTimersByTime(1000);
+      s.begin(); // Set starts playing
+      vi.advanceTimersByTime(1000);
+      expect(countdowns(s)).toEqual(['Set', 'Go']); // Go requested, clip still loading
+      to(s, T + 2000, 'COUNTDOWN', 'PAUSED'); // stopCountdown drops the undelivered Go
+      expect(countdowns(s)).toEqual(['Set']);
+      to(s, 10_000, 'PAUSED', 'COUNTDOWN'); // 1 s of countdown left: Go is due now
+      vi.advanceTimersByTime(0);
+      expect(countdowns(s)).toEqual(['Set', 'Go']);
+      s.begin();
+      to(s, 10_500, 'COUNTDOWN', 'PAUSED');
+      to(s, 20_000, 'PAUSED', 'COUNTDOWN');
+      vi.advanceTimersByTime(60_000);
+      expect(countdowns(s)).toEqual(['Set', 'Go']); // delivered once: never repeated
+    });
+    it('a pause after Go started playing does not repeat it on resume', () => {
+      const s = manualCountdown();
+      vi.advanceTimersByTime(2000);
+      s.begin(); // Set and Go started
+      to(s, T + 2000, 'COUNTDOWN', 'PAUSED');
+      to(s, 10_000, 'PAUSED', 'COUNTDOWN');
+      vi.advanceTimersByTime(60_000);
+      expect(countdowns(s)).toEqual(['Set', 'Go']);
+    });
+    it('COUNTDOWN reported after both deadlines: no Set, Go at once (Set would cut it off)', () => {
+      const t = setup();
+      t.runner.configure(cfg(3000));
+      t.runner.pushFrame(frame(1000));
+      t.runner.dispatcher.dispatch('start', 'keyboard');
+      vi.advanceTimersByTime(LEAD_IN_MS);
+      t.said.length = 0;
+      t.setNow(T + 2500); // the transition arrives 2.5 s late: Set (+1 s) and Go (+2 s) are both past
+      t.step([{ kind: 'stateChanged', atMs: T, from: 'REST', to: 'COUNTDOWN' } as SessionEvent], { ...active, state: 'COUNTDOWN' });
+      vi.advanceTimersByTime(60_000);
+      expect(countdowns(t)).toEqual(['Go']);
+    });
+    it('COUNTDOWN reported 100 ms before Go: Set is dropped (200 ms rule); 500 ms before: Set plays, then Go', () => {
+      for (const [lateBy, expected] of [[1900, ['Go']], [1500, ['Set', 'Go']]] as const) {
+        const t = setup();
+        t.runner.configure(cfg(3000));
+        t.runner.pushFrame(frame(1000));
+        t.runner.dispatcher.dispatch('start', 'keyboard');
+        vi.advanceTimersByTime(LEAD_IN_MS);
+        t.said.length = 0;
+        t.setNow(T + lateBy);
+        t.step([{ kind: 'stateChanged', atMs: T, from: 'REST', to: 'COUNTDOWN' } as SessionEvent], { ...active, state: 'COUNTDOWN' });
+        vi.advanceTimersByTime(60_000);
+        expect(countdowns(t), String(lateBy)).toEqual(expected);
+      }
+    });
+    it('Set is skipped when a resume leaves under 600 ms before Go', () => {
+      const t = setup();
+      t.runner.configure(cfg(3000));
+      t.runner.pushFrame(frame(1000));
+      t.runner.dispatcher.dispatch('start', 'keyboard');
+      vi.advanceTimersByTime(LEAD_IN_MS);
+      t.said.length = 0;
+      t.setNow(T + 1900); // late: Set dropped (Go 100 ms away, not yet fired)
+      t.step([{ kind: 'stateChanged', atMs: T, from: 'REST', to: 'COUNTDOWN' } as SessionEvent], { ...active, state: 'COUNTDOWN' });
+      to(t, T + 1950, 'COUNTDOWN', 'PAUSED'); // before Go fires
+      to(t, 10_000, 'PAUSED', 'COUNTDOWN'); // Go is 50 ms away: Set must not come first
+      vi.advanceTimersByTime(60_000);
+      expect(countdowns(t)).toEqual(['Go']);
+    });
+    it('COUNTDOWN and ACTIVE in one batch: Go still plays once, at lights out', () => {
+      for (const cd of [1000, 3000]) {
+        const t = setup();
+        t.runner.configure(cfg(cd));
+        t.runner.pushFrame(frame(1000));
+        t.runner.dispatcher.dispatch('start', 'keyboard');
+        vi.advanceTimersByTime(LEAD_IN_MS);
+        t.said.length = 0;
+        t.setNow(T + cd);
+        t.step([
+          { kind: 'stateChanged', atMs: T, from: 'REST', to: 'COUNTDOWN' }, { kind: 'stateChanged', atMs: T + cd, from: 'COUNTDOWN', to: 'ACTIVE' }, { kind: 'roundStarted', atMs: T + cd, round: 2 },
+        ] as SessionEvent[], active);
+        vi.advanceTimersByTime(60_000);
+        expect(countdowns(t), String(cd)).toEqual(['Go']);
+      }
+    });
+    it('a Go fallback is dropped when stale (over 250 ms after lights out)', () => {
+      const t = setup();
+      t.runner.configure(cfg(1000));
+      t.runner.pushFrame(frame(1000));
+      t.runner.dispatcher.dispatch('start', 'keyboard');
+      vi.advanceTimersByTime(LEAD_IN_MS);
+      t.said.length = 0;
+      t.setNow(T + 1300);
+      t.step([
+        { kind: 'stateChanged', atMs: T, from: 'REST', to: 'COUNTDOWN' }, { kind: 'stateChanged', atMs: T + 1000, from: 'COUNTDOWN', to: 'ACTIVE' }, { kind: 'roundStarted', atMs: T + 1000, round: 2 },
+      ] as SessionEvent[], active);
+      vi.advanceTimersByTime(60_000);
+      expect(countdowns(t)).toEqual([]);
+    });
   });
   it('stop, source loss and skip before a cue cancel both Set and Go', () => {
     for (const state of ['ABORTED', 'SOURCE_LOST', 'REST'] as const) {
