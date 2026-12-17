@@ -7,7 +7,7 @@ const keys = (m: Record<string, string>) => Object.entries(m).map(([code, action
 
 describe('keysSummary', () => {
   it('reads the live default bindings in command order', () => {
-    expect(keysSummary({ keys: keys(DEFAULT_KEYS), buttons: [] })).toBe('G start, Space pause/resume, Enter complete, S skip, Esc stop.');
+    expect(keysSummary({ keys: keys(DEFAULT_KEYS), buttons: [] })).toBe('G start, Space pause/resume, Enter complete, S skip, R retry, Esc stop.');
   });
   it('follows learned and cleared keys, digits, and counts gamepad buttons', () => {
     expect(keysSummary({ keys: keys({ Digit1: 'start', KeyX: 'stop' }), buttons: [{ deviceId: 'w', index: 3, action: 'skip' }] }))

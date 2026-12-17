@@ -170,7 +170,7 @@ it('learned keys survive navigation and the sheets, and the Keys summary follows
   tour('Device');
   deviceSheets();
   openSettings();
-  expect(screen.getByText(/^G start, Space pause\/resume, Enter complete, S skip, K skip, Esc stop\.$/)).toBeTruthy();
+  expect(screen.getByText(/^G start, Space pause\/resume, Enter complete, S skip, K skip, R retry, Esc stop\.$/)).toBeTruthy();
 });
 
 const openSession = async () => fireEvent.click(await screen.findByRole('button', { name: /^Change session/ }, { timeout: 3000 }));

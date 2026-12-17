@@ -484,7 +484,7 @@ describe('DeviceView', () => {
     expect(status('Steering')).toBe('unmapped');
     expect(svc.sonify.volume).toBe(0.15);
     expect((screen.getByLabelText('Volume') as HTMLInputElement).value).toBe('0.15');
-    expect(screen.getByText('G start, Space pause/resume, Enter complete, S skip, Esc stop.')).toBeTruthy();
+    expect(screen.getByText('G start, Space pause/resume, Enter complete, S skip, R retry, Esc stop.')).toBeTruthy();
     expect(screen.getByText('Saved setup forgotten')).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Forget saved setup' }));
   });
@@ -532,7 +532,7 @@ describe('DeviceView', () => {
     expect(screen.getByText('Keys, voice and speech are in Settings')).toBeTruthy();
     openSettings();
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
-    expect(screen.getByText('G start, Space pause/resume, Enter complete, S skip, Esc stop.')).toBeTruthy();
+    expect(screen.getByText('G start, Space pause/resume, Enter complete, S skip, R retry, Esc stop.')).toBeTruthy();
     expect(screen.getByText(/^Voice$/).parentElement!.textContent).toMatch(/Voice commands off\.|Not supported/);
     expect(screen.getByText(/^Speech$/).parentElement!.textContent).toBe('Speech Built-in voice, Engineer style; instructions, countdown and summaries on.'); // no speechSynthesis here: the Built-in voice still speaks fixed lines
     for (const [btn, title] of [['Check sound', 'Sound'], ['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']]) {
@@ -598,7 +598,7 @@ describe('DeviceView', () => {
     expect(sheet.getByText('Bound KeyH.')).toBeTruthy();
     expect(svc.bindings.list().keys).toContainEqual({ code: 'KeyH', action: 'start' });
     fireEvent.click(sheet.getByRole('button', { name: 'Close' }));
-    expect(screen.getByText('G start, H start, Space pause/resume, Enter complete, S skip, Esc stop.')).toBeTruthy();
+    expect(screen.getByText('G start, H start, Space pause/resume, Enter complete, S skip, R retry, Esc stop.')).toBeTruthy();
     off();
   });
 
