@@ -158,6 +158,9 @@ test('the chart leaving the view pauses training and stops the sound; no auto-re
   await page.setViewportSize({ width: 390, height: 400 }); // short phone (landscape-like): the chart can scroll fully away
   // Self-paced hold with the driver 0.3 above target: the round never auto-completes.
   await start(page, { guided: true, drill: 'hold-brake-40-sp', countdown: 0 }, { follow: true, noise: 0.01, offset: 0.3 });
+  // The lead-in re-lays out the hero (keys give way to the stage chip): click once it has settled,
+  // or the button moves between pointerdown and click on this short viewport.
+  await expect(chip(page)).toHaveAttribute('data-stage', 'prepare');
   await page.getByRole('button', { name: 'Enable sound' }).click();
   await expect(page.getByTestId('session-audio')).toHaveText('running');
   await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');

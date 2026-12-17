@@ -54,6 +54,7 @@ export class SonifyEngine {
   private lastNow = NaN;
   private busFreeAt = 0; // ctx time when the last scheduled one-shot ends
   private disposed = false;
+  private firstResume = false;
   private listeners = new Set<(s: EngineState) => void>();
 
   private vis: VisibilityGuard;
@@ -71,7 +72,9 @@ export class SonifyEngine {
   /** The session AudioContext (null while locked); the Built-in voice plays its clips on it. */
   get context(): SonifyCtx | null { return this.disposed ? null : this.ctx; }
   get state(): EngineState {
-    if (!this.ctx) return 'locked';
+    // A fresh context reads 'suspended' until its first resume() settles: report 'locked' (the
+    // user just pressed Enable sound) so the UI never flashes a "suspended" alert in between.
+    if (!this.ctx || this.firstResume) return 'locked';
     const s = this.ctx.state as string;
     return s === 'running' ? 'running' : s === 'closed' ? 'closed' : 'suspended';
   }
@@ -93,9 +96,11 @@ export class SonifyEngine {
       lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
       this.master.connect(lim); lim.connect(c.destination);
       this.ctx = c;
+      this.firstResume = true;
       this.build();
     }
     try { await this.ctx.resume(); } catch { /* Safari may throw while interrupted; state stays suspended, UI offers retry */ }
+    this.firstResume = false;
     this.emit();
   }
 

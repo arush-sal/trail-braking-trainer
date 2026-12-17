@@ -208,6 +208,28 @@ describe('latency, interrupted, visibility', () => {
     f.raw.state = 'running';
     expect(e.interrupted).toBe(false);
   });
+  it('first unlock: stays "locked" (never a transient "suspended") until resume() settles', async () => {
+    const f = fakeCtx();
+    let done!: () => void;
+    f.raw.resume = () => new Promise<void>((r) => { done = () => { f.raw.state = 'running'; f.raw.onstatechange?.(); r(); }; });
+    const e = new SonifyEngine(() => f.ctx);
+    const seen: string[] = [];
+    e.onState((s) => seen.push(s));
+    const p = e.unlock();
+    expect(e.state).toBe('locked'); // a fresh context reports 'suspended' until resume resolves
+    expect(e.context).not.toBeNull(); // clips may already use it
+    done();
+    await p;
+    expect(e.state).toBe('running');
+    expect(seen).not.toContain('suspended');
+    // A later resume (preview audio back on) reports the real state while it runs.
+    await e.suspend();
+    let again!: () => void;
+    f.raw.resume = () => new Promise<void>((r) => { again = r; });
+    const p2 = e.unlock();
+    expect(e.state).toBe('suspended');
+    again(); await p2;
+  });
   it('unlock survives a throwing resume', async () => {
     const f = fakeCtx();
     f.raw.resume = async () => { throw new Error('InvalidStateError'); };
