@@ -638,7 +638,7 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
     expect(paths).toEqual([['2', 'dropped'], ['Paused.', 'clip']]);
     expect(f.sources.at(-1)!.stopped).toEqual([]);
   });
-  it('development builds log every line played or dropped; other builds stay silent', async () => {
+  it('the dev server logs every line played or dropped; tests and any non-DEV build (even --mode development) stay silent', async () => {
     vi.useFakeTimers();
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     try {
@@ -650,6 +650,12 @@ describe('announcer voice modes: Built-in clips, System voice, Screen reader', (
       await vi.advanceTimersByTimeAsync(100);
       expect(info).not.toHaveBeenCalled(); // MODE test
       vi.stubEnv('MODE', 'development');
+      vi.stubEnv('DEV', false); // vite build --mode development: a production build
+      a.say('Paused.');
+      await vi.advanceTimersByTimeAsync(100);
+      f.sources.at(-1)!.end();
+      expect(info).not.toHaveBeenCalled();
+      vi.stubEnv('DEV', true); // the dev server
       a.say('2', { category: 'countdown' });
       a.stopCountdown();
       a.say('Paused.');

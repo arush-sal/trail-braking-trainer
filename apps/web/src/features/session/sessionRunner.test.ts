@@ -766,7 +766,7 @@ describe('sessionRunner Set (1 s before Go, from the runner timer)', () => {
     vi.advanceTimersByTime(60_000);
     expect(countdowns(s)).toEqual(['Get ready', 'Get ready']);
   });
-  it('a 1 s countdown after a 1 s rest processed late still gets Set: the Get ready slot is timed from the rest, not the late step', () => {
+  it('a 1 s countdown after a 1 s rest processed late: Set waits until Get ready has surely ended, still well before Go', () => {
     const s = setup();
     s.runner.configure(cfg(1000, 1000));
     s.runner.pushFrame(frame(1000));
@@ -776,9 +776,38 @@ describe('sessionRunner Set (1 s before Go, from the runner timer)', () => {
     s.step([{ kind: 'stateChanged', atMs: T, from: 'ACTIVE', to: 'REST' }], { ...active, state: 'REST' });
     vi.advanceTimersByTime(0);
     expect(countdowns(s)).toEqual(['Get ready', 'Get ready']); // at once: its slot still ends before the countdown
-    to(s, T + 1000, 'REST', 'COUNTDOWN');
+    to(s, T + 1000, 'REST', 'COUNTDOWN'); // Get ready said at T + 150 may sound until T + 150 + 250 (late limit) + 900 (slot)
     vi.advanceTimersByTime(0);
-    expect(countdowns(s)).toEqual(['Get ready', 'Get ready', 'Set']);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready']);
+    s.setNow(T + 1300);
+    vi.advanceTimersByTime(300);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready', 'Set']); // 700 ms before Go
+  });
+  it('Get ready said so late that Set could not end it 200 ms before Go: Set is dropped', () => {
+    const s = setup();
+    s.runner.configure(cfg(1000, 1000));
+    s.runner.pushFrame(frame(1000));
+    s.runner.dispatcher.dispatch('start', 'keyboard');
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    s.setNow(T + 700); // Get ready goes out 700 ms late: it may sound until T + 1850; Go is at T + 2000
+    s.step([{ kind: 'stateChanged', atMs: T, from: 'ACTIVE', to: 'REST' }], { ...active, state: 'REST' });
+    vi.advanceTimersByTime(0);
+    to(s, T + 1000, 'REST', 'COUNTDOWN');
+    vi.advanceTimersByTime(60_000);
+    expect(countdowns(s)).toEqual(['Get ready', 'Get ready']);
+  });
+  it('a resume exactly at the Set point never repeats Set', () => {
+    const s = inCountdown();
+    vi.advanceTimersByTime(2000);
+    expect(countdowns(s)).toEqual(['Set']);
+    to(s, T + 2000, 'COUNTDOWN', 'PAUSED'); // paused at the very moment Set fired
+    to(s, 10_000, 'PAUSED', 'COUNTDOWN');
+    vi.advanceTimersByTime(60_000);
+    expect(countdowns(s)).toEqual(['Set']);
+    to(s, 11_000, 'COUNTDOWN', 'SOURCE_LOST'); // a restored source restarts the countdown: a fresh Set
+    to(s, 12_000, 'SOURCE_LOST', 'COUNTDOWN');
+    vi.advanceTimersByTime(2000);
+    expect(countdowns(s)).toEqual(['Set', 'Set']);
   });
   it('pause before Set cancels it; resume reschedules it from the remaining countdown; never twice', () => {
     const s = inCountdown();

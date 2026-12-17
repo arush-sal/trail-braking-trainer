@@ -104,9 +104,9 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   const startCbs = new Set<() => void>();
   const endCbs = new Set<() => void>();
   type Item = { text: string; critical: boolean; cat: Category; tone?: Tone; earcon: boolean; deadline?: number; sounded?: boolean };
-  /** Delivery tap; development builds (Vite dev server) also log it. MODE is replaced at build time, so production drops the log. */
+  /** Delivery tap; the Vite dev server also logs it. DEV is false in every `vite build` (any --mode), so no bundle keeps the log. */
   const utter = (text: string, path: SpeechPath) => {
-    if (import.meta.env.MODE === 'development') console.info('[voice]', text, path);
+    if (import.meta.env.DEV && import.meta.env.MODE !== 'test') console.info('[voice]', text, path);
     o.onUtter?.(text, path);
   };
   const sounded = (item: Item, path: SpeechPath) => { item.sounded = true; utter(item.text, path); };

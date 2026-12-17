@@ -191,11 +191,16 @@ reproduce it.
   core's `countdown` events: on every entry into COUNTDOWN (round-1 lead-in,
   end of REST, restored source) it schedules Set at the countdown start +
   `countdownMs - 1000` (`SET_BEFORE_GO_MS`), where the final "1" used to be, so
-  1 s before Go. Under 1 s of countdown: Set at the countdown start, dropped if
-  a Get ready slot is still running. A 0 s countdown has no Set. Any state
-  change (pause, stop, source loss, skip, out-of-view pause) cancels it; a
-  resume into COUNTDOWN reschedules it from the remaining countdown, only if
-  its point is still ahead. Go is unchanged (owner-pinned clips and variants,
+  1 s before Go. Under 1 s of countdown: Set at the countdown start. Set never
+  overlaps Get ready: the announcer starts a countdown line within 250 ms of
+  being said or drops it, and the clip fits its 900 ms slot, so Get ready has
+  surely ended 1150 ms after it was said. A Set due earlier waits until then if
+  that is still at least 200 ms before Go (`SET_MIN_BEFORE_GO_MS`), otherwise
+  it is dropped. A 0 s countdown has no Set. Set has one moment per countdown:
+  any state change (pause, stop, source loss, skip, out-of-view pause) cancels a
+  pending Set, a resume into COUNTDOWN reschedules it from the remaining
+  countdown only if it has not fired yet, and only a fresh countdown (a new
+  round or a restored source's restart) allows another. Go is unchanged (owner-pinned clips and variants,
   on round start).
 - **Clip.** `set.mp3` was rendered like Get ready: `render.py` on the one line
   (Cori, same cleanup, Whisper small.en check, 16 takes, 10 heard as "set",
@@ -212,8 +217,8 @@ reproduce it.
   interrupted before it started) and for a clip that failed to load (its
   fallback is then reported too). The Vite dev server also logs
   `console.info('[voice]', text, path)` for every line played or dropped
-  (`import.meta.env.MODE === 'development'`, folded away in production
-  builds). In headless Chromium the old number path dropped no number: every
+  (`import.meta.env.DEV`, false in every `vite build` whatever `--mode`, so no
+  bundle keeps it; `[voice]` is a check-dist marker). In headless Chromium the old number path dropped no number: every
   3, 2, 1 was delivered as a clip.
 
 ## Consequences

@@ -6,7 +6,7 @@ import { MAX_FRAME_GAP_MS, type Axis, type InputFrame } from '../../input/types'
 import type { SessionBridge, SessionConfig, SessionEvent, SessionResults, SessionState, Snapshot, Command as CoreCommand, Outcome } from '../../wasm/sessionBridge';
 import { summaryText } from '../results/summaryText';
 import type { AudioAlert, AudioScene } from '../../audio/sonify/types';
-import type { Announcer } from '../../audio/speech/announcer';
+import { COUNTDOWN_LATE_MS, type Announcer } from '../../audio/speech/announcer';
 import * as say from '../../audio/speech/phrases';
 import { createPicker, engineerRound, engineerSession, plainCue, type BankKey, type VoiceStyle } from '../../audio/speech/bank';
 import { roundCue, roundStats, sessionTakeaway } from '../../audio/speech/coach';
@@ -63,6 +63,8 @@ export const LEAD_BEAT_MS = 500;
 export const LEAD_IN_MS = LEAD_PAUSE_MS + GET_READY_MS + LEAD_BEAT_MS;
 /** "Set" sounds this long before Go (where the final "1" used to be). */
 export const SET_BEFORE_GO_MS = 1000;
+/** A Set delayed behind a still-sounding Get ready must still start at least this long before Go, or it is dropped. */
+export const SET_MIN_BEFORE_GO_MS = 200;
 /** Core defaults when the session config leaves them out. */
 const DEFAULT_REST_MS = 5000;
 const DEFAULT_COUNTDOWN_MS = 3000;
@@ -116,7 +118,8 @@ export function createSessionRunner(o: RunnerOptions) {
   let heldBy: 'pause' | 'loss' | null = null;
   let restEnd = 0;
   let countdownEnd = 0;
-  let readyUntil = 0; // end of the latest Get ready slot: Set never overlaps it
+  let readyUntil = 0; // latest moment the last Get ready can still be sounding: Set never overlaps it
+  let setFired = false; // this countdown's Set has had its moment (reset only by a fresh countdown, never a resume)
   let pausedAt = 0;
   const later = (ms: number, fn: () => void) => void timers.push(setTimeout(fn, Math.max(0, ms)));
   let outOfView = false;
@@ -124,15 +127,24 @@ export function createSessionRunner(o: RunnerOptions) {
   /** Out of view the user may not be looking: the pause is an alert (never toggled off), said once. */
   const sayPaused = () => speak(line('paused', say.paused()), { category: outOfView ? 'alerts' : 'instructions' });
   const cancelLead = () => { timers.forEach(clearTimeout); timers = []; firstLead = false; heldBy = null; leadIn = null; };
-  /** slot: when Get ready was due (a late timer or step does not move its slot). */
-  const sayGetReady = (slot = now()) => { leadIn = 'getReady'; readyUntil = slot + GET_READY_MS; speak(say.getReady(), { category: 'countdown', interrupt: true }); };
-  const saySet = () => { if (now() >= readyUntil) speak(say.set(), { category: 'countdown', interrupt: true }); };
+  /**
+   * The announcer starts a countdown line within COUNTDOWN_LATE_MS of being said or never, and the clip
+   * fits GET_READY_MS (manifest.test.ts): so Get ready has surely ended by readyUntil, however late it went out.
+   */
+  const sayGetReady = () => { leadIn = 'getReady'; readyUntil = now() + COUNTDOWN_LATE_MS + GET_READY_MS; speak(say.getReady(), { category: 'countdown', interrupt: true }); };
+  const speakSet = () => speak(say.set(), { category: 'countdown', interrupt: true });
+  /** Set, or after a Get ready that may still sound (if that still leaves SET_MIN_BEFORE_GO_MS before Go), or never. Once per countdown. */
+  const saySet = () => {
+    setFired = true;
+    if (now() >= readyUntil) speakSet();
+    else if (readyUntil <= countdownEnd - SET_MIN_BEFORE_GO_MS) later(readyUntil - now(), speakSet);
+  };
   function leadInStart() {
     cancelLead();
     outOfView = false;
     firstLead = true;
     leadIn = 'getReady';
-    later(LEAD_PAUSE_MS, () => sayGetReady());
+    later(LEAD_PAUSE_MS, sayGetReady);
     later(LEAD_IN_MS, () => {
       cancelLead();
       const r = bridge.command('start');
@@ -158,7 +170,7 @@ export function createSessionRunner(o: RunnerOptions) {
   /** REST: Get ready ends a beat before the countdown; with a short rest it starts at once (shorter beat) or, if it cannot end before 3, is left out. */
   function leadInRest(at: number) {
     const t = Math.max(at, restEnd - GET_READY_MS - LEAD_BEAT_MS);
-    if (t + GET_READY_MS <= restEnd) later(t - now(), () => sayGetReady(t));
+    if (t + GET_READY_MS <= restEnd) later(t - now(), sayGetReady);
   }
   const restMs = () => {
     const c = active?.config;
@@ -168,11 +180,11 @@ export function createSessionRunner(o: RunnerOptions) {
     const c = active?.config;
     return (c && ('drill' in c ? c.drill.countdownMs : c.session?.countdownMs)) ?? DEFAULT_COUNTDOWN_MS;
   };
-  /** COUNTDOWN entered at `at`: Set 1 s before Go (at the start if shorter); after a resume only if its point is still ahead. None for a 0 s countdown. */
+  /** COUNTDOWN entered at `at`: Set 1 s before Go (at the start if shorter); a resume reschedules it unless it already fired. None for a 0 s countdown. */
   function scheduleSet(at: number, resumed: boolean) {
     countdownEnd = resumed ? countdownEnd + at - pausedAt : at + countdownMs();
-    const t = countdownEnd - SET_BEFORE_GO_MS;
-    if (countdownMs() > 0 && (!resumed || t >= at)) later(Math.max(at, t) - now(), saySet);
+    if (!resumed) setFired = false; // a new round or a restored source's restart
+    if (countdownMs() > 0 && !setFired) later(Math.max(at, countdownEnd - SET_BEFORE_GO_MS) - now(), saySet);
   }
 
   const offs: (() => unknown)[] = [
