@@ -44,7 +44,7 @@ export type DeviceViewProps = {
   sound: SoundCheckState;
   audioState: string;
   /** Saved device setup (ADR 0014). */
-  setup: { available: boolean; changed: () => void };
+  setup: { available: boolean; changed: () => void; keepAwake?: boolean; setKeepAwake?: (v: boolean) => void };
 };
 
 function goStep(e: MouseEvent<HTMLAnchorElement>, id: string) {

@@ -460,6 +460,17 @@ describe('DeviceView', () => {
     expect(more.textContent).not.toMatch(/0\.0 \/ 0\.0/);
   });
 
+  it('More options: "Keep Bluetooth audio awake" is on by default, with a hint, and drives the keep-alive', () => {
+    const svc = mk(null);
+    render(<Harness svc={svc} />);
+    const more = within(screen.getByText('More options').closest('details')!);
+    const sw = more.getByRole('switch', { name: 'Keep Bluetooth audio awake' });
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    expect(more.getByText(/inaudible signal/)).toBeTruthy();
+    fireEvent.click(sw);
+    expect([svc.setup.keepAwake, svc.keepAlive.enabled, sw.getAttribute('aria-checked')]).toEqual([false, false, 'false']);
+  });
+
   it('settings rows: plain summaries from the live services, each opening its sheet', () => {
     render(<Harness svc={mk()} />);
     expect(screen.queryByRole('button', { name: 'Customize keys' })).toBeNull(); // not on the Device page any more

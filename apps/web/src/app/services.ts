@@ -1,6 +1,7 @@
 // Page-wide services: one audio engine, announcer, voice, binding set and gamepad command poll.
 // Commands reach the session runner once the core has loaded (runnerRef).
 import { SonifyEngine } from '../audio/sonify/SonifyEngine';
+import { createKeepAlive } from '../audio/keepAlive';
 import type { AudioAlert } from '../audio/sonify/types';
 import { createAnnouncer, type AnnouncerOptions, type SpeechPath } from '../audio/speech/announcer';
 import { createClipPlayer, type ClipCtx } from '../audio/voice/clips';
@@ -14,7 +15,7 @@ import { createVoice, type VoiceOptions } from '../controls/voice';
 import type { Command, CommandSource, DispatchResult } from '../controls/dispatcher';
 import { createGamepadAdapter, type AdapterOptions, type Mappings } from '../input/gamepad/adapter';
 import type { InputFrame } from '../input/types';
-import type { SessionEvent } from '../wasm/sessionBridge';
+import type { SessionBridge, SessionEvent } from '../wasm/sessionBridge';
 import type { RunnerOptions, SessionRunner } from '../features/session/sessionRunner';
 import type { TestDriver } from '../testing/driver';
 import { DEFAULT_GAIN } from '../audio/synth/mapping';
@@ -30,6 +31,8 @@ export type TestHook = {
   voicePaths: { text: string; path: SpeechPath }[];
   snapshot: () => unknown;
   audio: () => { state: string; updates: number; alertsScheduled: number; latency: LatencySummary; alertLatency: LatencySummary };
+  /** The Bluetooth keep-alive is sounding (ADR 0018); never an alert or a phrase. */
+  keepAlive: () => boolean;
   /** Synthetic input driver; installed by App from src/testing/driver.ts (e2e build only). */
   driver?: TestDriver;
 };
@@ -46,6 +49,10 @@ export type ServicesOptions = AnnouncerOptions & {
 
 export function createServices(o: ServicesOptions = {}) {
   const sonify = new SonifyEngine(o.audioCtx);
+  // Bluetooth keep-alive (ADR 0018): every Test tone, whichever view plays it, opens its wake window.
+  const keepAlive = createKeepAlive({ ctx: () => sonify.context });
+  const testTone = sonify.testTone.bind(sonify);
+  sonify.testTone = () => { keepAlive.touch(); return testTone(); };
   // The radio blip uses the session AudioContext (alert bus); 0 ms while audio is locked, so speech never waits.
   let store: ReturnType<typeof createSetupStore> | null = null; // created once every service it reads exists
   // Built-in voice: clips play on the session AudioContext, straight to the output (not ducked, and
@@ -100,7 +107,7 @@ export function createServices(o: ServicesOptions = {}) {
   };
   const st = createSetupStore({
     storage: o.storage === undefined ? browserStorage() : o.storage,
-    collect: () => ({ v: 1, source, mappings, ...bindings.list(), speech: speech(), volume: sonify.volume }),
+    collect: () => ({ v: 1, source, mappings, ...bindings.list(), speech: speech(), volume: sonify.volume, ...(keepAlive.enabled ? {} : { keepAwake: false }) }),
   });
   const saved = st.saved;
   if (saved) {
@@ -108,6 +115,7 @@ export function createServices(o: ServicesOptions = {}) {
     bindings.restore(saved);
     applySpeech(saved.speech);
     sonify.setVolume(saved.volume);
+    keepAlive.setEnabled(saved.keepAwake ?? true);
   }
   store = st;
   bindings.subscribe(() => st.schedule());
@@ -118,6 +126,9 @@ export function createServices(o: ServicesOptions = {}) {
     get available() { return st.available; },
     setSource(k: Setup['source'] | 'test') { if (k !== 'test' && k !== source) { source = k; st.schedule(); } },
     setMappings(m: Mappings) { if (JSON.stringify(m) !== JSON.stringify(mappings)) { mappings = m; st.schedule(); } },
+    /** "Keep Bluetooth audio awake" (Settings > Sound > More options). */
+    get keepAwake() { return keepAlive.enabled; },
+    setKeepAwake(v: boolean) { if (v !== keepAlive.enabled) { keepAlive.setEnabled(v); st.schedule(); } },
     /** Something else changed (the session volume). */
     changed: () => st.schedule(),
     /** Forget saved setup: clear storage and reset keys, speech, volume, source and mappings in memory. */
@@ -126,6 +137,7 @@ export function createServices(o: ServicesOptions = {}) {
       bindings.reset();
       applySpeech(DEFAULT_SETUP.speech);
       sonify.setVolume(DEFAULT_GAIN);
+      keepAlive.setEnabled(true);
       source = 'gamepad';
       mappings = {};
       st.clear(); // drop the saves the resets just scheduled
@@ -151,6 +163,8 @@ export function createServices(o: ServicesOptions = {}) {
   sonify.onState((s) => {
     if (audioWas === 'running' && (s === 'suspended' || s === 'closed')) announcer.say(audioSuspended(), { priority: 'critical' });
     if (s === 'running') announcer.preloadClips(); // countdown, Go and critical alerts, as soon as audio is unlocked
+    if (s === 'running' && audioWas !== 'running') keepAlive.touch(); // the unlock gesture itself wakes the sink
+    else keepAlive.sync();
     audioWas = s;
   });
 
@@ -182,6 +196,7 @@ export function createServices(o: ServicesOptions = {}) {
     const h: TestHook = {
       phrases: [], alerts: [], events: [], voicePaths: [],
       snapshot: () => runnerRef.current?.getSnapshot() ?? null,
+      keepAlive: () => keepAlive.active,
       audio: () => ({ state: sonify.state, updates: sonify.latency.summary().count, alertsScheduled: sonify.alertLatency.summary().count, latency: sonify.latency.summary(), alertLatency: sonify.alertLatency.summary() }),
     };
     const keep = <T,>(a: T[], v: T) => { a.push(v); if (a.length > HOOK_MAX) a.shift(); };
@@ -201,10 +216,15 @@ export function createServices(o: ServicesOptions = {}) {
   }
 
   return {
-    sonify, announcer, runnerRef, bindings, voice, hook, trace, setup,
+    sonify, keepAlive, announcer, runnerRef, bindings, voice, hook, trace, setup,
     pushFrame: (f: InputFrame) => runnerRef.current?.pushFrame(f),
     setTrainingMappings: (m: Mappings) => { trainingMaps = m; },
     watchPads,
+    /** Keep-alive follows the core session (PREPARE arrives on the first pump step after Start); returns the cleanup. */
+    watchSession: (bridge: Pick<SessionBridge, 'subscribe'>) => {
+      const off = bridge.subscribe(({ snapshot }) => keepAlive.setSession(snapshot.state));
+      return () => { off(); keepAlive.setSession('IDLE'); };
+    },
   };
 }
 export type Services = ReturnType<typeof createServices>;

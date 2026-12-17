@@ -8,7 +8,7 @@ import { ToneEngine } from '../../audio/synth/ToneEngine';
 import { MAX_GAIN } from '../../audio/synth/mapping';
 import { fmtLatency } from '../../audio/synth/env';
 import type { InputFrame } from '../../input/types';
-import { Badge, Button, Disclosure, Slider } from '../../ui/components';
+import { Badge, Button, Disclosure, Slider, Switch } from '../../ui/components';
 import { AudioCheck, LatTiles, useTonePreview, type TonePreview } from '../audio/AudioCheck';
 import { SonifyCheck, useSonifyPreview, type SonifyPreview } from '../audio/SonifyCheck';
 import { gainPct } from './summaries';
@@ -59,7 +59,7 @@ export type SoundCheckProps = {
   sonify: SonifyEngine;
   audioState: string;
   getLatestFrame: () => InputFrame | null;
-  setup: { changed: () => void };
+  setup: { changed: () => void; keepAwake?: boolean; setKeepAwake?: (v: boolean) => void };
   /** Shown after the confirm when sound is checked (Device adds "finish the steps"). */
   okText: string;
   /** Hide the "Sound checked" line (Device shows the completion panel instead). */
@@ -132,6 +132,12 @@ export function SoundCheck({ sc, sonify, audioState, getLatestFrame, setup, okTe
       {after}
       <Disclosure summary="More options">
         <div className="sndmore">
+          {setup.setKeepAwake && (
+            <div className="sndmore__keep">
+              <Switch label="Keep Bluetooth audio awake" checked={setup.keepAwake ?? true} onChange={(v) => { setup.setKeepAwake!(v); sc.bump(); }} />
+              <p className="hint">Plays an inaudible signal during sessions so short cues are not cut off.</p>
+            </div>
+          )}
           <div className="sndmore__lat">
             <h3 className="scard__h">Session latency</h3>
             <LatTiles stats={lat} extra={[['Output (reported)', fmtLatency(sonify.audioLatency().totalMs ?? null)]]} />

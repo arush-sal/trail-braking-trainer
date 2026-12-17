@@ -160,8 +160,10 @@ export function App() {
           trace: svc.trace,
         });
         svc.runnerRef.current = runner;
+        const offKeep = svc.watchSession(bridge);
         setSession({ runner, bridge });
         off = () => {
+          offKeep();
           runner.dispose();
           bridge.dispose();
           svc.runnerRef.current = null;

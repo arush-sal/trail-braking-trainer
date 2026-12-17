@@ -140,3 +140,11 @@ it('guard: no other source file uses browser storage', () => {
   walk(root);
   expect(hits).toEqual(['app/setupStore.ts']);
 });
+
+describe('keepAwake (optional key)', () => {
+  it('absent loads fine; false round-trips; a non-boolean is rejected', () => {
+    expect(parseSetup(JSON.stringify(full))!.keepAwake).toBeUndefined();
+    expect(parseSetup(JSON.stringify({ ...full, keepAwake: false }))!.keepAwake).toBe(false);
+    expect(parseSetup(JSON.stringify({ ...full, keepAwake: 'no' }))).toBeNull();
+  });
+});

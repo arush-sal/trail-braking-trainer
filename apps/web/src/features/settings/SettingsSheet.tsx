@@ -24,7 +24,7 @@ export type SettingsProps = {
   bindings: Bindings;
   voice: Voice;
   announcer: Announcer;
-  setup: { available: boolean; forget: () => boolean; saved: Setup | null; setMappings: (m: Mappings) => void; changed: () => void };
+  setup: { available: boolean; forget: () => boolean; saved: Setup | null; setMappings: (m: Mappings) => void; changed: () => void; keepAwake?: boolean; setKeepAwake?: (v: boolean) => void };
   g: GamepadState;
   hz: number | null;
   /** Check sound: the same state and session engine Device step 3 uses. */

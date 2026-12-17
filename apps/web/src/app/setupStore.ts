@@ -30,6 +30,8 @@ export type Setup = {
   buttons: { deviceId: string; index: number; action: Action }[];
   speech: SpeechSetup;
   volume: number;
+  /** "Keep Bluetooth audio awake" (ADR 0018). Absent = on; saved only when the user turned it off. */
+  keepAwake?: boolean;
 };
 
 export const DEFAULT_SETUP: Setup = {
@@ -68,7 +70,8 @@ export function parseSetup(raw: string | null): Setup | null {
   let d: unknown;
   if (raw === null || raw.length > MAX_BYTES) return null;
   try { d = JSON.parse(raw); } catch { return null; }
-  if (!obj(d, ['v', 'source', 'mappings', 'keys', 'buttons', 'speech', 'volume']) || d.v !== 1) return null;
+  if (!obj(d, ['v', 'source', 'mappings', 'keys', 'buttons', 'speech', 'volume'], ['keepAwake']) || d.v !== 1) return null;
+  if (d.keepAwake !== undefined && !bool(d.keepAwake)) return null;
   if (d.source !== 'gamepad' && d.source !== 'gt7') return null;
   const maps = d.mappings;
   if (!obj(maps, [], ['brake', 'steering', 'throttle']) || !Object.values(maps).every(mapping)) return null;

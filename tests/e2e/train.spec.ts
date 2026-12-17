@@ -3,7 +3,7 @@ import { driver, setupSession, type DriverOptions } from './input';
 
 // Train view (Cockpit v3 Phase B): the fused stage chip, the live chart, the Change session sheet and
 // pause. e2e-mode bundle: the test driver feeds frames through the app's single ingestion boundary.
-type Hook = { snapshot: () => { state: string } | null; phrases: string[]; audio: () => { updates: number } };
+type Hook = { snapshot: () => { state: string } | null; phrases: string[]; audio: () => { updates: number; alertsScheduled: number }; keepAlive: () => boolean };
 declare global {
   interface Window { __tbtTest?: Hook }
 }
@@ -37,6 +37,31 @@ test('countdown shows the light sequence and numeral, then "Practising" with the
   await expect(hero(page).locator('.instruction')).toHaveText('Hold brake 60%');
   await expect(hero(page).locator('.next')).toHaveText('Next: release brake 60 to 0 while steering to +50 at 1.5 s');
   await expect(hero(page).locator('.instruction')).toHaveText('Release brake 60 to 0 while steering to +50', { timeout: 4000 });
+});
+
+test('Bluetooth keep-alive: sounding from Start through the lead-in and countdown, off when the session ends (ADR 0018)', async ({ page }) => {
+  test.setTimeout(60_000);
+  const keep = () => page.evaluate(() => window.__tbtTest!.keepAlive());
+  await page.goto('/train');
+  await driver(page, 'start', { follow: true, noise: 0 });
+  await setupSession(page, { guided: true, drill: 'stage-bs', rounds: 1, countdown: 3 });
+  await page.getByRole('button', { name: 'Enable sound' }).click();
+  await expect(page.getByTestId('session-audio')).toHaveText('running');
+  expect(await keep()).toBe(true); // the unlock gesture itself wakes the sink
+  await expect.poll(keep, { timeout: 15_000 }).toBe(false); // no session, unlock window over: off
+  await page.keyboard.press('g');
+  await expect.poll(keep, { timeout: 1_000 }).toBe(true); // within the 375 ms pause, before Get ready
+  const seen = new Set<string>();
+  while ((await state(page)()) !== 'ACTIVE') {
+    seen.add((await state(page)())!);
+    expect(await keep()).toBe(true);
+    await page.waitForTimeout(50);
+  }
+  expect([...seen]).toEqual(expect.arrayContaining(['PREPARE', 'COUNTDOWN']));
+  expect(await keep()).toBe(true);
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect.poll(state(page)).toBe('ABORTED');
+  await expect.poll(keep).toBe(false);
 });
 
 test('the chart draws the dashed target and the solid actual, with a playhead and riding labels', async ({ page }) => {

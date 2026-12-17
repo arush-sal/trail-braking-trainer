@@ -240,3 +240,59 @@ describe('saved setup (tbt.setup.v1)', () => {
     vi.useRealTimers();
   });
 });
+
+describe('Bluetooth keep-alive wiring (ADR 0018)', () => {
+  const svcWith = () => {
+    const f = fakeCtx();
+    const svc = createServices({ ...fakeSynth().speech, audioCtx: () => f.ctx, getGamepads: () => [], raf: null, storage: null });
+    return { f, svc };
+  };
+  const bridge = () => {
+    let fn: ((b: { snapshot: { state: string } }) => void) | null = null;
+    return { subscribe: (f: typeof fn) => { fn = f; return () => { fn = null; }; }, step: (state: string) => fn?.({ snapshot: { state } }) };
+  };
+
+  it('starts on the unlock gesture itself (Enable sound / Test tone), then follows the session', async () => {
+    vi.useFakeTimers();
+    const { svc } = svcWith();
+    const b = bridge();
+    const off = svc.watchSession(b as never);
+    await svc.sonify.unlock();
+    expect(svc.keepAlive.active).toBe(true); // the unlock window
+    b.step('PREPARE');
+    vi.advanceTimersByTime(20_000);
+    expect(svc.keepAlive.active).toBe(true); // the session keeps it
+    b.step('COMPLETE');
+    expect(svc.keepAlive.active).toBe(false);
+    svc.sonify.testTone();
+    expect(svc.keepAlive.active).toBe(true); // Test tone opens the window again
+    off();
+  });
+
+  it('the switch is saved only when off, restored, and Forget turns it back on', () => {
+    vi.useFakeTimers();
+    const m = new Map<string, string>();
+    const storage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+    const a = createServices({ synth: null, storage });
+    expect(a.setup.keepAwake).toBe(true);
+    a.setup.setKeepAwake(false);
+    vi.advanceTimersByTime(400);
+    expect(JSON.parse(m.get('tbt.setup.v1')!).keepAwake).toBe(false);
+    const b = createServices({ synth: null, storage });
+    expect([b.setup.keepAwake, b.keepAlive.enabled]).toEqual([false, false]);
+    b.setup.forget();
+    expect([b.setup.keepAwake, b.keepAlive.enabled]).toEqual([true, true]);
+  });
+
+  it('e2e hook reports the keep-alive and never counts it as an alert or speech', async () => {
+    vi.stubEnv('MODE', 'e2e');
+    try {
+      const { svc } = svcWith();
+      await svc.sonify.unlock();
+      expect(svc.hook!.keepAlive()).toBe(true);
+      expect([svc.hook!.alerts, svc.hook!.phrases, svc.hook!.audio().alertsScheduled]).toEqual([[], [], 0]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
