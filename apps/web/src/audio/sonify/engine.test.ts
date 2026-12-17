@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_GAIN } from '../synth/mapping';
 import { outputLatencyMs } from '../synth/env';
 import { fakeCtx } from './fakeCtx';
-import { ABOVE_HZ, ALERT_SPECS, EARCON_SPEC } from './plan';
+import { ABOVE_HZ, ALERT_SPECS, BELOW_HZ, EARCON_SPEC, IN_TOL_HZ } from './plan';
 import { DEFAULT_BEEPS } from './beeps';
 import type { FakeNode } from './fakeCtx';
 import { SonifyEngine } from './SonifyEngine';
@@ -349,6 +349,33 @@ describe('Pulse style (default)', () => {
     const g = await pulse();
     g.run(1, 2, (t) => dev(0.45, 0.3, t * 1000, 'guided-dual'));
     expect(g.e.pulseLog().every((b) => b.freq === ABOVE_HZ)).toBe(true);
+  });
+  it('on target (timed guided) the session is silent: no beeps, no steady tone; off target beeps resume; alerts still play', async () => {
+    const { e, f, run, bus } = await pulse();
+    run(1, 2, (t) => dev(0.45, 0.3, t * 1000));
+    run(2, 4, (t) => dev(0.31, 0.3, t * 1000));
+    expect(e.pulseLog().filter((b) => b.t > 2.02)).toHaveLength(0);
+    for (const b of e.pulseLog()) expect(b.end).toBeLessThanOrEqual(2.02);
+    const steady = (e as unknown as { pulse: { steadyGain: FakeNode } }).pulse.steadyGain;
+    expect(steady.gain.value).toBe(0);
+    // Silence never hides an alert: source loss has its own sound (on the alert bus, outside the duck).
+    const before = f.nodes.length;
+    e.alert({ kind: 'source-lost', atMs: performance.now() });
+    const oscs = f.nodes.slice(before).filter((n) => n.kind === 'osc');
+    expect(oscs).toHaveLength(3);
+    for (const o of oscs) expect(o.reaches(bus)).toBe(true);
+    run(4, 5, (t) => dev(0.15, 0.3, t * 1000));
+    const back = e.pulseLog().filter((b) => b.t > 4);
+    expect(back.length).toBeGreaterThan(2);
+    expect(back.every((b) => b.freq === BELOW_HZ)).toBe(true);
+  });
+  it('Classic continuous is unchanged: a steady in-tolerance tone', async () => {
+    const { e, f, run, duck } = await pulse();
+    e.setTones({ style: 'continuous' });
+    run(1, 2, (t) => dev(0.31, 0.3, t * 1000));
+    const cue = f.nodes.filter((n) => n.kind === 'osc' && n.frequency?.value === IN_TOL_HZ);
+    expect(cue.length).toBeGreaterThan(0);
+    expect(f.nodes.filter((n) => n.kind === 'gain' && n.out.includes(duck) && n.gain.value > 0).length).toBeGreaterThan(0);
   });
   it('duck lowers pulses; alerts still play over them, outside the duck', async () => {
     const { e, f, run, duck, bus } = await pulse();

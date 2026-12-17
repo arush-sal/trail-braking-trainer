@@ -92,8 +92,10 @@ export const pulseScene = (s: AudioScene): AudioScene => (s.mode === 'guided-dua
 export type PulseSpec = { ch: Axis | null; rate: number; freq: number; gain: number; steady: number; bed: number | null; bedGain: number; pan: number };
 const QUIET: PulseSpec = { ch: null, rate: 0, freq: 0, gain: 0, steady: 0, bed: null, bedGain: 0, pan: 0 };
 /**
- * Plan -> pulse spec. Timed guided drills: mapping B (the plan's deviation cue as beeps, steady tone in
- * tolerance). Self-paced: the plan's end-state cue as beeps. Otherwise (freeform, or no cue): mapping A.
+ * Plan -> pulse spec. Timed guided drills: mapping B (the plan's deviation cue as beeps; inside tolerance,
+ * with the planner's hysteresis, the primary is SILENT: owner request, on target the beeps stop and no tone
+ * replaces them, ADR 0017). Self-paced: the plan's end-state cue as beeps, steady tone in tolerance.
+ * Otherwise (freeform, or no cue): mapping A.
  * Plan pulseScene(scene), so guided-dual scenes get the deviation cue.
  */
 export function pulseSpec(scene: AudioScene, plan: Plan, c: SonifyConfig = DEFAULT_CONFIG): PulseSpec {
@@ -104,7 +106,7 @@ export function pulseSpec(scene: AudioScene, plan: Plan, c: SonifyConfig = DEFAU
   const base = { ...QUIET, ch: p, bed: pos, bedGain: pos === null ? 0 : BED * PULSE_CH[p].g, pan: p === 'steering' ? Math.sign(v) * STEER_PAN : 0 };
   const cue = plan.voices.cue;
   if (cue.freq !== null) {
-    if (cue.pulseRate <= 0) return { ...base, steady: cue.gain };
+    if (cue.pulseRate <= 0) return plan.diag.deviation !== null ? base : { ...base, steady: cue.gain };
     return { ...base, rate: cue.pulseRate, freq: cue.freq, gain: PULSE_CH[p].g * (cue.gain / c.cueGain) };
   }
   if (pos === null) return base;

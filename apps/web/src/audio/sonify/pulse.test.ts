@@ -31,13 +31,34 @@ describe('pulse mapping (pure)', () => {
     expect(under.freq).toBe(BELOW_HZ);
     expect(under.rate).toBeCloseTo(over.rate, 6);
   });
-  it('B: inside tolerance there are no beeps, a steady tone instead; the bed stays under it', () => {
+  it('B: inside tolerance the primary is silent (owner: on target the beeps stop; no steady tone); the bed stays when on', () => {
     const s = spec(guided(0.31, 0.3));
+    expect(s.ch).toBe('brake');
     expect(s.rate).toBe(0);
-    expect(s.steady).toBeCloseTo(DEFAULT_CONFIG.cueGain * 0.75, 6);
+    expect(s.steady).toBe(0);
     expect(s.bed).not.toBeNull();
     expect(s.bedGain).toBeGreaterThan(0);
     expect(s.bedGain).toBeLessThan(PULSE_CH.brake.g);
+  });
+  it('B: silent on target for every channel as primary (guided-dual too); beeps outside', () => {
+    for (const [ax, d] of [['brake', 0.3], ['throttle', 0.5], ['steering', -0.4]] as const) {
+      const at = (v: number, mode: AudioScene['mode'] = 'guided-deviation') =>
+        spec(pulseScene(scene({ mode, primary: ax, actual: { [ax]: v }, desired: { [ax]: d }, tolerance: { [ax]: 0.05 } })));
+      for (const mode of ['guided-deviation', 'guided-dual'] as const) {
+        expect(at(d + 0.02, mode), `${ax} ${mode}`).toMatchObject({ ch: ax, rate: 0, steady: 0 });
+        expect(at(d + 0.2, mode).rate, `${ax} ${mode}`).toBeGreaterThan(0);
+        expect(at(d - 0.2, mode).freq).toBe(BELOW_HZ);
+      }
+    }
+  });
+  it('B: hysteresis keeps the silence at the edge (inside until 1.25x tolerance), then beeps', () => {
+    const p = new ScenePlanner();
+    const at = (b: number, i: number) => pulseSpec(guided(b, 0.3), p.plan({ ...guided(b, 0.3), nowMs: i * 16 }));
+    expect(at(0.32, 0).rate).toBe(0); // entered
+    for (let i = 1; i < 40; i++) expect(at(i % 2 ? 0.355 : 0.345, i).rate, `frame ${i}`).toBe(0); // jitter around 1x..1.2x tol
+    expect(at(0.37, 40).rate).toBeGreaterThan(0); // past 1.25x: beeps again
+    expect(at(0.355, 41).rate).toBeGreaterThan(0); // and stays out until back within 1x
+    expect(at(0.345, 42).rate).toBe(0);
   });
   it('guided-dual uses mapping B too (timed drills)', () => {
     expect(spec(pulseScene(guided(0.45, 0.3, { mode: 'guided-dual' }))).freq).toBe(ABOVE_HZ);
@@ -125,13 +146,26 @@ describe('PulseVoice', () => {
     expect(before).toBe(2);
     expect(f.nodes.filter((n) => n.kind === 'osc' && n.started[0] === 0)).toHaveLength(2);
   });
-  it('entering tolerance: future beeps cancelled, steady tone up within 20 ms', () => {
+  it('entering tolerance (timed guided): future beeps cancelled, the sounding one faded within 20 ms, no steady tone', () => {
+    const { f, v, run } = rig();
+    run(1, 2, B);
+    const t = 2.0;
+    f.raw.currentTime = t;
+    v.tick(t, { ...B, rate: 0, steady: 0 });
+    expect(live(v, f.dest).filter((b) => b.t > t)).toHaveLength(0);
+    for (const b of live(v, f.dest)) expect(b.end).toBeLessThanOrEqual(t + 0.02);
+    expect((v.steadyGain as unknown as FakeNode).gain.value).toBe(0);
+    run(2.016, 3, { ...B, rate: 0, steady: 0 });
+    expect(live(v, f.dest).filter((b) => b.t > t)).toHaveLength(0); // silent while on target
+    run(3, 4, B);
+    expect(live(v, f.dest).filter((b) => b.t > 3).length).toBeGreaterThan(3); // off target: beeps resume
+  });
+  it('self-paced in tolerance still gets the steady tone, up within 20 ms', () => {
     const { f, v, run } = rig();
     run(1, 2, B);
     const t = 2.0;
     f.raw.currentTime = t;
     v.tick(t, { ...B, rate: 0, steady: 0.6 });
-    expect(live(v, f.dest).filter((b) => b.t > t)).toHaveLength(0);
     const st = v.steadyGain as unknown as FakeNode;
     const last = st.gain.log.at(-1)!;
     expect(last.v).toBeCloseTo(0.6);

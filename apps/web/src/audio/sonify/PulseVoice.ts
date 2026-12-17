@@ -1,6 +1,7 @@
 // Pulse style voice: beeps for the PRIMARY channel only (R-011: the newest engaged input), one quiet
-// position bed and one steady in-tolerance tone. Beeps are placed on the WebAudio clock with a short
-// lookahead; the caller's update loop only decides WHEN we schedule, never when a beep sounds.
+// position bed and one steady in-tolerance tone (self-paced end state only; a timed drill on target is
+// silent). Beeps are placed on the WebAudio clock with a short lookahead; the caller's update loop only
+// decides WHEN we schedule, never when a beep sounds.
 import type { Axis } from '../../input/types';
 import { IN_TOL_HZ, PULSE_RATE_MAX, PULSE_RATE_MIN, type PulseSpec } from './plan';
 import { SOUNDS, type BeepSounds } from './beeps';

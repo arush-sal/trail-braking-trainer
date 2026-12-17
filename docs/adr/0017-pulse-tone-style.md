@@ -77,6 +77,39 @@ to OFF (R-010, R-014).
   is what counts. Perception remains unverified until a listening test is
   recorded in `docs/validation-log.md`.
 
+## Amendment: silence on target (2026-12-17)
+Owner request: "When user hits the target input range the brake beep tone
+should stop" (R-005, R-010, R-014). This supersedes the steady in-tolerance
+tone of mapping B above.
+- **What plays.** In timed guided drills (Dual and Deviation choices) the
+  primary channel is **silent** inside tolerance: no beeps and no steady tone.
+  Outside tolerance it beeps as before (rate by error, higher pitch over, lower
+  under). This applies to whichever channel is primary (brake, steering or
+  throttle), not only brake.
+- **Edge.** The planner's existing hysteresis decides "inside": it is entered
+  at the tolerance and left at 1.25 x tolerance, so jitter at the edge never
+  flickers between silence and beeps.
+- **Fade.** Entering tolerance cancels every beep scheduled ahead and fades a
+  sounding beep out in 5 ms (well within 20 ms). The steady oscillator stays at
+  0.
+- **Unchanged.** Classic continuous keeps its steady in-tolerance tone.
+  Self-paced drills keep the end-state cue, including its steady tone inside
+  tolerance. Freeform (mapping A) is unchanged. The position bed, if the user
+  turned it on, keeps playing under the silence; by default it is off, so on
+  target the session is quiet.
+- **Honesty (R-005).** Silence must never stand for lost input. Source loss
+  does not depend on the beeps: the core reports SOURCE_LOST, which plays the
+  source-lost alert on its own bus (outside the duck), speaks "Input source
+  lost" at critical priority, shows the Train alert line and is announced in the
+  live region. Overlap and fluctuation alerts also keep their bus. An unusable
+  frame (gap/stale) is never sonified, and silence (no frames) becomes SOURCE_LOST
+  in the core within `maxFrameGapMs`. Tests: `pulse.test.ts`, `engine.test.ts`
+  ("on target ... alerts still play").
+- **Trade-off.** On target there is no positive confirmation sound (the steady
+  tone was one). With the bed off the user hears silence on target and beeps
+  off target. Perception is unverified until a listening test is recorded in
+  `docs/validation-log.md`.
+
 ## Consequences
 - The Dual/Deviation choice no longer changes what Pulse plays. It still
   selects Classic continuous behaviour.
