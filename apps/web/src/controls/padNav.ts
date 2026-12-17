@@ -19,8 +19,10 @@ export type PadNavOptions = {
   canNavigate: () => boolean;
   /** Setting on and the user is not typing. */
   canScroll: () => boolean;
-  /** Focus moves, A and B: setting on, and no running session unless a sheet is open. */
+  /** Focus moves and A: setting on, and no running session unless a sheet is open. */
   canAct: () => boolean;
+  /** B: as canAct, but also while a key is being learned (B cancels it, like Esc). */
+  canBack: () => boolean;
   reducedMotion: () => boolean;
   now?: () => number;
 };
@@ -35,6 +37,9 @@ const REPEAT_MS = 120;
 const NAV_GAP_MS = 250;
 const MAX_DT_MS = 50; // a stalled frame never turns into a jump
 const A = 0, B = 1;
+/** A, B and the D-pad: inside an open sheet these belong to navigation, not to command bindings. */
+export const SHEET_BUTTONS = [A, B, 12, 13, 14, 15];
+export const B_BUTTON = B;
 const NAV: [number, -1 | 1][] = [[4, -1], [5, 1]];
 const DPAD = [12, 13, 14, 15];
 const DPAD_Y: [number, -1 | 1][] = [[12, -1], [13, 1]];
@@ -86,7 +91,7 @@ export function createPadNav(o: PadNavOptions) {
           }
         }
         if (button(A).press && usable(A) && o.canAct()) o.press();
-        if (button(B).press && usable(B) && o.canAct()) o.back();
+        if (button(B).press && usable(B) && o.canBack()) o.back();
 
         const dpadFree = !training('button', DPAD) && DPAD.every(usable);
         for (const [i, dir] of DPAD_Y) {
@@ -122,7 +127,7 @@ const topDialog = () => [...document.querySelectorAll<HTMLDialogElement>('dialog
 const scope = () => topDialog() ?? document.querySelector<HTMLElement>('main > .view:not([hidden])');
 const FOCUSABLE = 'a[href], button, input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 const shown = (el: HTMLElement) => {
-  if ((el as { disabled?: boolean }).disabled || el.closest('[hidden], [inert]')) return false;
+  if ((el as { disabled?: boolean }).disabled || el.getAttribute('aria-disabled') === 'true' || el.closest('[hidden], [inert]')) return false;
   // Inside a closed <details> only its own summary renders.
   for (let d = el.closest('details'); d; d = d.parentElement?.closest('details') ?? null) {
     if (!d.open && !(el.tagName === 'SUMMARY' && el.parentElement === d)) return false;

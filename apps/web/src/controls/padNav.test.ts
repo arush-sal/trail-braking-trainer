@@ -12,7 +12,7 @@ function setup(o: Partial<PadNavOptions> = {}) {
   const press = vi.fn();
   const back = vi.fn();
   const nav = createPadNav({
-    go, scroll, focus, press, back, canAct: () => true, viewport: () => 1000, isTrainingInput: () => false, isCommandButton: () => false,
+    go, scroll, focus, press, back, canAct: () => true, canBack: () => true, viewport: () => 1000, isTrainingInput: () => false, isCommandButton: () => false,
     canNavigate: () => true, canScroll: () => true, reducedMotion: () => false, now: () => t, ...o,
   });
   const p = pad();
@@ -171,8 +171,14 @@ describe('focus moves, A and B', () => {
     expect([x.press.mock.calls.length, x.back.mock.calls.length]).toEqual([0, 0]);
   });
 
-  it('nothing while acting is not allowed (a running session with no sheet open)', () => {
+  it('B follows canBack alone (it may cancel a key learn while A and focus moves are blocked)', () => {
     const s = setup({ canAct: () => false });
+    s.at(0); s.p.buttons[0] = 1; s.p.buttons[1] = 1; s.p.buttons[15] = 1; s.at(16);
+    expect([s.press, s.back, s.focus].map((f) => f.mock.calls.length)).toEqual([0, 1, 0]);
+  });
+
+  it('nothing while acting is not allowed (a running session with no sheet open)', () => {
+    const s = setup({ canAct: () => false, canBack: () => false });
     s.at(0); s.p.buttons[0] = 1; s.p.buttons[1] = 1; s.p.buttons[15] = 1; s.at(16);
     expect([s.press, s.back, s.focus].map((f) => f.mock.calls.length)).toEqual([0, 0, 0]);
   });
@@ -203,6 +209,15 @@ describe('DOM: moveFocus, pressFocused, closeTop', () => {
     for (let i = 0; i < 5; i++) moveFocus(-1, true);
     expect(id()).toBe('a'); // first control: no wrap
     expect(Element.prototype.scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest', behavior: 'smooth' });
+  });
+
+  it('skips aria-disabled controls and anything inside [inert] or [hidden]', () => {
+    document.body.innerHTML = `<main><section class="view"><button id="a">A</button><button aria-disabled="true">x</button>
+      <div inert><button>y</button></div><div hidden><button>z</button></div><button id="b">B</button></section></main>`;
+    Element.prototype.scrollIntoView = vi.fn();
+    document.getElementById('a')!.focus();
+    moveFocus(1, false);
+    expect(document.activeElement?.id).toBe('b');
   });
 
   it('inside an open sheet, only the top sheet', () => {

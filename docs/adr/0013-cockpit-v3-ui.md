@@ -402,7 +402,13 @@ ADR 0012 rule that the session and audio keep running on other views.
   off during a session (wheel buttons map there), except while a sheet is
   open: then focus moves only within that sheet and B closes it, so Settings
   stays usable mid-session. B only ever closes a dialog; it never sends a
-  session command, so it can never stop a session. Scrolling stays allowed
+  session command, so it can never stop a session. Inside an open sheet A, B
+  and the D-pad belong to navigation even if the user bound them as command
+  buttons (a B bound to Stop closes the sheet, no Stop); with no sheet open the
+  user's bindings win. While a gamepad button is learned, all controller
+  navigation is off; while a key is learned, everything is off except B, which
+  cancels the learn and leaves the sheet open, as Esc does. Aria-disabled
+  controls and anything inside [inert] or [hidden] are skipped by focus moves. Scrolling stays allowed
   during a session; the out-of-view pause covers the chart leaving the view.
 - **Scope.** Standard mapping only: non-standard devices (many wheels) have no
   known L1/R1 or D-pad index; a later "learn" option can add them. It runs in

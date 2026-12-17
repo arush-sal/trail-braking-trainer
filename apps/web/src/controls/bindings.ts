@@ -122,7 +122,8 @@ export function createBindings(o: BindingsOptions) {
       learnScope = overlayOf(globalThis.document?.activeElement);
       set({ learning: { action, kind }, message: null });
     },
-    cancelLearn() { set({ learning: null }); },
+    /** `message`: what the bind status says, e.g. 'Learning cancelled.' as Esc does. */
+    cancelLearn(message?: string) { set({ learning: null, ...(message ? { message } : {}) }); },
 
     /** Returns true when the key was consumed (mapped, or captured by learn mode). */
     handleKey(e: KeyLike): boolean {
@@ -158,8 +159,11 @@ export function createBindings(o: BindingsOptions) {
       return () => target.removeEventListener('keydown', h);
     },
 
-    /** Feed gamepad button snapshots (from the shared adapter poll). Only rising edges act; axes are never read. */
-    pollButtons(pads: readonly ButtonPad[]) {
+    /**
+     * Feed gamepad button snapshots (from the shared adapter poll). Only rising edges act; axes are never read.
+     * `owned`: buttons controller navigation is using right now (A/B/D-pad in an open sheet); they send no command.
+     */
+    pollButtons<P extends ButtonPad>(pads: readonly P[], owned?: (pad: P, index: number) => boolean) {
       const seen = new Set<string>();
       for (const p of pads) {
         p.buttons.forEach((v, i) => {
@@ -175,7 +179,7 @@ export function createBindings(o: BindingsOptions) {
             return;
           }
           const a = buttons.get(hk);
-          if (a && !o.isTrainingInput(p.key, 'button', i)) fire(a, 'button');
+          if (a && !o.isTrainingInput(p.key, 'button', i) && !owned?.(p, i)) fire(a, 'button');
         });
       }
       for (const k of [...held.keys()]) if (!seen.has(k)) held.delete(k);

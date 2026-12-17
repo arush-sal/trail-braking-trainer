@@ -450,6 +450,61 @@ describe('controller navigation (L1/R1 pages, D-pad/stick scroll)', () => {
     off();
   });
 
+  it('B bound to stop: with a sheet open B closes it and no stop is sent; with none open the binding fires', () => {
+    vi.useFakeTimers();
+    const { svc, pad } = mk();
+    const dispatch = vi.fn(() => ({ ok: true }));
+    svc.runnerRef.current = { getSnapshot: () => ({ state: 'ACTIVE' }), dispatcher: { dispatch }, allowed: () => true } as never;
+    svc.bindings.bindButton('Std#0', 1, 'stop');
+    document.body.innerHTML = '<dialog open id="s"><button>1</button></dialog>';
+    const off = svc.watchPads();
+    vi.advanceTimersByTime(50);
+    press(pad, 1);
+    expect([document.querySelectorAll('dialog[open]').length, dispatch.mock.calls.length]).toEqual([0, 0]);
+    press(pad, 1);
+    expect(dispatch).toHaveBeenCalledWith('stop', 'button');
+    off();
+  });
+
+  it('gamepad learning blocks scrolling; a running session with no sheet open does not', () => {
+    vi.useFakeTimers();
+    const scroll = vi.fn();
+    vi.stubGlobal('scrollBy', scroll);
+    const { svc, pad } = mk();
+    const off = svc.watchPads();
+    vi.advanceTimersByTime(50);
+    svc.bindings.learn('skip', 'gamepad');
+    pad.axes[1] = 1;
+    vi.advanceTimersByTime(100);
+    expect(scroll).not.toHaveBeenCalled();
+    svc.bindings.cancelLearn();
+    svc.runnerRef.current = { getSnapshot: () => ({ state: 'ACTIVE' }) } as never;
+    vi.advanceTimersByTime(100);
+    expect(scroll).toHaveBeenCalled();
+    off();
+    vi.unstubAllGlobals();
+  });
+
+  it('keyboard learning: no focus moves, A or scrolling; B cancels the learn like Esc and leaves the sheet open', () => {
+    vi.useFakeTimers();
+    Element.prototype.scrollIntoView = vi.fn();
+    const scroll = vi.fn();
+    HTMLElement.prototype.scrollBy = scroll as never;
+    const { svc, pad } = mk();
+    document.body.innerHTML = '<dialog open id="k"><div class="sheet__body"><button id="k1">1</button><button id="k2">2</button></div></dialog>';
+    const clicked = vi.fn();
+    document.getElementById('k1')!.addEventListener('click', clicked);
+    document.getElementById('k1')!.focus();
+    svc.bindings.learn('stop', 'keyboard');
+    const off = svc.watchPads();
+    vi.advanceTimersByTime(50);
+    press(pad, 15); press(pad, 0); press(pad, 13);
+    expect([document.activeElement?.id, clicked.mock.calls.length, scroll.mock.calls.length]).toEqual(['k1', 0, 0]);
+    press(pad, 1);
+    expect([svc.bindings.state().learning, svc.bindings.state().message, document.querySelectorAll('dialog[open]').length]).toEqual([null, 'Learning cancelled.', 1]);
+    off();
+  });
+
   it('the setting defaults on, is saved only when off, restored, and Forget turns it back on', () => {
     vi.useFakeTimers();
     const storage = memStore();

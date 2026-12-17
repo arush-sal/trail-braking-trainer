@@ -10,7 +10,7 @@ import { createLiveRegion } from '../audio/speech/liveRegion';
 import { audioSuspended, commandRejected, confirmStop, micState } from '../audio/speech/phrases';
 import type { LatencySummary } from '../audio/synth/mapping';
 import { CHANGE_SESSION_EVENT, createBindings, editable } from '../controls/bindings';
-import { closeTop, createPadNav, moveFocus, pressFocused, scrollPage } from '../controls/padNav';
+import { B_BUTTON, SHEET_BUTTONS, closeTop, createPadNav, moveFocus, pressFocused, scrollPage } from '../controls/padNav';
 import { ROUTES, navigate, toPath } from './route';
 import { createVoice, type VoiceOptions } from '../controls/voice';
 import type { Command, CommandSource, DispatchResult } from '../controls/dispatcher';
@@ -196,24 +196,32 @@ export function createServices(o: ServicesOptions = {}) {
   const running = () => !['IDLE', 'COMPLETE', 'ABORTED'].includes(runnerRef.current?.getSnapshot().state ?? 'IDLE');
   const sheetOpen = () => !!document.querySelector('dialog[open]');
   const learningPad = () => bindings.state().learning?.kind === 'gamepad';
+  const learningKey = () => bindings.state().learning?.kind === 'keyboard';
+  // Inside an open sheet, navigation owns A, B and the D-pad over the user's command bindings, so a B
+  // bound to Stop closes Settings and never stops the session. With no sheet open, bindings win.
+  // While a key is learned only B is navigation's (it cancels the learn, as Esc does).
+  const owned = (i: number) => padNav && sheetOpen() && !learningPad() && SHEET_BUTTONS.includes(i) && (i === B_BUTTON || !learningKey());
   const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const nav = createPadNav({
     go: (d) => { const r = ROUTES[ROUTES.findIndex((x) => x.path === toPath(location.pathname)) + d]; if (r) navigate(r.path); },
     scroll: scrollPage,
     focus: (d) => moveFocus(d, !reduced()),
     press: pressFocused,
-    back: closeTop,
+    back: () => { if (learningKey()) bindings.cancelLearn('Learning cancelled.'); else closeTop(); },
     viewport: () => window.innerHeight,
     isTrainingInput,
-    isCommandButton: bindings.hasButton,
-    canNavigate: () => padNav && !running() && !learningPad() && !sheetOpen(),
-    canScroll: () => padNav && !editable(document.activeElement),
-    canAct: () => padNav && !learningPad() && (sheetOpen() || !running()),
+    isCommandButton: (d, i) => bindings.hasButton(d, i) && !owned(i),
+    canNavigate: () => padNav && !running() && !learningPad() && !learningKey() && !sheetOpen(),
+    // Scrolling stays allowed mid-session with no sheet open (owner-approved): the out-of-view pause
+    // catches the chart leaving the view. Never while a button or key is being learned.
+    canScroll: () => padNav && !learningPad() && !learningKey() && !editable(document.activeElement),
+    canAct: () => padNav && !learningPad() && !learningKey() && (sheetOpen() || !running()),
+    canBack: () => padNav && !learningPad() && (sheetOpen() || !running()),
     reducedMotion: reduced,
   });
   pads.setOnFrame(() => {
     const ds = pads.snapshot().devices;
-    bindings.pollButtons(ds);
+    bindings.pollButtons(ds, (p, i) => navNeed && p.mapping === 'standard' && owned(i));
     if (navNeed) nav.poll(ds);
   });
   let polling = false;
