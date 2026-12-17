@@ -169,9 +169,13 @@ describe('saved setup (tbt.setup.v1)', () => {
     const s = fakeSynth();
     const a = createServices({ ...s.speech, storage: null });
     a.announcer.setVoiceMode('screenreader');
+    const view = document.createElement('section'); // the shown Train view
+    view.className = 'view';
+    view.dataset.view = 'train';
     const stage = document.createElement('span');
     stage.dataset.stage = 'countdown'; // StageChip, mounted on the Train view during a session
-    document.body.append(stage);
+    view.append(stage);
+    document.body.append(view);
     const polite = () => [...document.querySelectorAll('[aria-live="polite"] p')].map((p) => p.textContent);
     const assertive = () => [...document.querySelectorAll('[aria-live="assertive"] p')].map((p) => p.textContent);
     const before = [polite().length, assertive().length];
@@ -180,9 +184,10 @@ describe('saved setup (tbt.setup.v1)', () => {
     for (const t of ['Paused. Take your time.', 'Resumed.']) a.announcer.say(t);
     a.announcer.say('Cannot pause now.', { category: 'alerts' });
     expect([polite().slice(before[0]), assertive().slice(before[1])]).toEqual([['Cannot pause now.'], []]);
-    stage.remove(); // another view: nothing else announces the countdown, so the live region does
+    view.hidden = true; // another view (Train stays mounted, hidden): nothing else announces the countdown
     a.announcer.say('2', { category: 'countdown' });
     expect(polite().at(-1)).toBe('2');
+    view.remove();
   });
 
   it('the test source is never saved; consent is not invented', () => {
@@ -306,6 +311,23 @@ describe('Bluetooth keep-alive wiring (ADR 0018)', () => {
     a.sonify.setMuted(false);
     expect([a.announcer.muted, a.keepAlive.active]).toEqual([false, true]);
   });
+
+  for (const how of ['screenreader', 'muted'] as const) {
+    it(`${how}: source lost reaches the live region once on another view (Train hidden), never twice on Train`, () => {
+      document.body.innerHTML = '<section class="view" data-view="train" hidden><div class="stage" data-stage="active"></div></section>';
+      const train = document.querySelector<HTMLElement>('[data-view="train"]')!;
+      const { svc } = svcWith();
+      if (how === 'screenreader') svc.announcer.setVoiceMode('screenreader');
+      else svc.sonify.setMuted(true);
+      const lines = () => [...document.querySelectorAll('[aria-live] p')].map((p) => p.textContent);
+      expect(svc.announcer.say('Input source lost.', { priority: 'critical' })).toBe(true);
+      expect(lines()).toEqual(['Input source lost.']); // Device shown: nothing else announces it
+      train.hidden = false; // Train shown: its stage status and alert region announce it
+      svc.announcer.say('Input source lost.', { priority: 'critical' });
+      expect(lines()).toEqual(['Input source lost.']);
+      document.body.innerHTML = '';
+    });
+  }
 
   it('e2e hook reports the keep-alive and never counts it as an alert or speech', async () => {
     vi.stubEnv('MODE', 'e2e');

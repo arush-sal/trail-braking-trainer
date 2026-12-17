@@ -53,6 +53,7 @@ export class SonifyEngine {
   private muted_ = false;
   private lastNow = NaN;
   private busFreeAt = 0; // ctx time when the last scheduled one-shot ends
+  private oneShots = new Set<OscillatorNode>(); // alert, test-tone and blip oscillators not yet ended
   private disposed = false;
   private firstResume = false;
   private listeners = new Set<(s: EngineState) => void>();
@@ -184,7 +185,7 @@ export class SonifyEngine {
     if (m === this.muted_) return;
     this.muted_ = m;
     this.applyMaster();
-    if (m) this.silence();
+    if (m) { this.silence(); this.cutOneShots(); }
     this.emit();
   }
 
@@ -270,12 +271,22 @@ export class SonifyEngine {
       env.gain.setValueAtTime(spec.gain, Math.max(s + 0.005, e - 0.02));
       env.gain.linearRampToValueAtTime(0, e);
       osc.connect(env); env.connect(this.bus!);
-      osc.onended = () => { osc.disconnect(); env.disconnect(); };
+      this.oneShots.add(osc);
+      osc.onended = () => { this.oneShots.delete(osc); osc.disconnect(); env.disconnect(); };
       osc.start(s); osc.stop(e + 0.02);
       this.busFreeAt = Math.max(this.busFreeAt, e);
       oscs.push(osc);
     }
     return oscs;
+  }
+
+  /** Stop every scheduled alert/test-tone/blip note now (a mute must not leave a late note to sound after unmuting). */
+  private cutOneShots() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const o of this.oneShots) { try { o.stop(t); } catch { /* already stopped */ } }
+    this.oneShots.clear();
+    this.busFreeAt = t;
   }
 
   silence() {

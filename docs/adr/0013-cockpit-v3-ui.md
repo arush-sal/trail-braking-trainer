@@ -447,6 +447,10 @@ vice-versa."
   failure path (spoken critical alert, warning badge), and Built-in clips
   would fall back to speechSynthesis, so it would not be a real off. Test tone
   turns sound back on (it is a request to hear something).
+- **Everything goes quiet.** Mute also stops alert, test-tone and blip
+  notes already scheduled (no late note after unmuting), and Disable sound
+  suspends the Pitch and Sonification preview engines and marks them off.
+  Enable sound leaves the previews off; the user turns them back on.
 - **Not persisted.** The mute lives in memory only and every page load starts
   unmuted. Sound needs an Enable sound gesture on every load anyway, and a
   saved mute would let a later session start silently for an eyes-free user
@@ -456,6 +460,9 @@ vice-versa."
   shows the countdown, and the announcer still sends the always-on `alerts`
   category and critical lines (source lost, rejections, mic state) to the
   aria-live region for screen readers, unless the page already announces them.
+  "Already announces" means the Train stage chip is on screen: Train is the
+  shown view (it stays mounted, hidden, on other views) and the chip is laid
+  out. On Device or any other view these lines reach the live region once.
 - **Evidence.** Unit: `engine.test.ts` (session mute), `keepAlive.test.ts`,
   `announcer.test.ts` (session mute), `services.test.ts` (forwarding, not
   saved), `summaries.test.ts`, `TrainView.test.tsx`, `DeviceView.test.tsx`.

@@ -53,6 +53,15 @@ export type ServicesOptions = AnnouncerOptions & {
   storage?: StorageLike | null;
 };
 
+/**
+ * The Train stage chip is on screen: Train is the shown view (it stays mounted, hidden, on other views)
+ * and the chip is laid out. Only then do its status and alert regions announce stage and loss lines.
+ */
+function stageShown() {
+  const el = document.querySelector<HTMLElement>('.view[data-view="train"]:not([hidden]) [data-stage]');
+  return !!el && !el.closest('[hidden]') && (el.checkVisibility?.() ?? true);
+}
+
 export function createServices(o: ServicesOptions = {}) {
   const sonify = new SonifyEngine(o.audioCtx);
   // Bluetooth keep-alive (ADR 0018): every Test tone, whichever view plays it, opens its wake window.
@@ -74,7 +83,7 @@ export function createServices(o: ServicesOptions = {}) {
     clips, live: (t, c) => (live ??= createLiveRegion())(t, c), onUtter: (t, p) => utterTap?.(t, p),
     // Screen reader: one source per message. While the Train view's stage chip is shown, it (and the
     // input-lost alert) already announce these lines.
-    shownElsewhere: (t, cat) => (cat === 'countdown' || STAGE_ANNOUNCED.has(t)) && document.querySelector('[data-stage]') !== null,
+    shownElsewhere: (t, cat) => (cat === 'countdown' || STAGE_ANNOUNCED.has(t)) && stageShown(),
   });
   const runnerRef: { current: SessionRunner | null } = { current: null };
   let trainingMaps: Mappings = {};

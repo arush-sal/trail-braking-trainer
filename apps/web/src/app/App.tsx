@@ -309,7 +309,7 @@ export function App() {
           <TrainView
             session={session} snap={snap} values={view ?? NO_VALUES} getLatestFrame={getLatestFrame} bindings={svc.bindings}
             audioState={audioState} audioInterrupted={svc.sonify.interrupted}
-            onEnableSound={() => { svc.sonify.setMuted(false); void svc.sonify.unlock(); }} soundOff={soundOff} onDisableSound={() => svc.sonify.setMuted(true)}
+            onEnableSound={() => { svc.sonify.setMuted(false); void svc.sonify.unlock(); }} soundOff={soundOff} onDisableSound={() => { svc.sonify.setMuted(true); sound.previewsOff(); }}
             visible={path === '/train'} hasResults={hasResults} historyEl={historyEl} onResults={setHasResults}
             coreStatus={coreStatus} toneStyle={svc.sonify.tones.style}
           />

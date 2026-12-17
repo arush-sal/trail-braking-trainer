@@ -27,6 +27,8 @@ export type SoundCheckState = {
   /** The previews' controls and their single update loops, shared by every rendering. */
   tonePreview: TonePreview;
   sonifyPreview: SonifyPreview;
+  /** Disable sound: suspend both preview engines and mark them turned off (the user turns them back on). */
+  previewsOff: () => void;
 };
 
 /** One instance, in App: lifting this keeps the two renderings in step. */
@@ -44,7 +46,11 @@ export function useSoundCheck(getLatestFrame: () => InputFrame | null): SoundChe
     const t = setTimeout(() => setAsk('ask'), TEST_TONE_MS);
     return () => clearTimeout(t);
   }, [ask]);
-  return { heard, setHeard, ask, setAsk, bump: () => setN((n) => n + 1), tone, sonifyCheck, tonePreview, sonifyPreview };
+  const previewsOff = () => {
+    tonePreview.off[1](true); sonifyPreview.off[1](true);
+    void tone.suspend(); void sonifyCheck.suspend();
+  };
+  return { heard, setHeard, ask, setAsk, bump: () => setN((n) => n + 1), tone, sonifyCheck, tonePreview, sonifyPreview, previewsOff };
 }
 
 /** Callback-ref helper: focus `el` once when `flag` was raised (after the render that shows it). */
@@ -100,7 +106,7 @@ export function SoundCheck({ sc, sonify, audioState, getLatestFrame, setup, okTe
     <div className="sndroot" ref={root}>
       <div className="snd">
         {on
-          ? <Button size="lg" variant="outline" onClick={() => sonify.setMuted(true)}>Disable sound</Button>
+          ? <Button size="lg" variant="outline" onClick={() => { sonify.setMuted(true); sc.previewsOff(); }}>Disable sound</Button>
           : <Button size="lg" variant="primary" onClick={enable}>Enable sound</Button>}
         <Button size="lg" variant={on ? 'primary' : 'outline'} aria-disabled={ask === 'playing'} onClick={() => void play()}>
           {ask === 'playing' ? 'Playing...' : 'Test tone'}

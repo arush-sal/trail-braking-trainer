@@ -225,6 +225,16 @@ describe('DeviceView', () => {
     expect([svc.sonify.muted, svc.announcer.muted]).toEqual([false, false]);
     expect(unlock).toHaveBeenCalledTimes(1); // still running: unmuting needs no new unlock
     expect(snd.getByText('Sound on')).toBeTruthy();
+    // Disable sound silences everything the app produces: the Pitch and Sonification previews are suspended
+    // and marked off (no "suspended" warning); Enable sound leaves them off.
+    const previews = [lastSound!.tone, lastSound!.sonifyCheck];
+    const sus = previews.map((e) => vi.spyOn(e, 'suspend').mockResolvedValue());
+    const res = previews.map((e) => vi.spyOn(e, 'unlock').mockResolvedValue());
+    await act(async () => { fireEvent.click(snd.getByRole('button', { name: 'Disable sound' })); });
+    expect(sus.map((m) => m.mock.calls.length)).toEqual([1, 1]);
+    expect([lastSound!.tonePreview.off[0], lastSound!.sonifyPreview.off[0]]).toEqual([true, true]);
+    await act(async () => { fireEvent.click(snd.getByRole('button', { name: 'Enable sound' })); });
+    expect(res.map((m) => m.mock.calls.length)).toEqual([0, 0]);
     const step3 = () => within(screen.getByRole('navigation', { name: 'Setup steps' })).getByRole('link', { name: /Check sound/ });
     expect(step3().classList.contains('is-done')).toBe(false); // running audio alone is not a sound check
     fireEvent.click(snd.getByRole('button', { name: 'Test tone' }));

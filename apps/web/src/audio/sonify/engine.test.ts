@@ -284,6 +284,21 @@ describe('session mute (Disable sound, ADR 0013)', () => {
     expect(e.pulseLog().filter((b) => b.t >= 2).length).toBeGreaterThan(0);
     expect(e.testTone()).toBe(true);
   });
+  it('muting stops alert and test-tone oscillators already scheduled (no late note after unmute)', async () => {
+    const f = fakeCtx();
+    const e = new SonifyEngine(() => f.ctx);
+    await e.unlock();
+    const before = f.nodes.length;
+    e.alert({ kind: 'session-complete', atMs: performance.now() });
+    e.testTone();
+    const oscs = f.nodes.slice(before).filter((n) => n.kind === 'osc');
+    expect(oscs.length).toBeGreaterThan(1);
+    const late = oscs.map((o) => o.stopped.at(-1)!);
+    f.raw.currentTime = 0.05;
+    e.setMuted(true);
+    oscs.forEach((o, i) => expect(o.stopped.at(-1), String(i)).toBeLessThan(late[i]!));
+    for (const o of oscs) expect(o.stopped.at(-1)).toBeLessThanOrEqual(0.05 + 1e-9);
+  });
   it('muting halts tones already sounding', async () => {
     const { f, e } = await setup();
     e.update(scene(0.5));
