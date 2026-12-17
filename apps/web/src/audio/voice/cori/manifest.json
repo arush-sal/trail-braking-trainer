@@ -1941,6 +1941,111 @@
    }
   },
   {
+   "text": "Cannot retry now.",
+   "file": "cannot-retry-now.mp3",
+   "durationMs": 1142,
+   "bytes": 9841,
+   "sha256": "62949c4f259ee912777313c1815a9257999f566a6e894101371ec72d9f51ae69",
+   "take": 6,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "cannot retry now.",
+    "confidence": 0.803,
+    "noSpeech": 0.113
+   }
+  },
+  {
+   "text": "Cannot retry right now.",
+   "file": "cannot-retry-right-now.mp3",
+   "durationMs": 1482,
+   "bytes": 12557,
+   "sha256": "62e41aaa0ebd7deef865391c2169852bc3ae66a9a38a42840f917d1cdd977058",
+   "take": 5,
+   "takes": 8,
+   "passed": 5,
+   "asr": {
+    "text": "cannot retry right now.",
+    "confidence": 0.794,
+    "noSpeech": 0.088
+   }
+  },
+  {
+   "text": "Cannot retry at this point.",
+   "file": "cannot-retry-at-this-point.mp3",
+   "durationMs": 1542,
+   "bytes": 13184,
+   "sha256": "429761608abf3c0ec15f558edb0d6fb7296074518c6568655c23d52fa4067c42",
+   "take": 2,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "cannot retry at this point.",
+    "confidence": 0.918,
+    "noSpeech": 0.087
+   }
+  },
+  {
+   "text": "Cannot retry. No live input.",
+   "file": "cannot-retry-no-live-input.mp3",
+   "durationMs": 2096,
+   "bytes": 17573,
+   "sha256": "0df2d69e319816b4eff9d4f7708a5188f223d5a284ad38a76061950393e65ec5",
+   "take": 7,
+   "takes": 8,
+   "passed": 3,
+   "asr": {
+    "text": "cannot retry, no live input.",
+    "confidence": 0.653,
+    "noSpeech": 0.219
+   }
+  },
+  {
+   "text": "Cannot retry. Brake not available from this source.",
+   "file": "cannot-retry-brake-not-available-from-this-sourc.mp3",
+   "durationMs": 3044,
+   "bytes": 25096,
+   "sha256": "041167ab46d2efcbfe490d02af003da5ccec9dfb76b19baaf176c9fea4a9931f",
+   "take": 6,
+   "takes": 8,
+   "passed": 3,
+   "asr": {
+    "text": "cannot retry break not available from this source",
+    "confidence": 0.735,
+    "noSpeech": 0.113
+   }
+  },
+  {
+   "text": "Cannot retry. Steering not available from this source.",
+   "file": "cannot-retry-steering-not-available-from-this-so.mp3",
+   "durationMs": 3383,
+   "bytes": 27813,
+   "sha256": "3a9d36bffd4a818589ab14333180db4a21be777b14478f2b4a1c5207e8e26679",
+   "take": 2,
+   "takes": 8,
+   "passed": 5,
+   "asr": {
+    "text": "cannot retry, steering not available from this source.",
+    "confidence": 0.875,
+    "noSpeech": 0.139
+   }
+  },
+  {
+   "text": "Cannot retry. Throttle not available from this source.",
+   "file": "cannot-retry-throttle-not-available-from-this-so.mp3",
+   "durationMs": 3153,
+   "bytes": 25932,
+   "sha256": "36ace23e4debfc57e25c61db04b048a2e28d4619b86002f375b83d7e6c4770d3",
+   "take": 2,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "cannot retry throttle not available from this source",
+    "confidence": 0.771,
+    "noSpeech": 0.317
+   }
+  },
+  {
    "text": "Go!",
    "file": "go-2.mp3",
    "durationMs": 544,
