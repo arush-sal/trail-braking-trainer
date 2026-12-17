@@ -435,22 +435,53 @@ func TestRetry(t *testing.T) {
 	must(s.Dispatch(CmdRetry, 9500))
 	must(s.Dispatch(CmdRetry, 10000))
 	wantState(t, s, Countdown)
-	if a := s.Attempts(); len(a) != 2 || a[1].Outcome != OutcomeRetried {
+	if a := s.Attempts(); len(a) != 1 || a[0].Outcome != OutcomeRetried || a[0].Retries != 2 || a[0].StartMs != 9000 { // the round keeps its latest retried entry
 		t.Fatalf("attempts: %+v", a)
 	}
 	must(s.Tick(13000))
 	must(s.Observe(frame(13000, 0.4)))
 	must(s.Tick(23000))
 	wantState(t, s, Rest)
-	if a := s.Attempts(); len(a) != 3 || a[2].Outcome != OutcomeCompletedTimed || a[2].Round != 1 || s.RoundsDone() != 1 {
+	if a := s.Attempts(); len(a) != 2 || a[1].Outcome != OutcomeCompletedTimed || a[1].Round != 1 || s.RoundsDone() != 1 {
 		t.Fatalf("after retry the round completes normally: %+v", a)
 	}
 	// Paused from REST: restarts the upcoming round's countdown.
 	must(s.Dispatch(CmdPause, 24000))
 	must(s.Dispatch(CmdRetry, 25000))
 	wantState(t, s, Countdown)
-	if len(s.Attempts()) != 3 {
+	if len(s.Attempts()) != 2 {
 		t.Fatal("retry from rest recorded an attempt")
+	}
+}
+
+// However often the driver retries, a round keeps one retried entry (the
+// latest) carrying the count, so memory stays bounded.
+func TestRetryIsBounded(t *testing.T) {
+	c := timedCfg()
+	c.CountdownMs = 0
+	c.Rounds = 2
+	s := mustNew(t, c)
+	must(s.Dispatch(CmdStart, 0))
+	now := 0.0
+	for i := 0; i < 1000; i++ {
+		now++
+		must(s.Observe(frame(now, 0.3)))
+		must(s.Dispatch(CmdRetry, now)) // countdown 0: straight back into a fresh ACTIVE attempt
+	}
+	wantState(t, s, Active)
+	a := s.Attempts()
+	if len(a) != 1 || a[0].Outcome != OutcomeRetried || a[0].Retries != 1000 || a[0].StartMs != 999 || a[0].EndMs != 1000 {
+		t.Fatalf("want one retried entry standing for 1000 retries, got %d: %+v", len(a), a[0])
+	}
+	if s.RoundsDone() != 0 {
+		t.Fatal("retries consumed the round")
+	}
+	must(s.Tick(now + 10000)) // round 1 completes, then round 2 is retried once
+	must(s.Tick(now + 10000 + c.RestMs))
+	must(s.Dispatch(CmdRetry, now+10000+c.RestMs+1))
+	a = s.Attempts()
+	if len(a) != 3 || a[1].Outcome != OutcomeCompletedTimed || a[2].Round != 2 || a[2].Retries != 1 {
+		t.Fatalf("attempts: %+v", a)
 	}
 }
 

@@ -106,16 +106,10 @@ func checkInvariants(t *testing.T, s *Session) {
 	if s.state == Idle {
 		return
 	}
-	kept := 0 // retried attempts are discarded (no samples), so only the rest is bounded
-	for _, a := range s.attempts {
-		if a.Outcome != OutcomeRetried {
-			kept++
-		}
+	if len(s.attempts) > s.cfg.Rounds*(s.cfg.MaxAttemptsPerRound+1) { // + one retried entry per round
+		t.Fatalf("%d attempts exceed rounds*(cap+1)", len(s.attempts))
 	}
-	if kept > s.cfg.Rounds*s.cfg.MaxAttemptsPerRound {
-		t.Fatalf("%d attempts exceed rounds*cap", kept)
-	}
-	done, invalid := 0, map[int]int{}
+	done, invalid, retried := 0, map[int]int{}, map[int]int{}
 	for _, a := range s.attempts {
 		switch a.Outcome {
 		case OutcomeCompletedTimed, OutcomeCompletedAuto, OutcomeCompletedManual, OutcomeSkipped:
@@ -126,8 +120,11 @@ func checkInvariants(t *testing.T, s *Session) {
 			}
 		case OutcomeAborted:
 		case OutcomeRetried:
-			if len(a.Frames) != 0 || len(a.Paused) != 0 {
+			if len(a.Frames) != 0 || len(a.Paused) != 0 || a.Retries < 1 {
 				t.Fatalf("retried attempt kept samples: %+v", a)
+			}
+			if retried[a.Round]++; retried[a.Round] > 1 {
+				t.Fatalf("round %d keeps %d retried entries", a.Round, retried[a.Round])
 			}
 		default:
 			t.Fatalf("bad outcome %q", a.Outcome)

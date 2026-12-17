@@ -40,6 +40,7 @@ type RoundResult = {
   round: number;                  // 1-based
   attempt: number;                // 1-based attempt within round
   outcome: Outcome;               // session Outcome
+  retries?: number;               // outcome retried only: the round keeps one retried entry, standing for this many retries
   selfPaced: boolean;
   durationMs: number;
   phases: { index: number; name?: string; startMs: number }[]; // desired phase boundaries (timed); [] otherwise

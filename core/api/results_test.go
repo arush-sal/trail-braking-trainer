@@ -173,3 +173,27 @@ func TestResultsRetriedAttempt(t *testing.T) {
 		t.Error("retry accepted after the session completed")
 	}
 }
+
+// 1000 retries keep Results bounded: one retried round entry (with its count),
+// never scored.
+func TestResultsRetriesBounded(t *testing.T) {
+	r := New()
+	start(t, r, `{"apiVersion":1,`+all+`,"drill":`+sweepDrill+`}`)
+	ok(t, r.Command("start", 0))
+	for now := 1.0; now <= 1000; now++ {
+		step(t, r, now, frame(now, 0.5, 0, 0))
+		ok(t, r.Command("retry", now))
+	}
+	res := r.Results(false)
+	if len(res.Rounds) != 1 || res.Rounds[0].Outcome != "retried" || res.Rounds[0].Retries != 1000 {
+		t.Fatalf("rounds: %d %+v", len(res.Rounds), res.Rounds)
+	}
+	for _, m := range res.Rounds[0].Accuracy {
+		if m.Applicable {
+			t.Fatalf("retried scored: %+v", m)
+		}
+	}
+	if b, _ := json.Marshal(res); len(b) > 20000 || !strings.Contains(string(b), `"retries":1000`) {
+		t.Fatalf("results JSON %d bytes", len(b))
+	}
+}

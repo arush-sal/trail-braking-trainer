@@ -131,6 +131,7 @@ type RoundResult struct {
 	Round      int                        `json:"round"`
 	Attempt    int                        `json:"attempt"`
 	Outcome    string                     `json:"outcome"`
+	Retries    int                        `json:"retries,omitempty"` // retried entries: how many retries it stands for
 	SelfPaced  bool                       `json:"selfPaced"`
 	DurationMs float64                    `json:"durationMs"`
 	Phases     []PhaseMark                `json:"phases"`
@@ -335,7 +336,7 @@ func analyzeRound(in Input, d *drills.DrillDefinition, a session.Attempt, try in
 	selfPaced := (d != nil && !timed) || (d == nil && in.SelfPaced)
 	dur := a.EndMs - a.StartMs - a.PausedMs
 	rr := RoundResult{
-		Round: a.Round, Attempt: try, Outcome: string(a.Outcome), SelfPaced: selfPaced, DurationMs: dur,
+		Round: a.Round, Attempt: try, Outcome: string(a.Outcome), Retries: a.Retries, SelfPaced: selfPaced, DurationMs: dur,
 		Phases: []PhaseMark{}, Traces: map[input.Axis]Trace{}, Display: map[input.Axis]Trace{},
 		Accuracy: []Metric{}, Smoothness: []Metric{}, Timing: []Metric{}, scored: map[input.Axis]bool{},
 	}

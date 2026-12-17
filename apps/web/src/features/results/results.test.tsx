@@ -157,6 +157,13 @@ describe('ResultsView (Debrief)', () => {
     expect(screen.getByText(/Not measured: retried/)).toBeTruthy();
     expect(summaryText(r, 3)).toMatch(/Round 3, attempt 2: retried, discarded\./);
   });
+  it('a round retried several times keeps one entry that says how often', () => {
+    const r = fixture();
+    r.rounds[2] = { ...r.rounds[2]!, outcome: 'retried', retries: 3 };
+    render(<ResultsView results={r} />);
+    expect(rounds()[2]!.textContent).toMatch(/R3\.2.*retried 3 times/);
+    expect(summaryText(r, 3)).toMatch(/Round 3, attempt 2: retried 3 times, discarded\./);
+  });
 
   it('suggestions: one card per recommendation; apply needs an explicit click and confirm (closed by default)', () => {
     const apply = vi.fn();

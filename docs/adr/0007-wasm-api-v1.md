@@ -61,6 +61,9 @@ time-ordered frames and fresh detectors per session.
   command, field or outcome changed meaning, and the API has no minor version,
   so `apiVersion` stays 1. A client that does not know `retried` sees an
   unscored attempt (every metric N/A with a reason), as for `aborted`.
+  Bounded: a round keeps one `retried` entry (the latest) with a `retries`
+  count (also on results rounds), so the attempts and results stay within
+  rounds x (maxAttemptsPerRound + 1) entries.
 
 ## Evidence / validation
 - `go -C core test ./api ./engine ./session`.

@@ -135,12 +135,16 @@ restarts the same round from a full countdown.
   restarts the round), PREPARE, COMPLETE or ABORTED.
 - An open attempt is closed as `retried`: kept in the attempt list (round,
   start, end, `pausedMs`) so History shows it, with its frames and pause
-  intervals dropped (discarded data; this also keeps memory bounded however
-  often the driver retries). It never consumes the round, never counts toward
+  intervals dropped (discarded data). **Bound:** a round keeps at most one
+  retried entry, the latest, whose `retries` field counts every retry of that
+  round (History: "retried 3 times"). So the attempt list stays within
+  rounds x (`maxAttemptsPerRound` + 1) however often the driver retries
+  (tested with 1000 retries). It never consumes the round, never counts toward
   `maxAttemptsPerRound`, and metrics treat it like any unscored attempt
   (`attempt retried: not scored`, excluded from consistency and
-  recommendations). The next attempt of the round is numbered after it
-  (R3.1 retried, R3.2 ...), as invalid attempts are.
+  recommendations). Attempts are numbered in list order, so the round's
+  retried entry sits before the redo (R3.1 retried, R3.2 ...), as invalid
+  attempts do.
 - The browser (sessionRunner) plays its own lead-in before sending `retry`:
   "Retrying round N." then Get ready and a beat, while the core stays PAUSED.
   So the discard only happens once the lead-in finishes; a pause, stop or

@@ -32,7 +32,7 @@ export function roundFacts(r: RoundResult): string[] {
   return parts;
 }
 const roundText = (r: RoundResult) =>
-  [`Round ${r.round}${r.attempt > 1 ? `, attempt ${r.attempt}` : ''}: ${OUTCOME_WORDS[r.outcome] ?? r.outcome}.`, ...roundFacts(r)].join(' ');
+  [`Round ${r.round}${r.attempt > 1 ? `, attempt ${r.attempt}` : ''}: ${(r.retries ?? 1) > 1 ? `retried ${r.retries} times, discarded` : OUTCOME_WORDS[r.outcome] ?? r.outcome}.`, ...roundFacts(r)].join(' ');
 
 /** The session summary sentences without the opener; [0] is the round counts. */
 export function sessionFacts(results: SessionResults): string[] {

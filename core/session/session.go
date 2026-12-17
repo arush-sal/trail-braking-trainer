@@ -123,6 +123,9 @@ type Attempt struct {
 	Outcome         Outcome       `json:"outcome"`
 	Frames          []input.Frame `json:"frames"`
 	Truncated       bool          `json:"truncated"`
+	// Retries counts the retries a retried entry stands for: a round keeps
+	// only its latest retried attempt (bounded memory), so 1 = retried once.
+	Retries int `json:"retries,omitempty"`
 }
 
 // Errors.
@@ -471,6 +474,13 @@ func (s *Session) closeAttempt(o Outcome) {
 	s.cur.EndMs, s.cur.Outcome = s.now, o
 	if o == OutcomeRetried { // discarded: keep the record, drop the samples
 		s.cur.Frames, s.cur.Paused, s.cur.Truncated, s.cur.PausedTruncated = nil, nil, false, false
+		s.cur.Retries = 1
+		// One retried entry per round (the latest) with the running count. A new
+		// slice, never an in-place edit: do() rolls back with a shallow copy.
+		if i := slices.IndexFunc(s.attempts, func(a Attempt) bool { return a.Round == s.cur.Round && a.Outcome == OutcomeRetried }); i >= 0 {
+			s.cur.Retries += s.attempts[i].Retries
+			s.attempts = slices.Delete(slices.Clone(s.attempts), i, i+1)
+		}
 	}
 	s.attempts = append(s.attempts, s.cur)
 	s.emit(Event{Kind: EvRoundEnded, AtMs: s.now, Round: s.cur.Round, Outcome: o})

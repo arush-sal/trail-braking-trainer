@@ -19,7 +19,8 @@ const OUT: Record<Outcome, { word: string; tone: 'ok' | 'skip' | 'lost' }> = {
   skipped: { word: 'skipped', tone: 'skip' }, invalidSourceLost: { word: 'source lost', tone: 'lost' }, aborted: { word: 'stopped', tone: 'skip' },
   retried: { word: 'retried', tone: 'skip' },
 };
-const outcome = (r: RoundResult) => OUT[r.outcome] ?? { word: r.outcome, tone: 'skip' as const };
+const outcome = (r: RoundResult) =>
+  r.outcome === 'retried' && (r.retries ?? 1) > 1 ? { ...OUT.retried, word: `retried ${r.retries} times` } : OUT[r.outcome] ?? { word: r.outcome, tone: 'skip' as const };
 const short = (r: RoundResult) => `R${r.round}.${r.attempt}`;
 const roundLabel = (r: RoundResult) => `Round ${r.round}, attempt ${r.attempt}, ${outcome(r).word}`;
 const slot = (r: RoundResult) => `var(--series-${((r.round - 1) % 8) + 1})`;

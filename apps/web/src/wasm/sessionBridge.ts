@@ -144,6 +144,8 @@ export type RoundResult = {
   round: number;
   attempt: number;
   outcome: Outcome;
+  /** retried only: the round keeps one retried entry (the latest), standing for this many retries. */
+  retries?: number;
   selfPaced: boolean;
   durationMs: number;
   phases: { index: number; name?: string; startMs: number }[];
