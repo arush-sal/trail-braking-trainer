@@ -155,6 +155,11 @@ test('Device: Detect brake, Calibrate range and Stop on a fake gamepad; the gaug
   for (const [btn, title] of [['Check sound', 'Sound'], ['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']] as const) {
     const sheet = await openDeviceSheet(page, btn, title);
     if (title === 'Diagnostics') await expect(sheet.getByTestId('raw-axis-0')).toHaveText(/^-?\d\.\d{3}$/);
+    if (title === 'Sound') { // tone style and beep sounds, with a Preview (synthesised: no fetch, no worklet)
+      await sheet.getByLabel('Steering beep sound').selectOption('glass');
+      await sheet.getByRole('button', { name: 'Preview steering' }).click();
+      await expect(sheet.getByRole('group', { name: 'Tone style' })).toBeVisible();
+    }
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
     await expect(page.getByRole('button', { name: btn, exact: true })).toBeFocused();

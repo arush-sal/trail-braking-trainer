@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_KEYS } from '../../controls/bindings';
 import { defaultMapping } from '../../input/gamepad/normalize';
-import { cardStatus, keysSummary, soundSummary, speechSummary, stepsDone, voiceSummary } from './summaries';
+import { cardStatus, keysSummary, soundSummary, speechSummary, toneSummary, stepsDone, voiceSummary } from './summaries';
 
 const keys = (m: Record<string, string>) => Object.entries(m).map(([code, action]) => ({ code, action })) as never;
 
@@ -95,5 +95,12 @@ describe('soundSummary', () => {
     expect(soundSummary({ audio: 'running', volume: 0.09, heard: true })).toBe('Sound on, volume 30%. Tone confirmed.');
     expect(soundSummary({ audio: 'running', volume: 0.09, heard: false })).toBe('Sound on, not confirmed yet.');
     expect(soundSummary({ audio: 'running', volume: 0, heard: true })).toBe('Sound on, volume 0%. Tone confirmed.');
+  });
+  it('names the tone style and, for Pulse, each channel beep sound', () => {
+    const sounds = { brake: 'gate', steering: 'wood', throttle: 'pop' } as const;
+    expect(toneSummary({ style: 'pulse', sounds })).toBe('Pulse: brake classic, steering wood, throttle engine.');
+    expect(toneSummary({ style: 'continuous', sounds })).toBe('Classic continuous tones.');
+    expect(soundSummary({ audio: 'running', volume: 0.09, heard: true, tones: { style: 'pulse', sounds } }))
+      .toBe('Sound on, volume 30%. Tone confirmed. Pulse: brake classic, steering wood, throttle engine.');
   });
 });

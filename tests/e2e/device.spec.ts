@@ -139,3 +139,27 @@ test('saved setup: calibration and a learned key survive a reload; Forget saved 
   await closeSettings(page);
   expect(await page.evaluate(() => localStorage.getItem('tbt.setup.v1'))).toBeNull();
 });
+
+test('Settings > Sound: a channel beep sound and the tone style persist across reload', async ({ page }) => {
+  await page.goto('/device');
+  const settings = await openSettings(page);
+  await expect(settings.getByText(/Pulse: brake classic, steering wood, throttle engine\./)).toBeVisible();
+  await settings.getByRole('button', { name: 'Check sound', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Sound' });
+  await sheet.getByLabel('Throttle beep sound').selectOption('click');
+  await sheet.getByRole('button', { name: 'Preview throttle' }).click(); // the click also enables sound
+  await expect(sheet.getByText('Sound on')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(settings.getByText(/Pulse: brake classic, steering wood, throttle click\./)).toBeVisible();
+  await page.waitForTimeout(500); // debounced save
+  await page.reload();
+  const again = await openSettings(page);
+  await expect(again.getByText(/Pulse: brake classic, steering wood, throttle click\./)).toBeVisible();
+  await again.getByRole('button', { name: 'Check sound', exact: true }).click();
+  const sheet2 = page.getByRole('dialog', { name: 'Sound' });
+  await expect(sheet2.getByLabel('Throttle beep sound')).toHaveValue('click');
+  await sheet2.getByRole('radio', { name: 'Classic continuous' }).check();
+  await expect(sheet2.getByLabel('Throttle beep sound')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(again.getByText(/Classic continuous tones\./)).toBeVisible();
+});

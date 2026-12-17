@@ -2,7 +2,10 @@
 import { DEFAULT_GAIN, LatencyStats, clampGain } from '../synth/mapping';
 import { VisibilityGuard, outputLatencyMs, type VisibilityLike } from '../synth/env';
 import type { CtxLike, EngineState } from '../synth/ToneEngine';
-import { ALERT_SPECS, EARCON_SPEC, ScenePlanner, VOICE_IDS, type SonifyConfig, type VoiceId, type VoiceParams } from './plan';
+import type { Axis } from '../../input/types';
+import { ALERT_SPECS, EARCON_SPEC, PULSE_CH, ScenePlanner, VOICE_IDS, pulseScene, pulseSpec, type SonifyConfig, type VoiceId, type VoiceParams } from './plan';
+import { DEFAULT_BEEPS, SOUNDS, type BeepId, type BeepSounds } from './beeps';
+import { PULSE_TRIM, PulseVoice, type Beep } from './PulseVoice';
 import type { AudioAlert, AudioScene } from './types';
 import type { AlertSpec } from './plan';
 
@@ -19,6 +22,16 @@ const PARTIAL_MAX = 0.5;
 export const TEST_TONE_MS = 300;
 const TEST_TONE: AlertSpec = { wave: 'sine', gain: 0.8, notes: [{ freq: 440, atMs: 0, durMs: TEST_TONE_MS }] };
 const EARCON_GAP = 0.03; // s of silence between a sounding alert and the radio blip
+const PREVIEW_BEEPS = 4;
+const PREVIEW_HZ = 4;
+
+/** The AudioContext surface the session engine uses (injectable for tests). */
+export type SonifyCtx = CtxLike & Pick<AudioContext, 'sampleRate' | 'createBiquadFilter' | 'createStereoPanner' | 'createDynamicsCompressor' | 'createBuffer' | 'createBufferSource'>;
+/** Tone style: Pulse (beeps, default) or Classic continuous. */
+export type ToneStyle = 'pulse' | 'continuous';
+export const TONE_STYLES: readonly ToneStyle[] = ['pulse', 'continuous'];
+export type Tones = { style: ToneStyle; sounds: BeepSounds };
+export const DEFAULT_TONES: Tones = { style: 'pulse', sounds: DEFAULT_BEEPS };
 
 type Voice = { osc: OscillatorNode; osc2: OscillatorNode; g2: GainNode; body: GainNode; rough: OscillatorNode; roughD: GainNode; pulse: GainNode; pul: OscillatorNode; pulD: GainNode; level: GainNode };
 
@@ -26,11 +39,13 @@ export class SonifyEngine {
   readonly latency = new LatencyStats(2000); // scene.nowMs -> parameter update scheduled
   readonly alertLatency = new LatencyStats(200); // alert.atMs -> alert scheduled
   readonly planner: ScenePlanner;
-  private ctx: CtxLike | null = null;
+  private ctx: SonifyCtx | null = null;
   private master: GainNode | null = null;
   private duckNode: GainNode | null = null;
   private bus: GainNode | null = null;
   private voices = new Map<VoiceId, Voice>();
+  private pulse: PulseVoice | null = null;
+  private tone: Tones = { ...DEFAULT_TONES, sounds: { ...DEFAULT_BEEPS } };
   private vol = DEFAULT_GAIN;
   private muted = false;
   private lastNow = NaN;
@@ -39,7 +54,7 @@ export class SonifyEngine {
   private listeners = new Set<(s: EngineState) => void>();
 
   private vis: VisibilityGuard;
-  constructor(private factory: () => CtxLike = () => new AudioContext() as CtxLike, cfg: Partial<SonifyConfig> = {}, doc?: VisibilityLike) {
+  constructor(private factory: () => SonifyCtx = () => new AudioContext() as SonifyCtx, cfg: Partial<SonifyConfig> = {}, doc?: VisibilityLike) {
     this.planner = new ScenePlanner(cfg);
     this.vis = new VisibilityGuard(doc);
   }
@@ -51,7 +66,7 @@ export class SonifyEngine {
 
   get volume() { return this.vol; }
   /** The session AudioContext (null while locked); the Built-in voice plays its clips on it. */
-  get context(): CtxLike | null { return this.disposed ? null : this.ctx; }
+  get context(): SonifyCtx | null { return this.disposed ? null : this.ctx; }
   get state(): EngineState {
     if (!this.ctx) return 'locked';
     const s = this.ctx.state as string;
@@ -67,11 +82,15 @@ export class SonifyEngine {
       const c = this.factory();
       c.onstatechange = () => this.emit();
       const g = () => c.createGain();
-      this.master = g(); this.master.gain.value = this.muted ? 0 : this.vol; this.master.connect(c.destination);
+      this.master = g(); this.master.gain.value = this.muted ? 0 : this.vol;
       this.duckNode = g(); this.duckNode.gain.value = 1; this.duckNode.connect(this.master);
       this.bus = g(); this.bus.gain.value = ALERT_BUS; this.bus.connect(this.master); // alerts bypass duck
-      for (const id of VOICE_IDS) this.voices.set(id, this.makeVoice(c, this.duckNode));
+      // Peak limiter before the output (not a leveller): beeps have sharper peaks than steady tones.
+      const lim = c.createDynamicsCompressor();
+      lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+      this.master.connect(lim); lim.connect(c.destination);
       this.ctx = c;
+      this.build();
     }
     try { await this.ctx.resume(); } catch { /* Safari may throw while interrupted; state stays suspended, UI offers retry */ }
     this.emit();
@@ -82,6 +101,43 @@ export class SonifyEngine {
     if (!this.ctx || this.disposed) return;
     try { await this.ctx.suspend(); } catch { /* already closed */ }
     this.emit();
+  }
+
+  get tones(): Tones { return { style: this.tone.style, sounds: { ...this.tone.sounds } }; }
+  /** Change style or beep sounds: voices are rebuilt on the same AudioContext (no new user gesture). */
+  setTones(t: Partial<Tones>) {
+    const next: Tones = { style: t.style ?? this.tone.style, sounds: { ...this.tone.sounds, ...t.sounds } };
+    if (JSON.stringify(next) === JSON.stringify(this.tone)) return;
+    const restyle = next.style !== this.tone.style;
+    this.tone = next;
+    if (this.pulse && !restyle) { this.pulse.sounds = { ...next.sounds }; return; }
+    if (this.ctx && !this.disposed) { this.teardown(); this.build(); }
+  }
+  private build() {
+    const c = this.ctx!;
+    if (this.tone.style === 'pulse') this.pulse = new PulseVoice(c, this.duckNode!, { ...this.tone.sounds });
+    else for (const id of VOICE_IDS) this.voices.set(id, this.makeVoice(c, this.duckNode!));
+  }
+  private teardown() {
+    for (const v of this.voices.values()) for (const n of [v.osc, v.osc2, v.rough, v.pul]) { try { n.stop(); } catch { /* stopped */ } n.disconnect(); }
+    for (const v of this.voices.values()) v.level.disconnect();
+    this.voices.clear();
+    this.pulse?.dispose();
+    this.pulse = null;
+  }
+  /** Recent beeps of the pulse voice (diagnostics and the e2e hook): only ever the primary channel. */
+  pulseLog(): Omit<Beep, 'node' | 'dead'>[] {
+    return (this.pulse?.beeps ?? []).map(({ ch, t, end, freq }) => ({ ch, t, end, freq }));
+  }
+  /** Settings preview: a few beeps of `sound` at the channel's pitch on the session context. False while locked. */
+  previewBeeps(ch: Axis, sound: BeepId): boolean {
+    if (!this.ctx || !this.duckNode || this.disposed) return false;
+    const c = this.ctx, s = SOUNDS[sound], out = c.createGain();
+    out.gain.value = PULSE_TRIM; out.connect(this.duckNode);
+    let end = 0;
+    for (let i = 0; i < PREVIEW_BEEPS; i++) end = s.play(c, out, c.currentTime + 0.01 + i / PREVIEW_HZ, PULSE_CH[ch].f, PULSE_CH[ch].g * s.g, 1 / PREVIEW_HZ);
+    setTimeout(() => out.disconnect(), Math.ceil((end - c.currentTime) * 1000) + 100);
+    return true;
   }
 
   private makeVoice(c: CtxLike, out: GainNode): Voice {
@@ -125,9 +181,14 @@ export class SonifyEngine {
   /** Call every audio tick (~60 Hz). */
   update(scene: AudioScene) {
     if (!this.ctx || this.disposed) return;
-    const plan = this.planner.plan(scene);
     const t = this.ctx.currentTime;
-    for (const id of VOICE_IDS) this.apply(this.voices.get(id)!, plan.voices[id], t);
+    if (this.pulse) {
+      const sc = pulseScene(scene);
+      this.pulse.tick(t, pulseSpec(sc, this.planner.plan(sc), this.planner.cfg));
+    } else {
+      const plan = this.planner.plan(scene);
+      for (const id of VOICE_IDS) this.apply(this.voices.get(id)!, plan.voices[id], t);
+    }
     if (scene.nowMs !== this.lastNow) { this.lastNow = scene.nowMs; this.latency.add(performance.now() - scene.nowMs); }
   }
 
@@ -189,6 +250,7 @@ export class SonifyEngine {
 
   silence() {
     if (!this.ctx) return;
+    this.pulse?.halt(this.ctx.currentTime);
     for (const v of this.voices.values()) v.level.gain.setTargetAtTime(0, this.ctx.currentTime, TC);
   }
 
@@ -196,6 +258,7 @@ export class SonifyEngine {
   stop() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
+    this.pulse?.halt(t);
     for (const v of this.voices.values()) {
       const g = v.level.gain;
       g.cancelScheduledValues(t);
@@ -208,7 +271,7 @@ export class SonifyEngine {
     if (this.disposed || !this.ctx) return;
     this.disposed = true;
     this.vis.dispose();
-    for (const v of this.voices.values()) for (const n of [v.osc, v.osc2, v.rough, v.pul]) { n.stop(); n.disconnect(); }
+    this.teardown();
     this.master?.disconnect(); this.duckNode?.disconnect(); this.bus?.disconnect();
     await this.ctx.close();
     this.emit();

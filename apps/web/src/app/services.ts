@@ -1,6 +1,6 @@
 // Page-wide services: one audio engine, announcer, voice, binding set and gamepad command poll.
 // Commands reach the session runner once the core has loaded (runnerRef).
-import { SonifyEngine } from '../audio/sonify/SonifyEngine';
+import { SonifyEngine, type SonifyCtx, type Tones } from '../audio/sonify/SonifyEngine';
 import { createKeepAlive } from '../audio/keepAlive';
 import type { AudioAlert } from '../audio/sonify/types';
 import { createAnnouncer, type AnnouncerOptions, type SpeechPath } from '../audio/speech/announcer';
@@ -8,7 +8,6 @@ import { createClipPlayer, type ClipCtx } from '../audio/voice/clips';
 import { PRELOAD_LINES, STAGE_ANNOUNCED } from '../audio/speech/fixed';
 import { createLiveRegion } from '../audio/speech/liveRegion';
 import { audioSuspended, commandRejected, confirmStop, micState } from '../audio/speech/phrases';
-import type { CtxLike } from '../audio/synth/ToneEngine';
 import type { LatencySummary } from '../audio/synth/mapping';
 import { CHANGE_SESSION_EVENT, createBindings } from '../controls/bindings';
 import { createVoice, type VoiceOptions } from '../controls/voice';
@@ -30,7 +29,11 @@ export type TestHook = {
   /** Every line as it started, with how it was delivered (Built-in clip, speechSynthesis or live region). */
   voicePaths: { text: string; path: SpeechPath }[];
   snapshot: () => unknown;
-  audio: () => { state: string; updates: number; alertsScheduled: number; latency: LatencySummary; alertLatency: LatencySummary };
+  audio: () => {
+    state: string; updates: number; alertsScheduled: number; latency: LatencySummary; alertLatency: LatencySummary;
+    /** Tone style and the pulse voice's recent beeps (audio-clock seconds); only ever the primary channel. */
+    style: string; now: number; pulses: { ch: string; t: number; end: number; freq: number }[];
+  };
   /** The Bluetooth keep-alive is sounding (ADR 0018); never an alert or a phrase. */
   keepAlive: () => boolean;
   /** Synthetic input driver; installed by App from src/testing/driver.ts (e2e build only). */
@@ -38,7 +41,7 @@ export type TestHook = {
 };
 
 export type ServicesOptions = AnnouncerOptions & {
-  audioCtx?: () => CtxLike;
+  audioCtx?: () => SonifyCtx;
   voiceCtor?: VoiceOptions['ctor'];
   queryMic?: VoiceOptions['queryMic'];
   getGamepads?: AdapterOptions['getGamepads'];
@@ -107,7 +110,7 @@ export function createServices(o: ServicesOptions = {}) {
   };
   const st = createSetupStore({
     storage: o.storage === undefined ? browserStorage() : o.storage,
-    collect: () => ({ v: 1, source, mappings, ...bindings.list(), speech: speech(), volume: sonify.volume, ...(keepAlive.enabled ? {} : { keepAwake: false }) }),
+    collect: () => ({ v: 1, source, mappings, ...bindings.list(), speech: speech(), volume: sonify.volume, tones: sonify.tones, ...(keepAlive.enabled ? {} : { keepAwake: false }) }),
   });
   const saved = st.saved;
   if (saved) {
@@ -116,6 +119,7 @@ export function createServices(o: ServicesOptions = {}) {
     applySpeech(saved.speech);
     sonify.setVolume(saved.volume);
     keepAlive.setEnabled(saved.keepAwake ?? true);
+    sonify.setTones(saved.tones);
   }
   store = st;
   bindings.subscribe(() => st.schedule());
@@ -131,6 +135,8 @@ export function createServices(o: ServicesOptions = {}) {
     setKeepAwake(v: boolean) { if (v !== keepAlive.enabled) { keepAlive.setEnabled(v); st.schedule(); } },
     /** Something else changed (the session volume). */
     changed: () => st.schedule(),
+    /** Tone style / beep sounds (Settings > Sound): applied to the session engine and saved. */
+    setTones(t: Partial<Tones>) { sonify.setTones(t); st.schedule(); },
     /** Forget saved setup: clear storage and reset keys, speech, volume, source and mappings in memory. */
     forget(): boolean {
       if (!st.clear()) return false; // could not delete: say so, keep the setup as it is
@@ -138,6 +144,7 @@ export function createServices(o: ServicesOptions = {}) {
       applySpeech(DEFAULT_SETUP.speech);
       sonify.setVolume(DEFAULT_GAIN);
       keepAlive.setEnabled(true);
+      sonify.setTones(DEFAULT_SETUP.tones);
       source = 'gamepad';
       mappings = {};
       st.clear(); // drop the saves the resets just scheduled
@@ -197,7 +204,7 @@ export function createServices(o: ServicesOptions = {}) {
       phrases: [], alerts: [], events: [], voicePaths: [],
       snapshot: () => runnerRef.current?.getSnapshot() ?? null,
       keepAlive: () => keepAlive.active,
-      audio: () => ({ state: sonify.state, updates: sonify.latency.summary().count, alertsScheduled: sonify.alertLatency.summary().count, latency: sonify.latency.summary(), alertLatency: sonify.alertLatency.summary() }),
+      audio: () => ({ state: sonify.state, updates: sonify.latency.summary().count, alertsScheduled: sonify.alertLatency.summary().count, latency: sonify.latency.summary(), alertLatency: sonify.alertLatency.summary(), style: sonify.tones.style, now: sonify.context?.currentTime ?? 0, pulses: sonify.pulseLog() }),
     };
     const keep = <T,>(a: T[], v: T) => { a.push(v); if (a.length > HOOK_MAX) a.shift(); };
     let scheduled = 0;

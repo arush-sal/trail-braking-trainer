@@ -13,7 +13,8 @@ import { KeysPanel, SpeechPanel, VoicePanel } from '../controls/ControlsPanel';
 import { Diagnostics } from '../device/gamepad';
 import { keysSummary, soundSummary, speechSummary, voiceSummary } from '../device/summaries';
 import { SoundCheck, type SoundCheckState } from '../device/SoundCheck';
-import type { SonifyEngine } from '../../audio/sonify/SonifyEngine';
+import type { SonifyEngine, Tones } from '../../audio/sonify/SonifyEngine';
+import { ToneSettings } from './ToneSettings';
 import type { InputFrame } from '../../input/types';
 import type { GamepadState } from '../device/useGamepad';
 
@@ -24,7 +25,7 @@ export type SettingsProps = {
   bindings: Bindings;
   voice: Voice;
   announcer: Announcer;
-  setup: { available: boolean; forget: () => boolean; saved: Setup | null; setMappings: (m: Mappings) => void; changed: () => void; keepAwake?: boolean; setKeepAwake?: (v: boolean) => void };
+  setup: { available: boolean; forget: () => boolean; saved: Setup | null; setMappings: (m: Mappings) => void; changed: () => void; setTones: (t: Partial<Tones>) => void; keepAwake?: boolean; setKeepAwake?: (v: boolean) => void };
   g: GamepadState;
   hz: number | null;
   /** Check sound: the same state and session engine Device step 3 uses. */
@@ -67,7 +68,7 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
     <>
       <Sheet title="Settings" open={open} onClose={close}>
         <section className="dvrows" aria-label="Sound, keys, voice and speech">
-          {row('Sound', soundSummary({ audio: audioState, volume: sonify.volume, heard: sound.heard }), 'sound', 'Check sound')}
+          {row('Sound', soundSummary({ audio: audioState, volume: sonify.volume, heard: sound.heard, tones: sonify.tones }), 'sound', 'Check sound')}
           {row('Keys', keysSummary(bindings.list()), 'keys', 'Customize keys')}
           {row('Voice', voiceSummary(voice.status, voice.supported), 'voice', 'Set up voice')}
           {row('Speech', speechSummary({ supported: announcer.supported, mode: announcer.voiceMode, style: announcer.style, enabled }), 'speech', 'Change speech')}
@@ -91,7 +92,8 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
         </Disclosure>
       </Sheet>
       <Sheet title="Sound" wide open={open && sheet === 'sound'} onClose={() => setSheet(null)}>
-        <SoundCheck sc={sound} sonify={sonify} audioState={audioState} getLatestFrame={getLatestFrame} setup={setup} okText="Sound checked." />
+        <SoundCheck sc={sound} sonify={sonify} audioState={audioState} getLatestFrame={getLatestFrame} setup={setup} okText="Sound checked."
+          after={<ToneSettings sonify={sonify} setTones={(t) => { setup.setTones(t); sound.bump(); }} />} />
       </Sheet>
       <Sheet title="Keys" wide open={open && sheet === 'keys'} onClose={() => { bindings.cancelLearn(); setSheet(null); }}>
         <KeysPanel bindings={bindings} />

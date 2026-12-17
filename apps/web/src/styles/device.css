@@ -287,3 +287,8 @@
 }
 .sheet [aria-label="Microphone status"] .badge { height: auto; min-height: 28px; padding-block: 4px; white-space: normal; line-height: 1.3; }
 .dvhint { padding-top: var(--s5); }
+
+/* ---------- Settings > Sound: tone style and beep sounds ---------- */
+.tones { display: grid; gap: var(--s3); max-width: 560px; }
+.tones__ch { display: grid; gap: var(--s4); margin-top: var(--s2); }
+.tones__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--s3); }

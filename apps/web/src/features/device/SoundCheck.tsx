@@ -89,6 +89,8 @@ export function SoundCheck({ sc, sonify, audioState, getLatestFrame, setup, okTe
     if (sonify.testTone() && sonify.state === 'running') setAsk('playing');
   };
   const lat = sonify.latency.summary();
+  // The preview check plays the session's tone style and beep sounds (after a Settings change or Forget).
+  useEffect(() => { sc.sonifyCheck.setTones(sonify.tones); });
   return (
     <div className="sndroot" ref={root}>
       <div className="snd">

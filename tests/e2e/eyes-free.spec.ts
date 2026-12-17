@@ -11,8 +11,9 @@ type Hook = {
   alerts: { kind: string; latencyMs: number; scheduled: boolean }[];
   events: { kind: string; to?: string; outcome?: string }[];
   snapshot: () => { state: string } | null;
-  audio: () => { state: string; updates: number; alertsScheduled: number };
+  audio: () => { state: string; updates: number; alertsScheduled: number; style: string; now: number; pulses: Beep[] };
 };
+type Beep = { ch: string; t: number; end: number; freq: number };
 declare global {
   interface Window { __tbtTest?: Hook }
 }
@@ -245,4 +246,53 @@ test('source loss mid-round invalidates the attempt (never completedTimed), is a
   expect(t.events.filter((e) => e.kind === 'roundEnded').map((e) => e.outcome)).toEqual(['invalidSourceLost', 'completedTimed']);
   expect(t.phrases).toEqual(expect.arrayContaining([expect.stringMatching(/^Input source restored\./)]));
   expect(foreign()).toEqual([]);
+});
+
+/** Poll the pulse log (a 2 s window) for `ms`, merging every beep seen; only the primary channel ever beeps. */
+async function collectPulses(page: Page, ms: number, until?: (b: Beep[]) => boolean) {
+  const seen = new Map<string, Beep>();
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    for (const b of await page.evaluate(() => window.__tbtTest!.audio().pulses)) seen.set(`${b.ch}@${b.t.toFixed(4)}`, b); // a cut beep keeps its key, its end shrinks
+    if (until?.([...seen.values()])) break;
+    await page.waitForTimeout(200);
+  }
+  return [...seen.values()].sort((a, b) => a.t - b.t);
+}
+
+test('Pulse (default): a guided drill followed at +15 pp schedules brake beeps at the high pitch, at the Classic deviation rate', async ({ page, browserName }) => {
+  test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
+  test.setTimeout(60_000);
+  await setup(page, '40% brake hold (timed, B)', 1, 0.15, 0);
+  expect((await hook(page)).audio.style).toBe('pulse');
+  await page.keyboard.press('g');
+  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await page.waitForTimeout(1500); // the target holds at 40%: the driver sits 15 pp over it
+  const beeps = (await collectPulses(page, 1500)).slice(-6);
+  expect(beeps.length).toBeGreaterThanOrEqual(4);
+  expect(beeps.every((b) => b.ch === 'brake')).toBe(true);
+  expect(beeps.every((b) => b.freq === 784)).toBe(true); // over the target: the high pitch
+  // Classic deviation's formula (plan.ts deviationRate): 1.5 + 8.5 * (|error| - tolerance) / 30 pp, ~4.3 Hz at a 5 pp tolerance.
+  const tol = await page.evaluate(() => (window.__tbtTest!.snapshot() as unknown as { tolerance: { brake: number } }).tolerance.brake);
+  const hz = 1.5 + 8.5 * Math.min(1, Math.max(0, (0.15 - tol) / 0.3));
+  const gaps = beeps.slice(1).map((b, i) => b.t - beeps[i]!.t).sort((a, b) => a - b);
+  const median = gaps[Math.floor(gaps.length / 2)]!;
+  expect(median * hz, `median gap ${median.toFixed(3)} s vs ${hz.toFixed(2)} Hz (tolerance ${tol})`).toBeGreaterThan(0.75); // driver noise +-2 pp
+  expect(median * hz).toBeLessThan(1.25);
+});
+
+test('Pulse: in a B+S drill the beeps move from brake to steering when steering becomes primary, never overlapping', async ({ page, browserName }) => {
+  test.skip(browserName === 'firefox', FIREFOX_VOICE_DOM);
+  test.setTimeout(60_000);
+  await setup(page, 'Brake release into steering (timed, B+S)', 1, 0.15, 0);
+  await page.keyboard.press('g');
+  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  const beeps = await collectPulses(page, 8000, (b) => b.filter((x) => x.ch === 'steering').length >= 4);
+  const first = beeps.findIndex((b) => b.ch === 'steering');
+  expect(beeps.slice(0, first).some((b) => b.ch === 'brake')).toBe(true);
+  expect(beeps.slice(first).every((b) => b.ch === 'steering')).toBe(true); // the newer input took over; brake stopped
+  for (let i = 1; i < beeps.length; i++) {
+    const [a, b] = [beeps[i - 1]!, beeps[i]!];
+    if (a.ch !== b.ch) expect(a.end, 'handover envelopes overlap').toBeLessThanOrEqual(b.t);
+  }
 });

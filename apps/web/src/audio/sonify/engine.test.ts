@@ -2,16 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { MAX_GAIN } from '../synth/mapping';
 import { outputLatencyMs } from '../synth/env';
 import { fakeCtx } from './fakeCtx';
-import { ALERT_SPECS, EARCON_SPEC } from './plan';
+import { ABOVE_HZ, ALERT_SPECS, EARCON_SPEC } from './plan';
+import { DEFAULT_BEEPS } from './beeps';
+import type { FakeNode } from './fakeCtx';
 import { SonifyEngine } from './SonifyEngine';
 import type { AlertKind, AudioScene } from './types';
 
 const scene = (brake: number | null, nowMs = performance.now(), o: Partial<AudioScene> = {}): AudioScene => ({
   mode: 'freeform', primary: 'brake', actual: { brake, steering: null, throttle: null }, nowMs, ...o,
 });
+/** Classic continuous style (the pulse style has its own suite below). */
 async function setup() {
   const f = fakeCtx();
   const e = new SonifyEngine(() => f.ctx);
+  e.setTones({ style: 'continuous' });
   await e.unlock();
   return { f, e, master: f.nodes[1], duck: f.nodes[2], bus: f.nodes[3] };
 }
@@ -223,5 +227,104 @@ describe('latency, interrupted, visibility', () => {
     fns.forEach((fn) => fn());
     expect(e.backgroundRisk).toBe(true);
     expect(seen).toEqual([true]);
+  });
+});
+
+describe('Pulse style (default)', () => {
+  const dev = (brake: number, desired: number, nowMs = performance.now(), mode: AudioScene['mode'] = 'guided-deviation'): AudioScene => ({
+    mode, primary: 'brake', actual: { brake, steering: null, throttle: null }, desired: { brake: desired }, tolerance: { brake: 0.05 }, nowMs,
+  });
+  async function pulse() {
+    const f = fakeCtx();
+    let made = 0, resumed = 0;
+    const res = f.raw.resume;
+    f.raw.resume = async () => { resumed++; await res(); };
+    const e = new SonifyEngine(() => (made++, f.ctx));
+    await e.unlock();
+    const run = (from: number, to: number, sc: (t: number) => AudioScene) => {
+      for (let t = from; t < to; t += 0.016) { f.raw.currentTime = t; e.update(sc(t)); }
+    };
+    return { f, e, run, master: f.nodes[1]!, duck: f.nodes[2]!, bus: f.nodes[3]!, made: () => made, resumed: () => resumed };
+  }
+  it('is the default, with the owner beep sounds', () => {
+    expect(new SonifyEngine(() => fakeCtx().ctx).tones).toEqual({ style: 'pulse', sounds: DEFAULT_BEEPS });
+  });
+  it('a limiter sits between the master and the output', async () => {
+    const { f, master } = await pulse();
+    const lim = f.nodes.find((n) => n.kind === 'comp')!;
+    expect(master.out).toEqual([lim]);
+    expect(lim.out).toEqual([f.dest]);
+    expect(lim.ratio.value).toBeGreaterThanOrEqual(12);
+  });
+  it('guided drill at +15 pp: high-pitched beeps at ~4.3 Hz, through the duck', async () => {
+    const { e, f, run, duck } = await pulse();
+    run(1, 3, (t) => dev(0.45, 0.3, t * 1000));
+    const log = e.pulseLog().filter((b) => b.t > 1.5);
+    expect(log.length).toBeGreaterThan(4);
+    expect(log.every((b) => b.ch === 'brake' && b.freq === ABOVE_HZ)).toBe(true);
+    expect(log[2]!.t - log[1]!.t).toBeCloseTo(1 / 4.333, 2);
+    const beepOsc = f.nodes.filter((n) => n.kind === 'osc' && n.type === 'triangle' && n.started[0]! > 1.5);
+    expect(beepOsc.length).toBeGreaterThan(0);
+    expect(beepOsc.every((o) => o.reaches(duck))).toBe(true);
+    // guided-dual is mapping B too
+    const g = await pulse();
+    g.run(1, 2, (t) => dev(0.45, 0.3, t * 1000, 'guided-dual'));
+    expect(g.e.pulseLog().every((b) => b.freq === ABOVE_HZ)).toBe(true);
+  });
+  it('duck lowers pulses; alerts still play over them, outside the duck', async () => {
+    const { e, f, run, duck, bus } = await pulse();
+    run(1, 1.5, (t) => dev(0.45, 0.3, t * 1000));
+    e.duck(true);
+    expect(duck.gain.value).toBeCloseTo(10 ** (-12 / 20), 3);
+    const before = f.nodes.length;
+    e.alert({ kind: 'overlap', atMs: performance.now() });
+    const oscs = f.nodes.slice(before).filter((n) => n.kind === 'osc');
+    expect(oscs).toHaveLength(3);
+    for (const o of oscs) { expect(o.reaches(bus)).toBe(true); expect(o.reaches(duck)).toBe(false); }
+  });
+  it('stop() and silence() cancel future beeps and fade within 15 ms', async () => {
+    for (const how of ['stop', 'silence'] as const) {
+      const { e, f, run } = await pulse();
+      run(1, 2, (t) => dev(0.45, 0.3, t * 1000));
+      const t = f.raw.currentTime;
+      e[how]();
+      expect(e.pulseLog().filter((b) => b.t > t)).toHaveLength(0);
+      for (const b of e.pulseLog()) expect(b.end).toBeLessThanOrEqual(t + 0.015 + 1e-9);
+    }
+  });
+  it('style and sound switches rebuild the voices on the same context, with no new gesture', async () => {
+    const { e, f, run, made, resumed, duck } = await pulse();
+    run(1, 1.5, (t) => dev(0.45, 0.3, t * 1000));
+    const pulseOscs = f.nodes.filter((n) => n.kind === 'osc' && n.started[0] === 0);
+    e.setTones({ style: 'continuous' });
+    expect(pulseOscs.every((o) => o.stopped.length > 0)).toBe(true);
+    expect(e.tones.style).toBe('continuous');
+    run(1.5, 2, (t) => dev(0.45, 0.3, t * 1000));
+    expect(e.pulseLog()).toHaveLength(0);
+    const levels = f.nodes.filter((n) => n.kind === 'gain' && n.out.includes(duck) && n.gain.value > 0);
+    expect(levels.length).toBeGreaterThan(0); // continuous voices sound
+    e.setTones({ style: 'pulse', sounds: { ...DEFAULT_BEEPS, brake: 'glass' } });
+    const n0 = f.nodes.length;
+    run(2, 2.5, (t) => dev(0.45, 0.3, t * 1000));
+    const oscs = f.nodes.slice(n0).filter((n) => n.kind === 'osc' && n.started[0]! > 0);
+    expect(oscs.length).toBeGreaterThan(0);
+    expect(oscs.some((o: FakeNode) => o.type === 'triangle')).toBe(false);
+    expect(made()).toBe(1);
+    expect(resumed()).toBe(1);
+    expect(e.state).toBe('running');
+  });
+  it('previewBeeps plays a few beeps of the chosen sound on the session context; false while locked', async () => {
+    expect(new SonifyEngine(() => fakeCtx().ctx).previewBeeps('steering', 'wood')).toBe(false);
+    const { e, f, master } = await pulse();
+    const n0 = f.nodes.length;
+    expect(e.previewBeeps('brake', 'gate')).toBe(true);
+    const oscs = f.nodes.slice(n0).filter((n) => n.kind === 'osc');
+    expect(oscs.length).toBeGreaterThanOrEqual(3);
+    expect(oscs.every((o) => o.type === 'triangle' && o.reaches(master))).toBe(true);
+  });
+  it('dispose stops the pulse voice', async () => {
+    const { e, f } = await pulse();
+    await e.dispose();
+    expect(f.nodes.filter((n) => n.kind === 'osc' && n.started[0] === 0).every((n) => n.stopped.length >= 1)).toBe(true);
   });
 });

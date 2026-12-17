@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { DeviceView } from './DeviceView';
 import { useGamepad } from './useGamepad';
 import { SettingsSheet } from '../settings/SettingsSheet';
@@ -31,12 +31,14 @@ afterEach(() => {
 
 const val = (f: InputFrame | null, a: 'brake' | 'steering' | 'throttle') => (f && f[a].available ? f[a].normalized : null);
 
+let lastSound: ReturnType<typeof useSoundCheck> | null = null;
 function Harness({ svc, source = 'gamepad', onPads }: { svc: ReturnType<typeof createServices>; source?: 'gamepad' | 'gt7'; onPads?: (p: readonly DeviceInfo[], m: Mappings) => void }) {
   const [f, setF] = useState<InputFrame | null>(null);
   const [audio, setAudio] = useState(svc.sonify.state);
   svc.sonify.onState(setAudio);
   const [settings, setSettings] = useState(false);
   const sound = useSoundCheck(() => f);
+  useEffect(() => { lastSound = sound; });
   const onP = onPads ?? (() => undefined);
   const g = useGamepad({ active: source === 'gamepad', onFrame: setF, onPads: onP, saved: svc.setup.saved?.mappings, onMappings: svc.setup.setMappings });
   return (
@@ -234,6 +236,33 @@ describe('DeviceView', () => {
     expect(snd.queryByRole('group', { name: 'Did you hear the tone?' })).toBeNull();
     expect(document.activeElement!.textContent).toMatch(/^Sound checked/); // steps 1 and 2 are not done yet
     expect(screen.queryByText("You're set up.")).toBeNull();
+  });
+
+  it('Settings > Sound: tone style and per-channel beep sounds with Preview; saved, summarised, used by the preview check', async () => {
+    const svc = mk();
+    const preview = vi.spyOn(svc.sonify, 'previewBeeps');
+    render(<Harness svc={svc} />);
+    openSettings();
+    expect(screen.getByText(/Pulse: brake classic, steering wood, throttle engine\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Check sound' }));
+    const sheet = within(screen.getByRole('dialog', { name: 'Sound' }));
+    const style = sheet.getByRole('group', { name: 'Tone style' });
+    expect((within(style).getByRole('radio', { name: 'Pulse' }) as HTMLInputElement).checked).toBe(true);
+    const steer = sheet.getByLabelText('Steering beep sound') as HTMLSelectElement;
+    expect(steer.value).toBe('wood');
+    expect([...steer.options].map((o) => o.value)).toEqual(['gate', 'wood', 'pop', 'blip', 'glass', 'click', 'sensor']);
+    fireEvent.change(steer, { target: { value: 'glass' } });
+    expect(svc.sonify.tones.sounds.steering).toBe('glass');
+    expect(lastSound!.sonifyCheck.tones.sounds.steering).toBe('glass'); // the preview check plays what the session will
+    await act(async () => { fireEvent.click(sheet.getByRole('button', { name: 'Preview steering' })); });
+    expect(svc.sonify.state).toBe('running'); // the click is the gesture that enables sound
+    expect(preview).toHaveBeenCalledWith('steering', 'glass');
+    fireEvent.click(within(style).getByRole('radio', { name: 'Classic continuous' }));
+    expect(svc.sonify.tones.style).toBe('continuous');
+    expect(lastSound!.sonifyCheck.tones.style).toBe('continuous');
+    expect(sheet.queryByLabelText('Steering beep sound')).toBeNull(); // beeps only matter in Pulse
+    tick(400);
+    expect(JSON.parse(localStorage.getItem('tbt.setup.v1') ?? 'null')?.tones).toEqual({ style: 'continuous', sounds: { brake: 'gate', steering: 'glass', throttle: 'pop' } });
   });
 
   it('Test tone while locked enables sound and plays in one click', async () => {
@@ -560,11 +589,11 @@ describe('DeviceView', () => {
       openSettings();
       const rows = [...document.querySelectorAll('.setline strong')].map((e) => e.textContent);
       expect(rows.slice(0, 4)).toEqual(['Sound', 'Keys', 'Voice', 'Speech']);
-      expect(soundRow()).toBe('Sound Sound locked. Press Check sound.');
+      expect(soundRow()).toBe('Sound Sound locked. Press Check sound. Pulse: brake classic, steering wood, throttle engine.');
       press(screen.getByRole('button', { name: 'Check sound' }));
       await act(async () => { fireEvent.click(sheet().getByRole('button', { name: 'Enable sound' })); });
       closeTop('Sound');
-      expect(soundRow()).toBe('Sound Sound on, not confirmed yet.');
+      expect(soundRow()).toBe('Sound Sound on, not confirmed yet. Pulse: brake classic, steering wood, throttle engine.');
     });
 
     it('opens stacked, Esc/Close closes only it and focus returns to its button', () => {
@@ -601,7 +630,7 @@ describe('DeviceView', () => {
       expect(step3().classList.contains('is-done')).toBe(true); // Device step 3, same state
       expect(contexts).toBe(1); // svc.sonify only; the preview engines stay locked
       closeTop('Sound');
-      expect(soundRow()).toMatch(/^Sound Sound on, volume \d+%\. Tone confirmed\.$/);
+      expect(soundRow()).toMatch(/^Sound Sound on, volume \d+%\. Tone confirmed\. Pulse: .*$/);
     });
 
     it('shows volume as a percent of the cap everywhere (slider and summary)', async () => {
@@ -616,7 +645,7 @@ describe('DeviceView', () => {
       tick(TEST_TONE_MS);
       fireEvent.click(screen.getByRole('button', { name: 'Yes, I heard it' }));
       openSettings();
-      expect(soundRow()).toBe('Sound Sound on, volume 50%. Tone confirmed.');
+      expect(soundRow()).toBe('Sound Sound on, volume 50%. Tone confirmed. Pulse: brake classic, steering wood, throttle engine.');
     });
 
     it('runs ONE update loop per preview, and the sheet shares the Device previews\' controls', () => {
@@ -650,7 +679,7 @@ describe('DeviceView', () => {
       tick(TEST_TONE_MS);
       fireEvent.click(screen.getByRole('button', { name: 'Yes, I heard it' }));
       openSettings();
-      expect(soundRow()).toMatch(/Tone confirmed\.$/);
+      expect(soundRow()).toMatch(/Tone confirmed\. Pulse:/);
       press(screen.getByRole('button', { name: 'Check sound' }));
       fireEvent.change(sheet().getByRole('slider', { name: 'Volume' }), { target: { value: '0.12' } });
       expect(svc.sonify.volume).toBeCloseTo(0.12);

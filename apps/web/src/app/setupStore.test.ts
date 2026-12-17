@@ -16,6 +16,7 @@ const full: Setup = {
   buttons: [{ deviceId: brake.deviceId, index: 3, action: 'skip' }],
   speech: { enabled: { instructions: false, countdown: true, roundSummary: true, sessionSummary: false }, style: 'plain', radioBlip: true, rate: 1.2, voice: 'Daniel', allowNetwork: true, mode: 'screenreader' },
   volume: 0.2,
+  tones: { style: 'continuous', sounds: { brake: 'glass', steering: 'click', throttle: 'sensor' } },
 };
 
 beforeEach(() => vi.useFakeTimers());
@@ -46,6 +47,10 @@ describe('parseSetup (strict: anything bad, unknown or old is ignored, never thr
     ['rate out of range', JSON.stringify({ ...full, speech: { ...full.speech, rate: 9 } })],
     ['volume out of range', JSON.stringify({ ...full, volume: 3 })],
     ['missing speech', JSON.stringify({ ...full, speech: undefined })],
+    ['unknown tone style', JSON.stringify({ ...full, tones: { ...full.tones, style: 'wobble' } })],
+    ['unknown beep sound', JSON.stringify({ ...full, tones: { ...full.tones, sounds: { ...full.tones.sounds, brake: 'cowbell' } } })],
+    ['missing channel sound', JSON.stringify({ ...full, tones: { style: 'pulse', sounds: { brake: 'gate', steering: 'wood' } } })],
+    ['extra tones key', JSON.stringify({ ...full, tones: { ...full.tones, bed: false } })],
   ])('rejects %s', (_, raw) => {
     expect(parseSetup(raw as string | null)).toBeNull();
   });
@@ -58,6 +63,15 @@ describe('voice mode migration (setups saved before the Built-in voice)', () => 
     expect(parseSetup(old({ voice: 'Daniel' }))!.speech.mode).toBe('system');
   });
   it('the default setup is Built-in', () => expect(DEFAULT_SETUP.speech.mode).toBe('builtin'));
+});
+
+describe('tones migration (setups saved before the Pulse style)', () => {
+  it('a setup without tones loads as Pulse with the owner beep sounds', () => {
+    const rest: Partial<Setup> = { ...full };
+    delete rest.tones;
+    expect(parseSetup(JSON.stringify(rest))!.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' } });
+  });
+  it('the default setup is Pulse with the owner defaults', () => expect(DEFAULT_SETUP.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' } }));
 });
 
 describe('createSetupStore', () => {

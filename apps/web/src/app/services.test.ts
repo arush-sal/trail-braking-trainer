@@ -129,11 +129,12 @@ describe('saved setup (tbt.setup.v1)', () => {
     a.announcer.setVoiceMode('screenreader');
     a.sonify.setVolume(0.2);
     a.setup.changed();
+    a.setup.setTones({ style: 'continuous', sounds: { brake: 'glass', steering: 'wood', throttle: 'pop' } });
     a.setup.setSource('gt7');
     a.setup.setMappings({ brake: mapping });
     vi.advanceTimersByTime(400);
     expect([...m.keys()]).toEqual(['tbt.setup.v1']);
-    expect(Object.keys(JSON.parse(m.get('tbt.setup.v1')!)).sort()).toEqual(['buttons', 'keys', 'mappings', 'source', 'speech', 'v', 'volume']);
+    expect(Object.keys(JSON.parse(m.get('tbt.setup.v1')!)).sort()).toEqual(['buttons', 'keys', 'mappings', 'source', 'speech', 'tones', 'v', 'volume']);
     const b = createServices({ synth: null, storage });
     expect(b.bindings.list().keys).toContainEqual({ code: 'KeyK', action: 'start' });
     expect(b.bindings.list().buttons).toEqual([{ deviceId: 'Wheel#0', index: 3, action: 'skip' }]);
@@ -141,6 +142,7 @@ describe('saved setup (tbt.setup.v1)', () => {
     expect(b.announcer.voiceMode).toBe('screenreader');
     expect(b.announcer.radioBlipChosen).toBe(false); // never toggled: still follows the style
     expect(b.sonify.volume).toBe(0.2);
+    expect(b.sonify.tones).toEqual({ style: 'continuous', sounds: { brake: 'glass', steering: 'wood', throttle: 'pop' } });
     expect(b.setup.source).toBe('gt7');
     expect(b.setup.saved?.mappings).toEqual({ brake: mapping });
     vi.useRealTimers();
@@ -202,7 +204,7 @@ describe('saved setup (tbt.setup.v1)', () => {
     a.bindings.bindKey('KeyK', 'start');
     a.announcer.setStyle('plain');
     a.sonify.setVolume(0.2);
-    a.setup.changed();
+    a.setup.setTones({ style: 'continuous' });
     vi.advanceTimersByTime(400);
     expect(m.has('tbt.setup.v1')).toBe(true);
     a.setup.forget();
@@ -210,6 +212,7 @@ describe('saved setup (tbt.setup.v1)', () => {
     expect(m.has('tbt.setup.v1')).toBe(false);
     expect(a.bindings.list().keys).not.toContainEqual({ code: 'KeyK', action: 'start' });
     expect([a.announcer.style, a.announcer.radioBlipChosen, a.sonify.volume, a.setup.source]).toEqual(['engineer', false, 0.15, 'gamepad']);
+    expect(a.sonify.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' } });
     vi.useRealTimers();
   });
 

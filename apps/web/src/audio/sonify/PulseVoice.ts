@@ -1,0 +1,120 @@
+// Pulse style voice: beeps for the PRIMARY channel only (R-011: the newest engaged input), one quiet
+// position bed and one steady in-tolerance tone. Beeps are placed on the WebAudio clock with a short
+// lookahead; the caller's update loop only decides WHEN we schedule, never when a beep sounds.
+import type { Axis } from '../../input/types';
+import { IN_TOL_HZ, PULSE_RATE_MAX, PULSE_RATE_MIN, type PulseSpec } from './plan';
+import { SOUNDS, type BeepSounds } from './beeps';
+import type { SonifyCtx } from './SonifyEngine';
+
+export const PULSE_LOOKAHEAD = 0.06; // s scheduled ahead: the staleness floor of every beep
+const LEAD = 0.008; // s: the earliest a new beep starts (after a 5 ms cut of the previous one)
+const CUT = 0.005; // s: fade of a sounding beep when another channel takes over or the pitch flips
+const HALT = 0.015; // s: stop()/silence() fade
+const RATE_TAU = 0.08; // s: rate smoothing, bypassed on big jumps
+const JUMP = 1.5; // rate ratio that bypasses smoothing
+const TC_ON = 0.005; // steady/bed gain glide: ~98% within 20 ms
+const KEEP = 2; // s of beep history kept (diagnostics, e2e hook)
+const MAX_BEEPS = 256;
+/**
+ * Loudness trim: mapping B on the brake-release scene (+15 pp) matches Classic continuous deviation at the
+ * same volume (integrated LUFS of offline renders of this engine). The prototype's 1.365 came out 2.8 dB
+ * quieter than the app's own continuous deviation, so it is raised by that measured gap.
+ */
+export const PULSE_TRIM = 1.365 * 10 ** (2.8 / 20);
+
+export type Beep = { ch: Axis; t: number; end: number; freq: number; node: GainNode; dead?: boolean };
+
+export class PulseVoice {
+  readonly beeps: Beep[] = [];
+  readonly steadyGain: GainNode;
+  readonly bedGain: GainNode;
+  private out: GainNode;
+  private pan: StereoPannerNode;
+  private steadyO: OscillatorNode;
+  private bedO: OscillatorNode;
+  private ch: Axis | null = null;
+  private last: number | null = null;
+  private rate = 0;
+  private freq: number | null = null;
+  private lastNow: number | null = null;
+
+  constructor(private c: SonifyCtx, dest: AudioNode, public sounds: BeepSounds, trim = PULSE_TRIM) {
+    const g = (v: number) => { const n = c.createGain(); n.gain.value = v; return n; };
+    this.out = g(trim); this.out.connect(dest);
+    this.pan = c.createStereoPanner(); this.pan.connect(this.out);
+    this.steadyO = c.createOscillator(); this.steadyO.frequency.value = IN_TOL_HZ;
+    this.steadyGain = g(0); this.steadyO.connect(this.steadyGain); this.steadyGain.connect(this.out);
+    this.bedO = c.createOscillator();
+    this.bedGain = g(0); this.bedO.connect(this.bedGain); this.bedGain.connect(this.pan);
+    this.steadyO.start(); this.bedO.start();
+  }
+
+  tick(now: number, s: PulseSpec) {
+    const dt = this.lastNow === null ? 0 : Math.max(0, now - this.lastNow);
+    this.lastNow = now;
+    this.glide(this.steadyGain.gain, s.steady, now);
+    if (s.bed !== null) this.bedO.frequency.setTargetAtTime(s.bed, now, 0.015);
+    this.glide(this.bedGain.gain, s.bed === null ? 0 : s.bedGain, now);
+    this.pan.pan.setTargetAtTime(s.pan, now, 0.02);
+
+    if (s.ch !== this.ch) { this.cut(now, CUT); this.reset(); this.ch = s.ch; }
+    if (s.ch === null || s.rate <= 0) {
+      if (this.last !== null) { this.cut(now, CUT); this.reset(); this.ch = s.ch; }
+      return this.prune(now);
+    }
+    if (this.freq !== null && s.freq !== this.freq) { this.cut(now, CUT); this.last = null; } // over<->under flip: retrigger now
+    this.freq = s.freq;
+    const r = s.rate;
+    this.rate = !this.rate || r > this.rate * JUMP || r < this.rate / JUMP ? r : this.rate + (r - this.rate) * (1 - Math.exp(-dt / RATE_TAU));
+    this.rate = Math.min(PULSE_RATE_MAX, Math.max(PULSE_RATE_MIN, this.rate));
+    let t = this.last === null ? now + LEAD : Math.max(this.last + 1 / this.rate, now + LEAD);
+    const sound = SOUNDS[this.sounds[s.ch]];
+    while (t < now + PULSE_LOOKAHEAD) {
+      const node = this.c.createGain();
+      node.connect(this.pan);
+      const end = sound.play(this.c, node, t, s.freq, s.gain * sound.g, 1 / this.rate);
+      this.beeps.push({ ch: s.ch, t, end, freq: s.freq, node });
+      this.last = t;
+      t += 1 / this.rate;
+    }
+    this.prune(now);
+  }
+
+  /** stop()/silence(): cancel every future beep and fade what sounds, bed and steady to 0 within 15 ms. */
+  halt(now: number) {
+    this.cut(now, HALT);
+    for (const g of [this.steadyGain.gain, this.bedGain.gain]) {
+      g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0, now + HALT);
+      this.targets.set(g, 0);
+    }
+    this.reset();
+    this.ch = null;
+  }
+
+  dispose() {
+    for (const o of [this.steadyO, this.bedO]) { try { o.stop(); } catch { /* already stopped */ } o.disconnect(); }
+    for (const b of this.beeps) b.node.disconnect();
+    this.out.disconnect();
+  }
+
+  private targets = new Map<AudioParam, number>();
+  /** Glide only on a change (a live AudioParam's value lags its target). */
+  private glide(p: AudioParam, v: number, now: number) {
+    if (this.targets.get(p) !== v) { this.targets.set(p, v); p.setTargetAtTime(v, now, TC_ON); }
+  }
+  private reset() { this.last = null; this.rate = 0; this.freq = null; }
+  /** Future beeps are disconnected (never heard); a sounding one fades out by now+fade. */
+  private cut(now: number, fade: number) {
+    for (const b of this.beeps) {
+      if (b.dead || b.end <= now) continue;
+      if (b.t >= now) { b.node.disconnect(); b.dead = true; continue; }
+      const g = b.node.gain;
+      g.cancelScheduledValues(now); g.setValueAtTime(1, now); g.linearRampToValueAtTime(0, now + fade);
+      b.end = Math.min(b.end, now + fade);
+    }
+    for (let i = this.beeps.length - 1; i >= 0; i--) if (this.beeps[i]!.dead) this.beeps.splice(i, 1);
+  }
+  private prune(now: number) {
+    while (this.beeps.length && (this.beeps[0]!.end < now - KEEP || this.beeps.length > MAX_BEEPS)) this.beeps.shift()!.node.disconnect();
+  }
+}

@@ -124,5 +124,5 @@ export async function expectOnlySetupStored(page: Page) {
   expect(Object.keys(s.local).filter((k) => k !== 'tbt.setup.v1')).toEqual([]);
   expect([s.session, s.cookies]).toEqual([0, '']);
   const saved = s.local['tbt.setup.v1'];
-  if (saved) expect(Object.keys(JSON.parse(saved)).sort()).toEqual(['buttons', 'keys', 'mappings', 'source', 'speech', 'v', 'volume']);
+  if (saved) expect(Object.keys(JSON.parse(saved)).sort()).toEqual(['buttons', 'keys', 'mappings', 'source', 'speech', 'tones', 'v', 'volume']);
 }

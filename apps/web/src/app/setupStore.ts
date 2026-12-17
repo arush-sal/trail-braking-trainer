@@ -4,6 +4,8 @@
 import { ACTIONS, DEFAULT_KEYS, type Action } from '../controls/bindings';
 import { TOGGLEABLE, VOICE_MODES, type Toggleable, type VoiceMode, type VoiceStyle } from '../audio/speech/announcer';
 import { DEFAULT_GAIN, MAX_GAIN } from '../audio/synth/mapping';
+import { DEFAULT_TONES, TONE_STYLES, type ToneStyle, type Tones } from '../audio/sonify/SonifyEngine';
+import { isBeepId } from '../audio/sonify/beeps';
 import type { Mappings } from '../input/gamepad/adapter';
 import type { Mapping } from '../input/gamepad/normalize';
 
@@ -32,6 +34,8 @@ export type Setup = {
   volume: number;
   /** "Keep Bluetooth audio awake" (ADR 0018). Absent = on; saved only when the user turned it off. */
   keepAwake?: boolean;
+  /** Tone style and per-channel beep sounds. Absent in setups saved before Pulse (migrated on load). */
+  tones: Tones;
 };
 
 export const DEFAULT_SETUP: Setup = {
@@ -40,6 +44,7 @@ export const DEFAULT_SETUP: Setup = {
   buttons: [],
   speech: { enabled: { instructions: true, countdown: true, roundSummary: true, sessionSummary: true }, style: 'engineer', radioBlip: null, rate: 1, voice: null, allowNetwork: false, mode: 'builtin' },
   volume: DEFAULT_GAIN,
+  tones: { style: DEFAULT_TONES.style, sounds: { ...DEFAULT_TONES.sounds } },
 };
 
 type O = Record<string, unknown>;
@@ -65,12 +70,16 @@ const speech = (s: unknown): s is SpeechSetup =>
   && (s.style === 'engineer' || s.style === 'plain') && (s.radioBlip === null || bool(s.radioBlip))
   && num(s.rate, 0.5, 2) && (s.voice === null || str(s.voice, ANY, 256)) && bool(s.allowNetwork);
 
+const tones = (t: unknown): t is Tones =>
+  obj(t, ['style', 'sounds']) && TONE_STYLES.includes(t.style as ToneStyle)
+  && obj(t.sounds, ['brake', 'steering', 'throttle']) && Object.values(t.sounds as O).every(isBeepId);
+
 /** The saved setup, or null for anything missing, malformed, unknown or from another version. Never throws. */
 export function parseSetup(raw: string | null): Setup | null {
   let d: unknown;
   if (raw === null || raw.length > MAX_BYTES) return null;
   try { d = JSON.parse(raw); } catch { return null; }
-  if (!obj(d, ['v', 'source', 'mappings', 'keys', 'buttons', 'speech', 'volume'], ['keepAwake']) || d.v !== 1) return null;
+  if (!obj(d, ['v', 'source', 'mappings', 'keys', 'buttons', 'speech', 'volume'], ['keepAwake', 'tones']) || d.v !== 1) return null;
   if (d.keepAwake !== undefined && !bool(d.keepAwake)) return null;
   if (d.source !== 'gamepad' && d.source !== 'gt7') return null;
   const maps = d.mappings;
@@ -78,7 +87,8 @@ export function parseSetup(raw: string | null): Setup | null {
   const keys = d.keys, buttons = d.buttons;
   if (!Array.isArray(keys) || keys.length > 64 || !keys.every((k) => obj(k, ['code', 'action']) && str(k.code, /^[A-Za-z0-9]+$/, 32) && action(k.action))) return null;
   if (!Array.isArray(buttons) || buttons.length > 64 || !buttons.every((b) => obj(b, ['deviceId', 'index', 'action']) && str(b.deviceId, ANY, 512) && int(b.index, 255) && action(b.action))) return null;
-  if (!speech(d.speech) || !num(d.volume, 0, MAX_GAIN)) return null;
+  if (!speech(d.speech) || !num(d.volume, 0, MAX_GAIN) || (d.tones !== undefined && !tones(d.tones))) return null;
+  d.tones ??= { style: DEFAULT_SETUP.tones.style, sounds: { ...DEFAULT_SETUP.tones.sounds } };
   // Saved before the voice setting: Built-in, unless the user had chosen a system voice by name.
   const sp = d.speech as SpeechSetup;
   sp.mode ??= sp.voice === null ? 'builtin' : 'system';

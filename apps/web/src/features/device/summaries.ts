@@ -7,6 +7,8 @@ import type { Mappings } from '../../input/gamepad/adapter';
 import type { Mapping } from '../../input/gamepad/normalize';
 import { MAX_GAIN } from '../../audio/synth/mapping';
 import type { Axis } from '../../input/types';
+import type { Tones } from '../../audio/sonify/SonifyEngine';
+import { SOUNDS } from '../../audio/sonify/beeps';
 
 const SHORT: Record<Action, string> = {
   start: 'start', togglePause: 'pause/resume', pause: 'pause', resume: 'resume', complete: 'complete', skip: 'skip', stop: 'stop',
@@ -77,7 +79,11 @@ export function cardStatus(m: Mapping | undefined, capturing: boolean, connected
 export const gainPct = (v: number) => `${Math.round((v / MAX_GAIN) * 100)}%`;
 
 /** One line for the Settings Sound row. */
-export function soundSummary({ audio, volume, heard }: { audio: string; volume: number; heard: boolean }) {
-  if (audio !== 'running') return `Sound ${audio}. Press Check sound.`;
-  return heard ? `Sound on, volume ${gainPct(volume)}. Tone confirmed.` : 'Sound on, not confirmed yet.';
+export function toneSummary({ style, sounds }: Tones) {
+  if (style === 'continuous') return 'Classic continuous tones.';
+  return `Pulse: ${(['brake', 'steering', 'throttle'] as const).map((a) => `${a} ${SOUNDS[sounds[a]].short}`).join(', ')}.`;
+}
+export function soundSummary({ audio, volume, heard, tones }: { audio: string; volume: number; heard: boolean; tones?: Tones }) {
+  const s = audio !== 'running' ? `Sound ${audio}. Press Check sound.` : heard ? `Sound on, volume ${gainPct(volume)}. Tone confirmed.` : 'Sound on, not confirmed yet.';
+  return tones ? `${s} ${toneSummary(tones)}` : s;
 }

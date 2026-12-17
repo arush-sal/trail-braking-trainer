@@ -68,6 +68,49 @@ export type Plan = {
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
+/** Classic deviation: |error| beyond tolerance -> pulse rate (Hz). Farther off = faster. Shared by both tone styles. */
+export function deviationRate(absErr: number, tol: number, c: SonifyConfig = DEFAULT_CONFIG): number {
+  return c.pulseMinHz + (c.pulseMaxHz - c.pulseMinHz) * clamp01((absErr - tol) / c.deviationScale);
+}
+
+// ---- Pulse style (beeps whose repetition rate carries the input). PROPOSED, owner-approved by ear. ----
+export const PULSE_RATE_MIN = 1.5;
+export const PULSE_RATE_MAX = 16;
+const A_MAX = 12; // mapping A: full input -> 12 Hz
+const BED = 0.4 * 0.5; // position bed under the beeps: deviationPositionGain, ~-14 dB under the beep peak
+const STEER_PAN = 0.7;
+/** Per-channel beep pitch (mapping A) and level. */
+export const PULSE_CH: Record<Axis, { f: number; g: number }> = { brake: { f: 440, g: 0.9 }, steering: { f: 1320, g: 0.7 }, throttle: { f: 660, g: 0.7 } };
+/** Mapping A: input magnitude -> rate, 1.5 -> 12 Hz exponential (v^0.7 spreads the bottom). */
+export function valueRate(v: number, c: SonifyConfig = DEFAULT_CONFIG): number {
+  const x = clamp01((v - c.neutral) / (1 - c.neutral));
+  return PULSE_RATE_MIN * (A_MAX / PULSE_RATE_MIN) ** (x ** 0.7);
+}
+/** Pulse style plans every timed guided drill as deviation (mapping B). */
+export const pulseScene = (s: AudioScene): AudioScene => (s.mode === 'guided-dual' ? { ...s, mode: 'guided-deviation' } : s);
+/** What the pulse voice plays now. Only ever ONE channel: the primary (R-011). rate 0 = no beeps. */
+export type PulseSpec = { ch: Axis | null; rate: number; freq: number; gain: number; steady: number; bed: number | null; bedGain: number; pan: number };
+const QUIET: PulseSpec = { ch: null, rate: 0, freq: 0, gain: 0, steady: 0, bed: null, bedGain: 0, pan: 0 };
+/**
+ * Plan -> pulse spec. Timed guided drills: mapping B (the plan's deviation cue as beeps, steady tone in
+ * tolerance). Self-paced: the plan's end-state cue as beeps. Otherwise (freeform, or no cue): mapping A.
+ * Plan pulseScene(scene), so guided-dual scenes get the deviation cue.
+ */
+export function pulseSpec(scene: AudioScene, plan: Plan, c: SonifyConfig = DEFAULT_CONFIG): PulseSpec {
+  const p = scene.primary;
+  const v = p === null ? null : scene.actual[p];
+  if (p === null || v === null || !Number.isFinite(v)) return QUIET;
+  const pos = plan.voices[p].freq; // null in the rest zone (with hysteresis)
+  const base = { ...QUIET, ch: p, bed: pos, bedGain: pos === null ? 0 : BED * PULSE_CH[p].g, pan: p === 'steering' ? Math.sign(v) * STEER_PAN : 0 };
+  const cue = plan.voices.cue;
+  if (cue.freq !== null) {
+    if (cue.pulseRate <= 0) return { ...base, steady: cue.gain };
+    return { ...base, rate: cue.pulseRate, freq: cue.freq, gain: PULSE_CH[p].g * (cue.gain / c.cueGain) };
+  }
+  if (pos === null) return base;
+  return { ...base, rate: valueRate(Math.abs(v), c), freq: PULSE_CH[p].f, gain: PULSE_CH[p].g };
+}
+
 /** Smoothed derivative + residual roughness for one axis. */
 class Movement {
   private t: number | null = null;
@@ -105,8 +148,7 @@ export class ScenePlanner {
     return (this.tol[key] = Math.abs(err) <= tol * (this.tol[key] ? this.cfg.toleranceRelease : 1));
   }
   private pulses(delta: number, tol: number, gain: number): VoiceParams {
-    const c = this.cfg;
-    const rate = c.pulseMinHz + (c.pulseMaxHz - c.pulseMinHz) * clamp01((Math.abs(delta) - tol) / c.deviationScale);
+    const rate = deviationRate(Math.abs(delta), tol, this.cfg);
     return { ...SILENT, freq: delta > 0 ? ABOVE_HZ : BELOW_HZ, gain, wave: 'triangle', pulseRate: rate, pulseDepth: 1 };
   }
 
