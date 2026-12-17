@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeCtx, type FakeNode } from './fakeCtx';
 import { ABOVE_HZ, BELOW_HZ, DEFAULT_CONFIG, IN_TOL_HZ, PULSE_CH, ScenePlanner, deviationRate, pulseScene, pulseSpec, valueRate, type PulseSpec } from './plan';
-import { PulseVoice, PULSE_LOOKAHEAD, PULSE_MIN_GAP } from './PulseVoice';
+import { BED_OFF_GAIN, PulseVoice, PULSE_LOOKAHEAD, PULSE_MIN_GAP } from './PulseVoice';
 import { BEEP_IDS, DEFAULT_BEEPS, SOUNDS } from './beeps';
 import type { AudioScene } from './types';
 
@@ -165,15 +165,33 @@ describe('PulseVoice', () => {
       for (let i = 1; i < bs.length; i++) expect(bs[i]!.t - bs[i - 1]!.end, `${snd} @ ${rate} Hz`).toBeGreaterThanOrEqual(PULSE_MIN_GAP - 1e-9);
     }
   });
-  it('bed off: the position tone stays silent while the beeps play', () => {
+  it('bed off (the default): the position tone stays silent while the beeps play', () => {
     const { v, run } = rig();
-    v.bed = false;
+    expect(v.bed).toBe(false);
     run(1, 1.5, B);
     expect((v.bedGain as unknown as FakeNode).gain.value).toBe(0);
     expect(v.beeps.length).toBeGreaterThan(0);
     v.bed = true;
     run(1.5, 1.6, B);
     expect((v.bedGain as unknown as FakeNode).gain.value).toBeCloseTo(B.bedGain);
+  });
+  it('bed off: beeps are raised by the measured loudness gap (4.5 LU) so Pulse still matches Classic; bed on: unchanged', () => {
+    expect(20 * Math.log10(BED_OFF_GAIN)).toBeCloseTo(4.5, 5);
+    const play = vi.spyOn(SOUNDS[DEFAULT_BEEPS.brake], 'play');
+    try {
+      const off = rig();
+      off.run(1, 1.2, B);
+      const gOff = play.mock.calls.at(-1)![4];
+      play.mockClear();
+      const on = rig();
+      on.v.bed = true;
+      on.run(1, 1.2, B);
+      const gOn = play.mock.calls.at(-1)![4];
+      expect(gOn).toBeCloseTo(B.gain * SOUNDS[DEFAULT_BEEPS.brake].g);
+      expect(gOff / gOn).toBeCloseTo(BED_OFF_GAIN);
+    } finally {
+      play.mockRestore();
+    }
   });
   it('large rate jumps bypass smoothing; the next beep follows the live rate', () => {
     const { v, run } = rig();

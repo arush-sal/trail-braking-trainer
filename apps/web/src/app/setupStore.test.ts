@@ -70,13 +70,14 @@ describe('tones migration (setups saved before the Pulse style)', () => {
   it('a setup without tones loads as Pulse with the owner beep sounds', () => {
     const rest: Partial<Setup> = { ...full };
     delete rest.tones;
-    expect(parseSetup(JSON.stringify(rest))!.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' }, bed: true });
+    expect(parseSetup(JSON.stringify(rest))!.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' }, bed: false });
   });
-  it('tones saved before the bed switch keep the bed on', () => {
+  it('tones with no bed key load with the bed off (owner default); a saved bed: true is honoured', () => {
     const t = parseSetup(JSON.stringify({ ...full, tones: { style: 'pulse', sounds: full.tones.sounds } }))!.tones;
-    expect(t).toEqual({ style: 'pulse', sounds: full.tones.sounds, bed: true });
+    expect(t).toEqual({ style: 'pulse', sounds: full.tones.sounds, bed: false });
+    expect(parseSetup(JSON.stringify({ ...full, tones: { ...full.tones, bed: true } }))!.tones.bed).toBe(true);
   });
-  it('the default setup is Pulse with the owner defaults', () => expect(DEFAULT_SETUP.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' }, bed: true }));
+  it('the default setup is Pulse with the owner defaults, position tone off', () => expect(DEFAULT_SETUP.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' }, bed: false }));
 });
 
 describe('createSetupStore', () => {

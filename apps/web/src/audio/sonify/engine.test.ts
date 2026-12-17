@@ -326,7 +326,7 @@ describe('Pulse style (default)', () => {
     return { f, e, run, master: f.nodes[1]!, duck: f.nodes[2]!, bus: f.nodes[3]!, made: () => made, resumed: () => resumed };
   }
   it('is the default, with the owner beep sounds', () => {
-    expect(new SonifyEngine(() => fakeCtx().ctx).tones).toEqual({ style: 'pulse', sounds: DEFAULT_BEEPS, bed: true });
+    expect(new SonifyEngine(() => fakeCtx().ctx).tones).toEqual({ style: 'pulse', sounds: DEFAULT_BEEPS, bed: false });
   });
   it('a limiter sits between the master and the output', async () => {
     const { f, master } = await pulse();
@@ -420,14 +420,18 @@ describe('Pulse style (default)', () => {
     for (let i = 1; i < log.length; i++) expect(log[i]!.t).toBeGreaterThanOrEqual(log[i - 1]!.end);
     expect(log.filter((b) => b.ch === 'steering')).toHaveLength(4);
   });
-  it('bed switch: tones.bed (default on) reaches the pulse voice without a rebuild', async () => {
+  it('bed switch: tones.bed (default off) reaches the pulse voice without a rebuild', async () => {
     const { e, f, run } = await pulse();
-    expect(e.tones.bed).toBe(true);
-    const n = f.nodes.length;
-    e.setTones({ bed: false });
-    run(1, 1.5, (t) => dev(0.45, 0.3, t * 1000));
-    expect(f.nodes.slice(n).filter((x) => x.kind === 'osc' && x.started[0] === 0)).toHaveLength(0); // no rebuild
     expect(e.tones.bed).toBe(false);
+    run(1, 1.2, (t) => dev(0.45, 0.3, t * 1000));
+    const bed = (e as unknown as { pulse: { bedGain: FakeNode } }).pulse.bedGain;
+    expect(bed.gain.value).toBe(0); // beeps only by default
+    const n = f.nodes.length;
+    e.setTones({ bed: true });
+    run(1.2, 1.5, (t) => dev(0.45, 0.3, t * 1000));
+    expect(bed.gain.value).toBeGreaterThan(0);
+    expect(f.nodes.slice(n).filter((x) => x.kind === 'osc' && x.started[0] === 0)).toHaveLength(0); // no rebuild
+    expect(e.tones.bed).toBe(true);
   });
   it('dispose stops the pulse voice', async () => {
     const { e, f } = await pulse();

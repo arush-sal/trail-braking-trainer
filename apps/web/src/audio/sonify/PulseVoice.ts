@@ -23,13 +23,18 @@ const MAX_BEEPS = 256;
  * quieter than the app's own continuous deviation, so it is raised by that measured gap.
  */
 export const PULSE_TRIM = 1.365 * 10 ** (2.8 / 20);
+/**
+ * The trim above was matched with the position bed on. Bed off (the default) measured 4.5 LU quieter on the
+ * same scene (-30.5 vs -26.0 LUFS; Classic -25.9), so with the bed off the beeps are raised by that gap.
+ */
+export const BED_OFF_GAIN = 10 ** (4.5 / 20);
 
 export type Beep = { ch: Axis; t: number; end: number; freq: number; node: GainNode; dead?: boolean };
 
 export class PulseVoice {
   readonly beeps: Beep[] = [];
-  /** Position bed under the beeps (Settings > Sound, on by default). */
-  bed = true;
+  /** Position bed under the beeps (Settings > Sound, off by default: owner choice, beeps only). */
+  bed = false;
   readonly steadyGain: GainNode;
   readonly bedGain: GainNode;
   private out: GainNode;
@@ -77,7 +82,7 @@ export class PulseVoice {
       t = this.makeRoom(t, now);
       const node = this.c.createGain();
       node.connect(this.pan);
-      const end = sound.play(this.c, node, t, s.freq, s.gain * sound.g, 1 / this.rate);
+      const end = sound.play(this.c, node, t, s.freq, s.gain * sound.g * (this.bed ? 1 : BED_OFF_GAIN), 1 / this.rate);
       this.beeps.push({ ch: s.ch, t, end, freq: s.freq, node });
       this.last = t;
       t += 1 / this.rate;

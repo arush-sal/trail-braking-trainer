@@ -276,7 +276,9 @@ describe('DeviceView', () => {
     expect(svc.sonify.state).toBe('running'); // the click is the gesture that enables sound
     expect(preview).toHaveBeenCalledWith('steering', 'glass');
     const bed = sheet.getByRole('switch', { name: 'Position tone under beeps' });
-    expect(bed.getAttribute('aria-checked')).toBe('true');
+    expect(bed.getAttribute('aria-checked')).toBe('false'); // off by default (owner)
+    fireEvent.click(bed);
+    expect(svc.sonify.tones.bed).toBe(true);
     fireEvent.click(bed);
     expect(svc.sonify.tones.bed).toBe(false);
     fireEvent.click(within(style).getByRole('radio', { name: 'Classic continuous' }));

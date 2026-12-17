@@ -92,7 +92,7 @@ export function parseSetup(raw: string | null): Setup | null {
   if (!Array.isArray(buttons) || buttons.length > 64 || !buttons.every((b) => obj(b, ['deviceId', 'index', 'action']) && str(b.deviceId, ANY, 512) && int(b.index, 255) && action(b.action))) return null;
   if (!speech(d.speech) || !num(d.volume, 0, MAX_GAIN) || (d.tones !== undefined && !tones(d.tones))) return null;
   d.tones ??= { style: DEFAULT_SETUP.tones.style, sounds: { ...DEFAULT_SETUP.tones.sounds } };
-  (d.tones as Tones).bed ??= true; // saved before the bed switch
+  (d.tones as Tones).bed ??= false; // no key: the default (off); an explicit bed: true is honoured
   // Saved before the voice setting: Built-in, unless the user had chosen a system voice by name.
   const sp = d.speech as SpeechSetup;
   sp.mode ??= sp.voice === null ? 'builtin' : 'system';

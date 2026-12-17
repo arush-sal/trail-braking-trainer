@@ -33,7 +33,7 @@ export type ToneStyle = 'pulse' | 'continuous';
 export const TONE_STYLES: readonly ToneStyle[] = ['pulse', 'continuous'];
 /** bed: the position tone under the beeps (Pulse only). */
 export type Tones = { style: ToneStyle; sounds: BeepSounds; bed: boolean };
-export const DEFAULT_TONES: Tones = { style: 'pulse', sounds: DEFAULT_BEEPS, bed: true };
+export const DEFAULT_TONES: Tones = { style: 'pulse', sounds: DEFAULT_BEEPS, bed: false };
 
 type Voice = { osc: OscillatorNode; osc2: OscillatorNode; g2: GainNode; body: GainNode; rough: OscillatorNode; roughD: GainNode; pulse: GainNode; pul: OscillatorNode; pulD: GainNode; level: GainNode };
 

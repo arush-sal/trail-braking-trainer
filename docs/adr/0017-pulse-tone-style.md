@@ -27,8 +27,8 @@ whose repetition rate carries the input, in place of continuous tones.
   - a beep still sounding fades out in 5 ms before the first new beep.
 
   There is one position bed (primary only) and one steady tone. A
-  "Position tone under beeps" switch (Settings > Sound, on by default, saved as
-  `tones.bed`) turns the bed off. Alerts keep
+  "Position tone under beeps" switch (Settings > Sound, saved as `tones.bed`)
+  turns the bed on. It is off by default (see the amendment below). Alerts keep
   their own bus and may sound over the beeps.
 - **Scheduling.** Beeps are placed on the AudioContext clock with a 60 ms
   lookahead, driven by the existing update loop (never setInterval). Latency
@@ -52,6 +52,30 @@ whose repetition rate carries the input, in place of continuous tones.
   measured -20.1 LUFS for both. A peak limiter now sits before the output, for
   both styles. Ducking, stop() and silence() apply to the pulses: the last two
   cancel future beeps and fade within 15 ms.
+
+## Amendment: position tone off by default (2026-12-17)
+Owner request: the "Position tone under beeps" switch (the Pulse bed) defaults
+to OFF (R-010, R-014).
+- **Default and saved setups.** `DEFAULT_TONES.bed`, `PulseVoice.bed` and
+  setupStore's fill-in for a missing `tones.bed` are all `false`. A setup saved
+  with `bed: true` is honoured: the user chose it explicitly. A setup with no
+  `bed` key loads as off. Trade-off: the old default saved nothing (the bed was
+  on), so earlier users also fall back to off. That is intended.
+- **What is lost.** Without the bed, direction and level feedback between beeps
+  comes from the beeps alone (rate and over/under pitch), plus the steady
+  in-tolerance tone. This is the owner's choice; the switch turns the bed back
+  on.
+- **Loudness re-check.** The Pulse trim was matched with the bed on. Offline
+  renders of this engine (OfflineAudioContext in Chromium, mapping B on the
+  brake-release scene at +15 pp, default volume, 10 s, ffmpeg ebur128 integrated
+  loudness) measured bed on -26.0 LUFS, Classic continuous -25.9 LUFS, and
+  **bed off -30.5 LUFS, 4.5 LU quieter**. That exceeds the 3 LU tolerance, so
+  with the bed off the beeps are raised by the measured gap (`BED_OFF_GAIN` =
+  +4.5 dB, `PulseVoice`). Re-measured: bed off -26.0 LUFS (true peak -20.6
+  dBFS), bed on unchanged at -26.0 LUFS. The absolute numbers differ from the
+  -20.1 LUFS above (different render setup); the comparison within one setup
+  is what counts. Perception remains unverified until a listening test is
+  recorded in `docs/validation-log.md`.
 
 ## Consequences
 - The Dual/Deviation choice no longer changes what Pulse plays. It still

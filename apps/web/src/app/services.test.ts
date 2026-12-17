@@ -218,7 +218,7 @@ describe('saved setup (tbt.setup.v1)', () => {
     expect(m.has('tbt.setup.v1')).toBe(false);
     expect(a.bindings.list().keys).not.toContainEqual({ code: 'KeyK', action: 'start' });
     expect([a.announcer.style, a.announcer.radioBlipChosen, a.sonify.volume, a.setup.source]).toEqual(['engineer', false, 0.15, 'gamepad']);
-    expect(a.sonify.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' }, bed: true });
+    expect(a.sonify.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' }, bed: false });
     vi.useRealTimers();
   });
 
