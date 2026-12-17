@@ -146,6 +146,7 @@ describe('TrainView hero', () => {
     expect(retry.getAttribute('aria-keyshortcuts')).toBe('R');
     expect(retry.querySelector('kbd')!.textContent).toBe('R');
     expect(hero().getAllByRole('button').map((b) => b.textContent)).toEqual(expect.arrayContaining(['ResumeSpace', 'Retry roundR', 'StopEsc']));
+    expect(document.querySelector('.hero__keys')!.classList.contains('is-paused')).toBe(true); // the compact one-line row
     fireEvent.click(retry);
     expect(dispatched).toEqual(['retry']);
     for (const state of ['ACTIVE', 'COUNTDOWN', 'SOURCE_LOST', 'IDLE'] as const) {

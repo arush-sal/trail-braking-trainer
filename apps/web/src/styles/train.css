@@ -29,7 +29,10 @@
 @keyframes debrief-in { from { opacity: 0; transform: translateY(16px); } }
 @media (prefers-reduced-motion: reduce) { .debrief .metric { animation: none; } }
 .next a { color: var(--text); font-weight: 700; }
-.hero__keys { grid-area: keys; position: relative; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s3); max-width: 460px; }
+.hero__keys { grid-area: keys; position: relative; display: flex; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: var(--s3); max-width: 460px; }
+/* Paused: Resume, Retry round, Stop and More stay on one line (the hero, and the chart, never move on pause). */
+.hero__keys.is-paused .keycap--lg { min-width: 0; padding-inline: var(--s4); }
+.hero__keys.is-paused .hero__more .more__btn { padding-inline: var(--s2); }
 .hero__fail { position: absolute; top: calc(100% + var(--s2)); right: 0; width: max-content; max-width: 100%; text-align: right; font-size: var(--fs-label); font-weight: 700; color: var(--led-r); }
 .hero__alert { grid-area: alert; margin-top: var(--s6); display: flex; align-items: center; gap: var(--s3); padding: var(--s4) var(--s5); border-left: 3px solid var(--led-r); border-radius: var(--r-control); background: var(--led-r-tint); font-size: 17px; font-weight: 700; }
 .hero__outofview { grid-area: alert; margin-top: var(--s6); padding: var(--s4) var(--s5); border-left: 3px solid var(--led-a); border-radius: var(--r-control); background: var(--led-a-tint); font-size: 17px; font-weight: 700; }
@@ -184,7 +187,7 @@
 }
 @media (max-width: 900px) {
   .hero { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "say" "keys" "alert" "sound"; }
-  .hero__keys { justify-content: flex-start; max-width: none; margin-top: var(--s6); }
+  .hero__keys { flex-wrap: wrap; justify-content: flex-start; max-width: none; margin-top: var(--s6); }
   .hero__fail { position: static; text-align: left; flex-basis: 100%; }
   .work { grid-template-columns: minmax(0, 1fr); gap: var(--s6); }
   .inputs { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); column-gap: var(--s7); }

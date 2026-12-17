@@ -281,7 +281,7 @@ export function TrainView(p: TrainViewProps) {
             {p.hasResults && <p className="next">Results ready: <Link to="/history">open History</Link></p>}
           </div>
         </div>
-        <div className={idle ? 'hero__keys' : 'hero__keys is-running'}>
+        <div className={idle ? 'hero__keys' : stage === 'PAUSED' && can('retry') ? 'hero__keys is-running is-paused' : 'hero__keys is-running'}>
           {idle ? (
             <Button keycap="signal" keycapSize="lg" kbd={keys.start.kbd} aria-keyshortcuts={keys.start.aria} aria-disabled={!can('start')} onClick={() => run('start')}>Start</Button>
           ) : (

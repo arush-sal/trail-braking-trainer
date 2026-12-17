@@ -217,8 +217,8 @@ test('Retry round from the paused hero: "Retrying round 1.", Get ready, a fresh 
   await expect(page.getByText(/1 completed\./)).toBeVisible();
 });
 
-for (const [w, h] of [[390, 400], [1366, 657]] as const) {
-  test(`${w}x${h}: the chart does not move vertically from idle through the lead-in, countdown and active`, async ({ page }) => {
+for (const [w, h] of [[390, 400], [1366, 657], [1440, 900]] as const) {
+  test(`${w}x${h}: the chart does not move vertically from idle through the lead-in, countdown, active, paused and resumed`, async ({ page }) => {
     test.setTimeout(60_000);
     await page.setViewportSize({ width: w, height: h });
     // Every animation frame: the chart's layout position (document, so scrolling does not count) and the core state.
@@ -236,10 +236,19 @@ for (const [w, h] of [[390, 400], [1366, 657]] as const) {
     await start(page, { guided: true, drill: 'hold-brake-40', rounds: 1, countdown: 2 });
     await expect.poll(state(page), { timeout: 15_000 }).toBe('ACTIVE');
     await page.waitForTimeout(500);
+    // Pause and resume from the on-screen commands (the hero keys; on phones the sticky command bar).
+    const cmds = w > 640 ? hero(page) : page.getByRole('group', { name: 'Session commands' });
+    await cmds.getByRole('button', { name: /^Pause/ }).click();
+    await expect.poll(state(page)).toBe('PAUSED');
+    await expect(hero(page).getByRole('button', { name: /^Retry round/ })).toHaveCount(w > 640 ? 1 : 0); // phones: in More
+    await page.waitForTimeout(500);
+    await cmds.getByRole('button', { name: /^Resume/ }).click();
+    await expect.poll(state(page)).toBe('ACTIVE');
+    await page.waitForTimeout(300);
     const tops = await page.evaluate(() => (window as unknown as { __chartTops: { state: string; top: number }[] }).__chartTops);
     const idle = tops.filter((t) => t.state === 'IDLE').at(-1)!.top; // after the setup sheet closed
     const seen = new Set(tops.map((t) => t.state));
-    for (const st of ['PREPARE', 'COUNTDOWN', 'ACTIVE']) expect(seen, st).toContain(st);
+    for (const st of ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'PAUSED']) expect(seen, st).toContain(st);
     const moved = tops.filter((t) => t.state !== 'IDLE' && Math.abs(t.top - idle) > 4);
     expect(moved, `chart top at idle ${idle}`).toEqual([]);
   });
