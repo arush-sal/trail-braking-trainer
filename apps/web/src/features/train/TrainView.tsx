@@ -20,6 +20,7 @@ import { DeviationHeader, TrainChart, type TargetCurve } from './TrainChart';
 import { instruction, phaseAt, roundDurationMs, type ActiveConfig } from './instruction';
 import { INITIAL_CLOCK, debriefMetrics, deviation, overlapOf, restLeft, stageClock, valuesTable, type StageClock, type Values } from './live';
 import { createTrace, type Trace } from './trace';
+import type { ToneStyle } from '../../audio/sonify/SonifyEngine';
 
 const FAIL_NOTE_MS = 6000;
 /** The chart counts as out of view below this visible fraction, held this long (scroll jitter never pauses). */
@@ -116,6 +117,8 @@ export type TrainViewProps = {
   historyEl: HTMLElement | null;
   onResults: (has: boolean) => void;
   coreStatus: ReactNode;
+  /** Session tone style (the Guided audio hint under Pulse). */
+  toneStyle?: ToneStyle;
 };
 
 export function TrainView(p: TrainViewProps) {
@@ -329,7 +332,7 @@ export function TrainView(p: TrainViewProps) {
       {session ? (
         <SessionPanel
           runner={session.runner as SessionRunner} bridge={session.bridge} previewSamples={session.bridge.previewSamples}
-          resultsTarget={p.historyEl} onResults={onResults} coreStatus={p.coreStatus}
+          resultsTarget={p.historyEl} onResults={onResults} coreStatus={p.coreStatus} toneStyle={p.toneStyle}
         />
       ) : (
         <section className="nocore" aria-labelledby="session-h">

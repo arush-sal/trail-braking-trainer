@@ -12,6 +12,7 @@ import { DrillEditor, FieldError, errId, parseCoreError } from '../drills/DrillE
 import { Button, Disclosure, NumberStepper, SegmentedControl, Sheet, Switch } from '../../ui/components';
 import { SetupPreview, type PreviewSamples } from '../drills/SetupPreview';
 import { useDrillValidation } from '../drills/useDrillValidation';
+import type { ToneStyle } from '../../audio/sonify/SonifyEngine';
 
 // Freeform offers only the legal contiguous selections (spec 3.2); B+T is deliberately absent.
 const SELECTIONS: Axis[][] = LEGAL;
@@ -34,6 +35,8 @@ export type SessionPanelProps = {
   onResults?: (has: boolean, results?: SessionResults | null) => void;
   /** Core (WASM) status, shown under More options in the sheet. */
   coreStatus?: ReactNode;
+  /** The session tone style: under Pulse the Guided audio choice only applies to Classic continuous. */
+  toneStyle?: ToneStyle;
 };
 
 /**
@@ -42,7 +45,7 @@ export type SessionPanelProps = {
  * survives closing the sheet and navigation; the runner is configured whether the sheet is open or not.
  * Results are fetched once per finished round and portalled into History.
  */
-export const SessionPanel = memo(function SessionPanel({ runner, bridge, previewSamples, resultsTarget, onResults, coreStatus }: SessionPanelProps) {
+export const SessionPanel = memo(function SessionPanel({ runner, bridge, previewSamples, resultsTarget, onResults, coreStatus, toneStyle }: SessionPanelProps) {
   const presets = useMemo(() => bridge.presets(), [bridge]);
   const defaults = presets.session ?? {};
   const [mode, setMode] = useState<'freeform' | 'guided'>('freeform');
@@ -165,6 +168,7 @@ export const SessionPanel = memo(function SessionPanel({ runner, bridge, preview
         <div className="sheet__group">
           <h3 className="sheet__h">Sound</h3>
           <SegmentedControl legend="Guided audio" name="audio" value={audio} onChange={setAudio} options={[{ value: 'dual', label: AUDIO_LABEL.dual }, { value: 'deviation', label: AUDIO_LABEL.deviation }]} />
+          {toneStyle === 'pulse' && <p className="hint">Pulse uses Classic deviation beeps. This choice is for Classic continuous.</p>}
           <Switch label="Spoken feedback" checked={spoken} onChange={setSpoken} />
         </div>
         <div className="sheet__group">

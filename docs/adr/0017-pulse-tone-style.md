@@ -15,7 +15,9 @@ whose repetition rate carries the input, in place of continuous tones.
 - **Mapping.** Timed guided drills (both the Dual and Deviation choices) use
   mapping B: Classic deviation as beeps. That means the same error-to-rate
   formula (`deviationRate`), the higher pitch over the target and the lower
-  pitch under it, and a steady tone inside tolerance. Self-paced drills keep
+  pitch under it, and a steady tone inside tolerance. While Pulse is the style,
+  the Change session sheet says the Guided audio choice is for Classic
+  continuous only. The choice still works for Classic continuous. Self-paced drills keep
   the end-state cue, played as beeps. Freeform uses mapping A, where the rate
   follows the input value.
 - **Primary only, no overlap (R-011).** Only the primary channel (the newest
@@ -24,7 +26,9 @@ whose repetition rate carries the input, in place of continuous tones.
   - beeps scheduled ahead for the old channel are cancelled;
   - a beep still sounding fades out in 5 ms before the first new beep.
 
-  There is one position bed (primary only) and one steady tone. Alerts keep
+  There is one position bed (primary only) and one steady tone. A
+  "Position tone under beeps" switch (Settings > Sound, on by default, saved as
+  `tones.bed`) turns the bed off. Alerts keep
   their own bus and may sound over the beeps.
 - **Scheduling.** Beeps are placed on the AudioContext clock with a 60 ms
   lookahead, driven by the existing update loop (never setInterval). Latency
@@ -33,9 +37,14 @@ whose repetition rate carries the input, in place of continuous tones.
   - big rate jumps bypass smoothing;
   - an over/under flip retriggers at once;
   - entering tolerance cancels the beeps already scheduled and brings up the
-    steady tone within 20 ms.
+    steady tone within 20 ms;
+  - at every rate, a beep ends at least 10 ms before the next one starts. When
+    the rate speeds up mid-beep (for example a long 1.5 Hz gate), the sounding
+    beep fades out in 5 ms.
 - **Sounds.** Brake uses Classic gate, steering Wood tick and throttle Engine
-  pop. Each channel can pick any palette sound and preview it. All sounds are
+  pop. Each channel can pick any palette sound and preview it. A new preview
+  replaces the one playing. stop(), silence() and any style or sound change
+  cancel it as well. All sounds are
   synthesised (oscillators, filters and a generated noise buffer), so there
   are no fetches, worklets or CSP changes.
 - **Level.** The pulse output is trimmed to match the level of Classic

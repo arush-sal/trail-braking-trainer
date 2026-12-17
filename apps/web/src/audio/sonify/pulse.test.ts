@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fakeCtx, type FakeNode } from './fakeCtx';
 import { ABOVE_HZ, BELOW_HZ, DEFAULT_CONFIG, IN_TOL_HZ, PULSE_CH, ScenePlanner, deviationRate, pulseScene, pulseSpec, valueRate, type PulseSpec } from './plan';
-import { PulseVoice, PULSE_LOOKAHEAD } from './PulseVoice';
+import { PulseVoice, PULSE_LOOKAHEAD, PULSE_MIN_GAP } from './PulseVoice';
 import { BEEP_IDS, DEFAULT_BEEPS, SOUNDS } from './beeps';
 import type { AudioScene } from './types';
 
@@ -147,6 +147,33 @@ describe('PulseVoice', () => {
     expect(next).toHaveLength(1);
     expect(next[0]!.freq).toBe(BELOW_HZ);
     expect(next[0]!.t - t).toBeLessThan(0.015);
+  });
+  it('a rate jump mid-gate shortens the sounding beep: envelopes never overlap, a gap always remains', () => {
+    const { v, run } = rig();
+    run(1, 1.1, { ...B, rate: 1.5 }); // a 1.5 Hz gate beep: 333 ms long
+    run(1.1, 2, { ...B, rate: 10 });
+    const bs = v.beeps;
+    expect(bs[0]!.end).toBeLessThan(1.2);
+    for (let i = 1; i < bs.length; i++) expect(bs[i]!.t - bs[i - 1]!.end).toBeGreaterThanOrEqual(PULSE_MIN_GAP - 1e-9);
+  });
+  it('every sound keeps a gap between beeps at every rate', () => {
+    for (const snd of BEEP_IDS) for (const rate of [1.5, 4, 10, 16]) {
+      const { v, run } = rig();
+      v.sounds = { brake: snd, steering: snd, throttle: snd };
+      run(1, 2, { ...B, rate });
+      const bs = v.beeps;
+      for (let i = 1; i < bs.length; i++) expect(bs[i]!.t - bs[i - 1]!.end, `${snd} @ ${rate} Hz`).toBeGreaterThanOrEqual(PULSE_MIN_GAP - 1e-9);
+    }
+  });
+  it('bed off: the position tone stays silent while the beeps play', () => {
+    const { v, run } = rig();
+    v.bed = false;
+    run(1, 1.5, B);
+    expect((v.bedGain as unknown as FakeNode).gain.value).toBe(0);
+    expect(v.beeps.length).toBeGreaterThan(0);
+    v.bed = true;
+    run(1.5, 1.6, B);
+    expect((v.bedGain as unknown as FakeNode).gain.value).toBeCloseTo(B.bedGain);
   });
   it('large rate jumps bypass smoothing; the next beep follows the live rate', () => {
     const { v, run } = rig();

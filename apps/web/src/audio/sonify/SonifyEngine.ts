@@ -5,7 +5,7 @@ import type { CtxLike, EngineState } from '../synth/ToneEngine';
 import type { Axis } from '../../input/types';
 import { ALERT_SPECS, EARCON_SPEC, PULSE_CH, ScenePlanner, VOICE_IDS, pulseScene, pulseSpec, type SonifyConfig, type VoiceId, type VoiceParams } from './plan';
 import { DEFAULT_BEEPS, SOUNDS, type BeepId, type BeepSounds } from './beeps';
-import { PULSE_TRIM, PulseVoice, type Beep } from './PulseVoice';
+import { PULSE_TRIM, PulseVoice, cutBeeps, type Beep } from './PulseVoice';
 import type { AudioAlert, AudioScene } from './types';
 import type { AlertSpec } from './plan';
 
@@ -24,14 +24,16 @@ const TEST_TONE: AlertSpec = { wave: 'sine', gain: 0.8, notes: [{ freq: 440, atM
 const EARCON_GAP = 0.03; // s of silence between a sounding alert and the radio blip
 const PREVIEW_BEEPS = 4;
 const PREVIEW_HZ = 4;
+const PREVIEW_CUT = 0.005; // s: a replaced preview fades out this fast
 
 /** The AudioContext surface the session engine uses (injectable for tests). */
 export type SonifyCtx = CtxLike & Pick<AudioContext, 'sampleRate' | 'createBiquadFilter' | 'createStereoPanner' | 'createDynamicsCompressor' | 'createBuffer' | 'createBufferSource'>;
 /** Tone style: Pulse (beeps, default) or Classic continuous. */
 export type ToneStyle = 'pulse' | 'continuous';
 export const TONE_STYLES: readonly ToneStyle[] = ['pulse', 'continuous'];
-export type Tones = { style: ToneStyle; sounds: BeepSounds };
-export const DEFAULT_TONES: Tones = { style: 'pulse', sounds: DEFAULT_BEEPS };
+/** bed: the position tone under the beeps (Pulse only). */
+export type Tones = { style: ToneStyle; sounds: BeepSounds; bed: boolean };
+export const DEFAULT_TONES: Tones = { style: 'pulse', sounds: DEFAULT_BEEPS, bed: true };
 
 type Voice = { osc: OscillatorNode; osc2: OscillatorNode; g2: GainNode; body: GainNode; rough: OscillatorNode; roughD: GainNode; pulse: GainNode; pul: OscillatorNode; pulD: GainNode; level: GainNode };
 
@@ -46,6 +48,7 @@ export class SonifyEngine {
   private voices = new Map<VoiceId, Voice>();
   private pulse: PulseVoice | null = null;
   private tone: Tones = { ...DEFAULT_TONES, sounds: { ...DEFAULT_BEEPS } };
+  private preview: Beep[] = [];
   private vol = DEFAULT_GAIN;
   private muted = false;
   private lastNow = NaN;
@@ -103,19 +106,20 @@ export class SonifyEngine {
     this.emit();
   }
 
-  get tones(): Tones { return { style: this.tone.style, sounds: { ...this.tone.sounds } }; }
+  get tones(): Tones { return { ...this.tone, sounds: { ...this.tone.sounds } }; }
   /** Change style or beep sounds: voices are rebuilt on the same AudioContext (no new user gesture). */
   setTones(t: Partial<Tones>) {
-    const next: Tones = { style: t.style ?? this.tone.style, sounds: { ...this.tone.sounds, ...t.sounds } };
+    const next: Tones = { style: t.style ?? this.tone.style, sounds: { ...this.tone.sounds, ...t.sounds }, bed: t.bed ?? this.tone.bed };
     if (JSON.stringify(next) === JSON.stringify(this.tone)) return;
-    const restyle = next.style !== this.tone.style;
+    const restyle = next.style !== this.tone.style, resound = JSON.stringify(next.sounds) !== JSON.stringify(this.tone.sounds);
     this.tone = next;
-    if (this.pulse && !restyle) { this.pulse.sounds = { ...next.sounds }; return; }
+    if (this.ctx && (restyle || resound)) this.cancelPreview(STOP_S);
+    if (this.pulse && !restyle) { this.pulse.sounds = { ...next.sounds }; this.pulse.bed = next.bed; return; }
     if (this.ctx && !this.disposed) { this.teardown(); this.build(); }
   }
   private build() {
     const c = this.ctx!;
-    if (this.tone.style === 'pulse') this.pulse = new PulseVoice(c, this.duckNode!, { ...this.tone.sounds });
+    if (this.tone.style === 'pulse') { this.pulse = new PulseVoice(c, this.duckNode!, { ...this.tone.sounds }); this.pulse.bed = this.tone.bed; }
     else for (const id of VOICE_IDS) this.voices.set(id, this.makeVoice(c, this.duckNode!));
   }
   private teardown() {
@@ -132,13 +136,22 @@ export class SonifyEngine {
   /** Settings preview: a few beeps of `sound` at the channel's pitch on the session context. False while locked. */
   previewBeeps(ch: Axis, sound: BeepId): boolean {
     if (!this.ctx || !this.duckNode || this.disposed) return false;
-    const c = this.ctx, s = SOUNDS[sound], out = c.createGain();
+    this.cancelPreview(PREVIEW_CUT); // a new preview replaces the old one
+    const c = this.ctx, s = SOUNDS[sound], out = c.createGain(), t0 = c.currentTime + PREVIEW_CUT + 0.005;
     out.gain.value = PULSE_TRIM; out.connect(this.duckNode);
-    let end = 0;
-    for (let i = 0; i < PREVIEW_BEEPS; i++) end = s.play(c, out, c.currentTime + 0.01 + i / PREVIEW_HZ, PULSE_CH[ch].f, PULSE_CH[ch].g * s.g, 1 / PREVIEW_HZ);
-    setTimeout(() => out.disconnect(), Math.ceil((end - c.currentTime) * 1000) + 100);
+    const beeps: Beep[] = [];
+    for (let i = 0; i < PREVIEW_BEEPS; i++) {
+      const node = c.createGain(), t = t0 + i / PREVIEW_HZ;
+      node.connect(out);
+      beeps.push({ ch, t, end: s.play(c, node, t, PULSE_CH[ch].f, PULSE_CH[ch].g * s.g, 1 / PREVIEW_HZ), freq: PULSE_CH[ch].f, node });
+    }
+    this.preview = beeps;
+    setTimeout(() => out.disconnect(), Math.ceil((beeps.at(-1)!.end - c.currentTime) * 1000) + 100);
     return true;
   }
+  /** The current preview's beeps (tests). */
+  previewLog(): Omit<Beep, 'node' | 'dead'>[] { return this.preview.map(({ ch, t, end, freq }) => ({ ch, t, end, freq })); }
+  private cancelPreview(f: number) { if (this.ctx) cutBeeps(this.preview, this.ctx.currentTime, f); }
 
   private makeVoice(c: CtxLike, out: GainNode): Voice {
     const o = () => c.createOscillator(), g = () => c.createGain();
@@ -251,6 +264,7 @@ export class SonifyEngine {
   silence() {
     if (!this.ctx) return;
     this.pulse?.halt(this.ctx.currentTime);
+    this.cancelPreview(STOP_S);
     for (const v of this.voices.values()) v.level.gain.setTargetAtTime(0, this.ctx.currentTime, TC);
   }
 
@@ -259,6 +273,7 @@ export class SonifyEngine {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.pulse?.halt(t);
+    this.cancelPreview(STOP_S);
     for (const v of this.voices.values()) {
       const g = v.level.gain;
       g.cancelScheduledValues(t);

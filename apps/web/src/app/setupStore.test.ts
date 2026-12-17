@@ -16,7 +16,7 @@ const full: Setup = {
   buttons: [{ deviceId: brake.deviceId, index: 3, action: 'skip' }],
   speech: { enabled: { instructions: false, countdown: true, roundSummary: true, sessionSummary: false }, style: 'plain', radioBlip: true, rate: 1.2, voice: 'Daniel', allowNetwork: true, mode: 'screenreader' },
   volume: 0.2,
-  tones: { style: 'continuous', sounds: { brake: 'glass', steering: 'click', throttle: 'sensor' } },
+  tones: { style: 'continuous', sounds: { brake: 'glass', steering: 'click', throttle: 'sensor' }, bed: false },
 };
 
 beforeEach(() => vi.useFakeTimers());
@@ -50,7 +50,8 @@ describe('parseSetup (strict: anything bad, unknown or old is ignored, never thr
     ['unknown tone style', JSON.stringify({ ...full, tones: { ...full.tones, style: 'wobble' } })],
     ['unknown beep sound', JSON.stringify({ ...full, tones: { ...full.tones, sounds: { ...full.tones.sounds, brake: 'cowbell' } } })],
     ['missing channel sound', JSON.stringify({ ...full, tones: { style: 'pulse', sounds: { brake: 'gate', steering: 'wood' } } })],
-    ['extra tones key', JSON.stringify({ ...full, tones: { ...full.tones, bed: false } })],
+    ['extra tones key', JSON.stringify({ ...full, tones: { ...full.tones, wobble: true } })],
+    ['non-boolean bed', JSON.stringify({ ...full, tones: { ...full.tones, bed: 'yes' } })],
   ])('rejects %s', (_, raw) => {
     expect(parseSetup(raw as string | null)).toBeNull();
   });
@@ -69,9 +70,13 @@ describe('tones migration (setups saved before the Pulse style)', () => {
   it('a setup without tones loads as Pulse with the owner beep sounds', () => {
     const rest: Partial<Setup> = { ...full };
     delete rest.tones;
-    expect(parseSetup(JSON.stringify(rest))!.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' } });
+    expect(parseSetup(JSON.stringify(rest))!.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' }, bed: true });
   });
-  it('the default setup is Pulse with the owner defaults', () => expect(DEFAULT_SETUP.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' } }));
+  it('tones saved before the bed switch keep the bed on', () => {
+    const t = parseSetup(JSON.stringify({ ...full, tones: { style: 'pulse', sounds: full.tones.sounds } }))!.tones;
+    expect(t).toEqual({ style: 'pulse', sounds: full.tones.sounds, bed: true });
+  });
+  it('the default setup is Pulse with the owner defaults', () => expect(DEFAULT_SETUP.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' }, bed: true }));
 });
 
 describe('createSetupStore', () => {

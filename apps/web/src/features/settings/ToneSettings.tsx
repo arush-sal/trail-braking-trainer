@@ -4,7 +4,7 @@ import { useId } from 'react';
 import { BEEP_IDS, SOUNDS, type BeepId } from '../../audio/sonify/beeps';
 import type { SonifyEngine, ToneStyle, Tones } from '../../audio/sonify/SonifyEngine';
 import type { Axis } from '../../input/types';
-import { Button, SegmentedControl } from '../../ui/components';
+import { Button, SegmentedControl, Switch } from '../../ui/components';
 
 const STYLES: { value: ToneStyle; label: string }[] = [{ value: 'pulse', label: 'Pulse' }, { value: 'continuous', label: 'Classic continuous' }];
 const CHANNELS: [Axis, string][] = [['brake', 'Brake'], ['steering', 'Steering'], ['throttle', 'Throttle']];
@@ -34,6 +34,7 @@ export function ToneSettings({ sonify, setTones }: { sonify: SonifyEngine; setTo
               <Button variant="outline" aria-label={`Preview ${a}`} onClick={() => void preview(a)}>Preview</Button>
             </div>
           ))}
+          <Switch label="Position tone under beeps" checked={t.bed} onChange={(bed) => setTones({ bed })} />
         </div>
       )}
     </section>

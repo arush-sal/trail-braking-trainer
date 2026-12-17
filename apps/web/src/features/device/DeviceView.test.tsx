@@ -257,12 +257,17 @@ describe('DeviceView', () => {
     await act(async () => { fireEvent.click(sheet.getByRole('button', { name: 'Preview steering' })); });
     expect(svc.sonify.state).toBe('running'); // the click is the gesture that enables sound
     expect(preview).toHaveBeenCalledWith('steering', 'glass');
+    const bed = sheet.getByRole('switch', { name: 'Position tone under beeps' });
+    expect(bed.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(bed);
+    expect(svc.sonify.tones.bed).toBe(false);
     fireEvent.click(within(style).getByRole('radio', { name: 'Classic continuous' }));
     expect(svc.sonify.tones.style).toBe('continuous');
     expect(lastSound!.sonifyCheck.tones.style).toBe('continuous');
     expect(sheet.queryByLabelText('Steering beep sound')).toBeNull(); // beeps only matter in Pulse
+    expect(sheet.queryByRole('switch', { name: 'Position tone under beeps' })).toBeNull();
     tick(400);
-    expect(JSON.parse(localStorage.getItem('tbt.setup.v1') ?? 'null')?.tones).toEqual({ style: 'continuous', sounds: { brake: 'gate', steering: 'glass', throttle: 'pop' } });
+    expect(JSON.parse(localStorage.getItem('tbt.setup.v1') ?? 'null')?.tones).toEqual({ style: 'continuous', sounds: { brake: 'gate', steering: 'glass', throttle: 'pop' }, bed: false });
   });
 
   it('Test tone while locked enables sound and plays in one click', async () => {

@@ -44,7 +44,7 @@ export const DEFAULT_SETUP: Setup = {
   buttons: [],
   speech: { enabled: { instructions: true, countdown: true, roundSummary: true, sessionSummary: true }, style: 'engineer', radioBlip: null, rate: 1, voice: null, allowNetwork: false, mode: 'builtin' },
   volume: DEFAULT_GAIN,
-  tones: { style: DEFAULT_TONES.style, sounds: { ...DEFAULT_TONES.sounds } },
+  tones: { ...DEFAULT_TONES, sounds: { ...DEFAULT_TONES.sounds } },
 };
 
 type O = Record<string, unknown>;
@@ -71,7 +71,7 @@ const speech = (s: unknown): s is SpeechSetup =>
   && num(s.rate, 0.5, 2) && (s.voice === null || str(s.voice, ANY, 256)) && bool(s.allowNetwork);
 
 const tones = (t: unknown): t is Tones =>
-  obj(t, ['style', 'sounds']) && TONE_STYLES.includes(t.style as ToneStyle)
+  obj(t, ['style', 'sounds'], ['bed']) && TONE_STYLES.includes(t.style as ToneStyle) && (t.bed === undefined || bool(t.bed))
   && obj(t.sounds, ['brake', 'steering', 'throttle']) && Object.values(t.sounds as O).every(isBeepId);
 
 /** The saved setup, or null for anything missing, malformed, unknown or from another version. Never throws. */
@@ -89,6 +89,7 @@ export function parseSetup(raw: string | null): Setup | null {
   if (!Array.isArray(buttons) || buttons.length > 64 || !buttons.every((b) => obj(b, ['deviceId', 'index', 'action']) && str(b.deviceId, ANY, 512) && int(b.index, 255) && action(b.action))) return null;
   if (!speech(d.speech) || !num(d.volume, 0, MAX_GAIN) || (d.tones !== undefined && !tones(d.tones))) return null;
   d.tones ??= { style: DEFAULT_SETUP.tones.style, sounds: { ...DEFAULT_SETUP.tones.sounds } };
+  (d.tones as Tones).bed ??= true; // saved before the bed switch
   // Saved before the voice setting: Built-in, unless the user had chosen a system voice by name.
   const sp = d.speech as SpeechSetup;
   sp.mode ??= sp.voice === null ? 'builtin' : 'system';

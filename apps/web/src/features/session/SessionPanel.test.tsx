@@ -57,6 +57,20 @@ describe('SessionPanel', () => {
     expect(f.setups.at(-1)).toMatchObject({ name: 'Full trail brake', audioMode: 'deviation', config: { drill: { rounds: 2, restMs: 5000, controls: ['brake', 'steering', 'throttle'] } } });
   });
 
+  it('Guided audio applies to Classic continuous only: under Pulse a hint says so, and the choice still works', () => {
+    vi.useFakeTimers();
+    const f = fakes();
+    const { rerender } = render(<SessionPanel runner={f.runner} bridge={f.bridge} toneStyle="pulse" />);
+    open();
+    expect(screen.getByText('Pulse uses Classic deviation beeps. This choice is for Classic continuous.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Guided' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Deviation' }));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(f.setups.at(-1)).toMatchObject({ audioMode: 'deviation' });
+    rerender(<SessionPanel runner={f.runner} bridge={f.bridge} toneStyle="continuous" />);
+    expect(screen.queryByText(/Pulse uses Classic deviation beeps/)).toBeNull();
+  });
+
   it('lists every preset as "name (timing, controls)" in the Drill select', () => {
     const f = fakes();
     render(<SessionPanel runner={f.runner} bridge={f.bridge} />);

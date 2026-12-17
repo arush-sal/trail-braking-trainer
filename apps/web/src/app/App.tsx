@@ -309,7 +309,7 @@ export function App() {
             session={session} snap={snap} values={view ?? NO_VALUES} getLatestFrame={getLatestFrame} bindings={svc.bindings}
             audioState={audioState} audioInterrupted={svc.sonify.interrupted} onEnableSound={() => void svc.sonify.unlock()}
             visible={path === '/train'} hasResults={hasResults} historyEl={historyEl} onResults={setHasResults}
-            coreStatus={coreStatus}
+            coreStatus={coreStatus} toneStyle={svc.sonify.tones.style}
           />
         </View>
 

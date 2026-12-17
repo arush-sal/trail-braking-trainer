@@ -9,6 +9,8 @@ import type { SonifyCtx } from './SonifyEngine';
 export const PULSE_LOOKAHEAD = 0.06; // s scheduled ahead: the staleness floor of every beep
 const LEAD = 0.008; // s: the earliest a new beep starts (after a 5 ms cut of the previous one)
 const CUT = 0.005; // s: fade of a sounding beep when another channel takes over or the pitch flips
+/** Minimum silence between two beeps, at every rate (a sounding beep is shortened to keep it). */
+export const PULSE_MIN_GAP = 0.01;
 const HALT = 0.015; // s: stop()/silence() fade
 const RATE_TAU = 0.08; // s: rate smoothing, bypassed on big jumps
 const JUMP = 1.5; // rate ratio that bypasses smoothing
@@ -26,6 +28,8 @@ export type Beep = { ch: Axis; t: number; end: number; freq: number; node: GainN
 
 export class PulseVoice {
   readonly beeps: Beep[] = [];
+  /** Position bed under the beeps (Settings > Sound, on by default). */
+  bed = true;
   readonly steadyGain: GainNode;
   readonly bedGain: GainNode;
   private out: GainNode;
@@ -54,7 +58,7 @@ export class PulseVoice {
     this.lastNow = now;
     this.glide(this.steadyGain.gain, s.steady, now);
     if (s.bed !== null) this.bedO.frequency.setTargetAtTime(s.bed, now, 0.015);
-    this.glide(this.bedGain.gain, s.bed === null ? 0 : s.bedGain, now);
+    this.glide(this.bedGain.gain, s.bed === null || !this.bed ? 0 : s.bedGain, now);
     this.pan.pan.setTargetAtTime(s.pan, now, 0.02);
 
     if (s.ch !== this.ch) { this.cut(now, CUT); this.reset(); this.ch = s.ch; }
@@ -70,6 +74,7 @@ export class PulseVoice {
     let t = this.last === null ? now + LEAD : Math.max(this.last + 1 / this.rate, now + LEAD);
     const sound = SOUNDS[this.sounds[s.ch]];
     while (t < now + PULSE_LOOKAHEAD) {
+      t = this.makeRoom(t, now);
       const node = this.c.createGain();
       node.connect(this.pan);
       const end = sound.play(this.c, node, t, s.freq, s.gain * sound.g, 1 / this.rate);
@@ -102,19 +107,33 @@ export class PulseVoice {
   private glide(p: AudioParam, v: number, now: number) {
     if (this.targets.get(p) !== v) { this.targets.set(p, v); p.setTargetAtTime(v, now, TC_ON); }
   }
+  /** The previous beep (rate sped up, or a long gate) must end PULSE_MIN_GAP before `t`: fade it out over CUT. Returns the onset to use. */
+  private makeRoom(t: number, now: number) {
+    const prev = this.beeps.at(-1);
+    if (!prev || prev.end <= t - PULSE_MIN_GAP) return t;
+    const endAt = Math.max(t - PULSE_MIN_GAP, now + CUT, prev.t + CUT);
+    fade(prev, Math.max(now, prev.t, endAt - CUT), endAt);
+    return Math.max(t, endAt + PULSE_MIN_GAP);
+  }
   private reset() { this.last = null; this.rate = 0; this.freq = null; }
   /** Future beeps are disconnected (never heard); a sounding one fades out by now+fade. */
-  private cut(now: number, fade: number) {
-    for (const b of this.beeps) {
-      if (b.dead || b.end <= now) continue;
-      if (b.t >= now) { b.node.disconnect(); b.dead = true; continue; }
-      const g = b.node.gain;
-      g.cancelScheduledValues(now); g.setValueAtTime(1, now); g.linearRampToValueAtTime(0, now + fade);
-      b.end = Math.min(b.end, now + fade);
-    }
-    for (let i = this.beeps.length - 1; i >= 0; i--) if (this.beeps[i]!.dead) this.beeps.splice(i, 1);
-  }
+  private cut(now: number, f: number) { cutBeeps(this.beeps, now, f); }
   private prune(now: number) {
     while (this.beeps.length && (this.beeps[0]!.end < now - KEEP || this.beeps.length > MAX_BEEPS)) this.beeps.shift()!.node.disconnect();
   }
+}
+
+/** Fade a beep's own gain from `from` to 0 at `to` (its envelope then ends at `to`). */
+function fade(b: Beep, from: number, to: number) {
+  const g = b.node.gain;
+  g.cancelScheduledValues(from); g.setValueAtTime(1, from); g.linearRampToValueAtTime(0, to);
+  b.end = Math.min(b.end, to);
+}
+/** Cancel beeps: future ones are disconnected (never heard) and dropped; a sounding one fades out by now+f. */
+export function cutBeeps(beeps: Beep[], now: number, f: number) {
+  for (const b of beeps) {
+    if (b.end <= now) continue;
+    if (b.t >= now) { b.node.disconnect(); b.dead = true; } else fade(b, now, now + f);
+  }
+  for (let i = beeps.length - 1; i >= 0; i--) if (beeps[i]!.dead) beeps.splice(i, 1);
 }

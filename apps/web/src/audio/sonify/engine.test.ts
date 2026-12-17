@@ -247,7 +247,7 @@ describe('Pulse style (default)', () => {
     return { f, e, run, master: f.nodes[1]!, duck: f.nodes[2]!, bus: f.nodes[3]!, made: () => made, resumed: () => resumed };
   }
   it('is the default, with the owner beep sounds', () => {
-    expect(new SonifyEngine(() => fakeCtx().ctx).tones).toEqual({ style: 'pulse', sounds: DEFAULT_BEEPS });
+    expect(new SonifyEngine(() => fakeCtx().ctx).tones).toEqual({ style: 'pulse', sounds: DEFAULT_BEEPS, bed: true });
   });
   it('a limiter sits between the master and the output', async () => {
     const { f, master } = await pulse();
@@ -321,6 +321,34 @@ describe('Pulse style (default)', () => {
     const oscs = f.nodes.slice(n0).filter((n) => n.kind === 'osc');
     expect(oscs.length).toBeGreaterThanOrEqual(3);
     expect(oscs.every((o) => o.type === 'triangle' && o.reaches(master))).toBe(true);
+  });
+  it('a preview is cancelled by stop(), silence(), a tones change and a new preview (which replaces it, no overlap)', async () => {
+    for (const how of ['stop', 'silence', 'tones'] as const) {
+      const { e, f } = await pulse();
+      e.previewBeeps('brake', 'gate');
+      f.raw.currentTime += 0.3; // second beep sounding, two still to come
+      const t = f.raw.currentTime;
+      if (how === 'tones') e.setTones({ sounds: { ...DEFAULT_BEEPS, brake: 'wood' } }); else e[how]();
+      expect(e.previewLog().filter((b) => b.t > t)).toHaveLength(0);
+      for (const b of e.previewLog()) expect(b.end).toBeLessThanOrEqual(t + 0.015 + 1e-9);
+    }
+    const { e, f } = await pulse();
+    e.previewBeeps('brake', 'gate');
+    f.raw.currentTime += 0.3;
+    e.previewBeeps('steering', 'wood');
+    const log = e.previewLog();
+    expect(log.filter((b) => b.ch === 'brake' && b.t > f.raw.currentTime)).toHaveLength(0);
+    for (let i = 1; i < log.length; i++) expect(log[i]!.t).toBeGreaterThanOrEqual(log[i - 1]!.end);
+    expect(log.filter((b) => b.ch === 'steering')).toHaveLength(4);
+  });
+  it('bed switch: tones.bed (default on) reaches the pulse voice without a rebuild', async () => {
+    const { e, f, run } = await pulse();
+    expect(e.tones.bed).toBe(true);
+    const n = f.nodes.length;
+    e.setTones({ bed: false });
+    run(1, 1.5, (t) => dev(0.45, 0.3, t * 1000));
+    expect(f.nodes.slice(n).filter((x) => x.kind === 'osc' && x.started[0] === 0)).toHaveLength(0); // no rebuild
+    expect(e.tones.bed).toBe(false);
   });
   it('dispose stops the pulse voice', async () => {
     const { e, f } = await pulse();

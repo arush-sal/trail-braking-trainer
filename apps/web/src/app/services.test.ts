@@ -129,7 +129,7 @@ describe('saved setup (tbt.setup.v1)', () => {
     a.announcer.setVoiceMode('screenreader');
     a.sonify.setVolume(0.2);
     a.setup.changed();
-    a.setup.setTones({ style: 'continuous', sounds: { brake: 'glass', steering: 'wood', throttle: 'pop' } });
+    a.setup.setTones({ style: 'continuous', sounds: { brake: 'glass', steering: 'wood', throttle: 'pop' }, bed: false });
     a.setup.setSource('gt7');
     a.setup.setMappings({ brake: mapping });
     vi.advanceTimersByTime(400);
@@ -142,7 +142,7 @@ describe('saved setup (tbt.setup.v1)', () => {
     expect(b.announcer.voiceMode).toBe('screenreader');
     expect(b.announcer.radioBlipChosen).toBe(false); // never toggled: still follows the style
     expect(b.sonify.volume).toBe(0.2);
-    expect(b.sonify.tones).toEqual({ style: 'continuous', sounds: { brake: 'glass', steering: 'wood', throttle: 'pop' } });
+    expect(b.sonify.tones).toEqual({ style: 'continuous', sounds: { brake: 'glass', steering: 'wood', throttle: 'pop' }, bed: false });
     expect(b.setup.source).toBe('gt7');
     expect(b.setup.saved?.mappings).toEqual({ brake: mapping });
     vi.useRealTimers();
@@ -212,7 +212,7 @@ describe('saved setup (tbt.setup.v1)', () => {
     expect(m.has('tbt.setup.v1')).toBe(false);
     expect(a.bindings.list().keys).not.toContainEqual({ code: 'KeyK', action: 'start' });
     expect([a.announcer.style, a.announcer.radioBlipChosen, a.sonify.volume, a.setup.source]).toEqual(['engineer', false, 0.15, 'gamepad']);
-    expect(a.sonify.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' } });
+    expect(a.sonify.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' }, bed: true });
     vi.useRealTimers();
   });
 
