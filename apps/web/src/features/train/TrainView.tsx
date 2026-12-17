@@ -270,8 +270,11 @@ export function TrainView(p: TrainViewProps) {
               {debrief.map((m) => <div key={m.label} className="metric"><dt>{m.label}</dt><dd>{m.value}<small> {m.unit}</small></dd></div>)}
             </dl>
           )}
-          {say.next && <p className="next">Next: {say.next.charAt(0).toLowerCase() + say.next.slice(1)}</p>}
-          {p.hasResults && <p className="next">Results ready: <Link to="/history">open History</Link></p>}
+          {/* Always rendered: the line's space is kept when it is empty, so the chart never moves at Start. */}
+          <div className="hero__next">
+            {say.next && <p className="next">Next: {say.next.charAt(0).toLowerCase() + say.next.slice(1)}</p>}
+            {p.hasResults && <p className="next">Results ready: <Link to="/history">open History</Link></p>}
+          </div>
         </div>
         <div className={idle ? 'hero__keys' : 'hero__keys is-running'}>
           {idle ? (

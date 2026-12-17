@@ -153,6 +153,34 @@ test('P opens and closes the Change session sheet (also from inside it); it is n
   expect(await page.evaluate(() => window.__tbtTest!.snapshot()?.state ?? 'IDLE')).toBe('IDLE');
 });
 
+for (const [w, h] of [[390, 400], [1366, 657]] as const) {
+  test(`${w}x${h}: the chart does not move vertically from idle through the lead-in, countdown and active`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.setViewportSize({ width: w, height: h });
+    // Every animation frame: the chart's layout position (document, so scrolling does not count) and the core state.
+    await page.addInitScript(() => {
+      const out: { state: string; top: number }[] = [];
+      (window as unknown as { __chartTops: typeof out }).__chartTops = out;
+      const tick = () => {
+        const c = document.querySelector('.chartp');
+        const s = window.__tbtTest?.snapshot()?.state;
+        if (c && s) out.push({ state: s, top: Math.round(c.getBoundingClientRect().top + scrollY) });
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await start(page, { guided: true, drill: 'hold-brake-40', rounds: 1, countdown: 2 });
+    await expect.poll(state(page), { timeout: 15_000 }).toBe('ACTIVE');
+    await page.waitForTimeout(500);
+    const tops = await page.evaluate(() => (window as unknown as { __chartTops: { state: string; top: number }[] }).__chartTops);
+    const idle = tops.filter((t) => t.state === 'IDLE').at(-1)!.top; // after the setup sheet closed
+    const seen = new Set(tops.map((t) => t.state));
+    for (const st of ['PREPARE', 'COUNTDOWN', 'ACTIVE']) expect(seen, st).toContain(st);
+    const moved = tops.filter((t) => t.state !== 'IDLE' && Math.abs(t.top - idle) > 4);
+    expect(moved, `chart top at idle ${idle}`).toEqual([]);
+  });
+}
+
 test('the chart leaving the view pauses training and stops the sound; no auto-resume; Space resumes', async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 390, height: 400 }); // short phone (landscape-like): the chart can scroll fully away

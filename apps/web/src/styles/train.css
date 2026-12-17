@@ -17,6 +17,8 @@
 .instruction { font-size: var(--fs-instruction); font-weight: 700; line-height: 1.04; letter-spacing: -.02em; text-wrap: balance; max-width: none !important; }
 .instruction em { font-style: normal; color: var(--signal); }
 .next { font-size: var(--fs-next); color: var(--muted); }
+/* The "Next:" slot keeps one line even when empty, so the hero (and the chart below) never jumps at Start. */
+.hero__next { display: grid; gap: var(--s3); font-size: var(--fs-next); min-height: 1lh; }
 /* rest debrief: one 16 px rise, 320 ms outQuart, 60 ms stagger; plays once on mount (no tickers).
    Under prefers-reduced-motion it is not animated at all (no staggered delay either). */
 .debrief { display: flex; flex-wrap: wrap; gap: var(--s5) var(--s9); padding-top: var(--s2); margin: 0; }
@@ -193,16 +195,18 @@
   .train { gap: var(--s6); }
   .hero__say { margin-top: var(--s3); }
   .hero__alert, .hero__outofview { margin-top: var(--s4); font-size: 15px; padding: var(--s3) var(--s4); }
-  .hero__top { gap: var(--s3); min-height: 0; }
+  /* Start (idle) and the stage chip (running) share one 76 px slot: the hero keeps its height at Start. */
+  .hero { grid-template-areas: "top" "say" "alert" "sound"; }
+  .hero__top { gap: var(--s3); min-height: 76px; }
   .stage { height: 38px; font-size: 16px; padding: 0 14px 0 12px; }
   .stage[data-stage="countdown"] .stage__lights { gap: 5px; }
   .stage__group .led { width: 7px; height: 7px; }
   .hero__round { font-size: 15px; }
-  .instruction { font-size: 30px; line-height: 1.1; }
+  .instruction { font-size: 30px; line-height: 1.1; min-height: 2lh; } /* idle and drill lines wrap alike */
   /* while a session runs the sticky bar carries Pause / More / Stop: never both */
   .hero__keys.is-running { display: none; }
-  .hero__keys { margin-top: var(--s4); }
-  .next { font-size: 15px; }
+  .hero__keys { grid-area: top; margin-top: 0; min-height: 76px; }
+  .next, .hero__next { font-size: 15px; }
   .debrief { gap: var(--s6); }
   .debrief .metric dd { font-size: 28px; }
   .chartp { gap: var(--s2); }
