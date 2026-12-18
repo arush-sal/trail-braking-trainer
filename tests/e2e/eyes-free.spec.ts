@@ -61,7 +61,7 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   await setup(page, 'Full trail brake (timed, B+S+T)', 2, 0, 3);
 
   await page.keyboard.press('g');
-  await expect.poll(state(page), { timeout: 30_000 }).toBe('ACTIVE'); // facts, the two-sentence brief (~11 s clip), then Get ready and Go
+  await expect.poll(state(page), { timeout: 30_000 }).toBe('ACTIVE'); // the two-sentence brief (~11 s clip), then Get ready and Go
   await page.waitForTimeout(1500); // into round 1
   const updatesBefore = (await hook(page)).audio.updates;
   await driver(page, 'injectOverlap'); // from Train: leaving it pauses the session (ADR 0013)
@@ -87,10 +87,9 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   // Engineer voice style varies its wording (random seed per page), so the facts are asserted:
   // each graded round leads with one measured cue (a number backs corrections, praise needs none);
   // the metric dump stays on screen.
-  expect(t.phrases[0]).toContain('Full trail brake. 2 rounds. 1 second rest.');
-  // Then the session brief from the drill's phases, before the first Get ready, and never again.
+  // The session brief from the drill's phases opens it (in place of the facts line), before the first Get ready, and never again.
   const BRIEF = 'Hold the brake at 70 percent, then ease off to zero as you steer in to 50 percent. Unwind the steering as you squeeze the throttle to 80 percent, then hold the throttle.';
-  expect(t.phrases.slice(1, 4).map((p) => p.replace(/^Go\b.*/, 'Go'))).toEqual([BRIEF, 'Get ready', 'Go']);
+  expect(t.phrases.slice(0, 3).map((p) => p.replace(/^Go\b.*/, 'Go'))).toEqual([BRIEF, 'Get ready', 'Go']);
   expect(t.phrases.filter((p) => p === BRIEF)).toHaveLength(1);
   // Every round's countdown is exactly Get ready, Go (countdown 3 s; owner: no Set); no number is spoken. Timing: the "every countdown" test.
   const spokenCountdown = t.phrases.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p)).map((p) => p.replace(/^Go\b.*/, 'Go'));
@@ -125,7 +124,7 @@ test('Built-in voice: Get ready and Go play as pre-rendered clips, never through
   page.on('response', (r) => { if (r.url().endsWith('.mp3')) clipRequests.push(`${r.status()} ${new URL(r.url()).pathname}`); });
   await setup(page, '40% brake hold (timed, B)', 1, 0, 3);
   await page.keyboard.press('g');
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(state(page), { timeout: 20_000 }).toBe('ACTIVE');
   await expect.poll(() => page.evaluate(() => window.__tbtTest!.voicePaths.some((p) => /^Go\b/.test(p.text)))).toBe(true);
   const t = await hook(page);
   const synthSaid = await page.evaluate(() => (window as unknown as { __synthSaid: string[] }).__synthSaid);
@@ -160,12 +159,11 @@ test('every countdown is Get ready, Go: no numbers spoken, the core still counts
   });
   await setup(page, '40% brake hold (timed, B)', 1, 0, 3);
   await page.keyboard.press('g');
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(state(page), { timeout: 20_000 }).toBe('ACTIVE');
   await expect.poll(() => page.evaluate(() => window.__tbtTest!.phrases.some((p) => /^Go\b/.test(p)))).toBe(true);
   const t = await hook(page);
-  expect(t.phrases[0]).toContain('40% brake hold.');
-  // The brief, then the whole spoken countdown, in order, with nothing between them and no number anywhere.
-  const lead = t.phrases.slice(1, 4).map((p) => p.replace(/^Go\b.*/, 'Go'));
+  // The brief (in place of the facts line), then the whole spoken countdown, in order, with nothing between them and no number anywhere.
+  const lead = t.phrases.slice(0, 3).map((p) => p.replace(/^Go\b.*/, 'Go'));
   expect(lead).toEqual(['Hold the brake at 40 percent.', 'Get ready', 'Go']);
   expect(t.voicePaths.find((p) => p.text === 'Hold the brake at 40 percent.')?.path).toBe('clip'); // the pre-rendered Cori clip
   expect(t.phrases.filter((p) => /^\d+$/.test(p))).toEqual([]);
@@ -235,7 +233,7 @@ test('keyboard-only commands: pause, resume, complete (self-paced), skip, stop',
   const s = state(page);
 
   await page.keyboard.press('g');
-  await expect.poll(s, { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(s, { timeout: 20_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1000); // into round 1: enough of the attempt for a graded summary (never rely on poll timing)
   await page.keyboard.press('Space');
   await expect.poll(s).toBe('PAUSED');
@@ -243,10 +241,10 @@ test('keyboard-only commands: pause, resume, complete (self-paced), skip, stop',
   await expect.poll(s).toBe('ACTIVE');
   await page.keyboard.press('Enter'); // complete round 1
   await expect.poll(s).toBe('REST');
-  await expect.poll(s, { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(s, { timeout: 20_000 }).toBe('ACTIVE');
   await page.keyboard.press('s'); // skip round 2
   await expect.poll(s).toBe('REST');
-  await expect.poll(s, { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(s, { timeout: 20_000 }).toBe('ACTIVE');
   await page.keyboard.press('Escape'); // stop in round 3
   await expect.poll(s).toBe('ABORTED');
 
@@ -268,7 +266,7 @@ test('source loss mid-round invalidates the attempt (never completedTimed), is a
   const s = state(page);
 
   await page.keyboard.press('g');
-  await expect.poll(s, { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(s, { timeout: 20_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1000);
   await driver(page, 'stop'); // the source goes silent (Train stays shown: leaving it would pause)
   await expect.poll(s).toBe('SOURCE_LOST');
@@ -303,7 +301,7 @@ test('Pulse (default): a guided drill followed at +15 pp schedules brake beeps a
   await setup(page, '40% brake hold (timed, B)', 1, 0.15, 0);
   expect((await hook(page)).audio.style).toBe('pulse');
   await page.keyboard.press('g');
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(state(page), { timeout: 20_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1500); // the target holds at 40%: the driver sits 15 pp over it
   const beeps = (await collectPulses(page, 1500)).slice(-6);
   expect(beeps.length).toBeGreaterThanOrEqual(4);
@@ -323,7 +321,7 @@ test('Pulse: in a B+S drill the beeps move from brake to steering when steering 
   test.setTimeout(60_000);
   await setup(page, 'Brake release into steering (timed, B+S)', 1, 0.15, 0);
   await page.keyboard.press('g');
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(state(page), { timeout: 20_000 }).toBe('ACTIVE');
   const beeps = await collectPulses(page, 8000, (b) => b.filter((x) => x.ch === 'steering').length >= 4);
   const first = beeps.findIndex((b) => b.ch === 'steering');
   expect(beeps.slice(0, first).some((b) => b.ch === 'brake')).toBe(true);

@@ -19,12 +19,21 @@ the round-1 Get ready interrupted that line 375 ms later.
   gently"). A single-hold self-paced drill says "Reach 40 percent brake and
   hold it."; other self-paced drills end with "Take it at your own pace."
   A named phase is said by its name. Engineer and Plain styles use the same text.
-- **Order and timing.** Facts line (unchanged), then the brief (announcer
-  category `brief`), then Get ready. Round 1's lead-in waits until the
-  announcer goes quiet, then Get ready starts `BRIEF_GAP_MS` (500 ms) later and
-  the core start moves back with it. `BRIEF_MAX_MS` (20 s) caps the wait if the
-  end is never reported. When the brief does not sound (switched off, sound
-  off, Screen reader mode, freeform), the usual lead-in runs.
+- **Order and timing.** The brief (announcer category `brief`) replaces the
+  facts line ("Right then. 40% brake hold. 8 rounds..."), which the round-1 Get
+  ready used to cut off after 375 ms anyway; then Get ready. Round 1's lead-in
+  waits until the announcer goes quiet, then Get ready starts `BRIEF_GAP_MS`
+  (500 ms) later and the core start moves back with it. Only speech that really
+  sounds holds it: a withheld, dropped or live-region line ends at once, and
+  the announcer's watchdogs end a clip at its length (+1 s) and a synth line at
+  its length estimate. `BRIEF_MAX_MS` (13.5 s: the longest preset brief clip,
+  12.0 s, plus 1.5 s) caps the wait. When the brief does not sound (switched
+  off, sound off, Screen reader mode, freeform), the facts line and the usual
+  lead-in run as before.
+- **Why the facts line goes.** With real speech (Firefox and WebKit on Linux
+  speak through speech-dispatcher), facts plus brief held round 1 for 10 s or
+  more. The brief carries what the facts line said about the drill; rounds and
+  rest stay on screen.
 - **Cancellation.** The brief is part of the lead-in: pause, stop, source loss
   and leaving the view drop it with the countdown lines (`stopCountdown`), and
   a resumed or restored lead-in does not repeat it. Later rounds never repeat
@@ -42,7 +51,7 @@ the round-1 Get ready interrupted that line 375 ms later.
   load with it on. Screen reader mode sends it to the live region.
 
 ## Consequences
-- Round 1 starts a few seconds later in a guided session (facts plus brief).
+- Round 1 starts later in a guided session, by the brief's length (1.6 to 12 s for the presets).
 - A wording change to `brief()` needs the preset clips re-rendered
   (`manifest.test.ts` fails otherwise).
 - How the brief sounds to users is unverified until a listening test is

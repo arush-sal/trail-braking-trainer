@@ -3,7 +3,9 @@ import { BRIEF_GAP_MS, BRIEF_MAX_MS, GET_READY_MS, LEAD_BEAT_MS, LEAD_IN_MS, LEA
 import type { Result, RoundResult, SessionConfig, SessionEvent, SessionResults, Snapshot } from '../../wasm/sessionBridge';
 import { fixture } from '../results/fixtures';
 import type { AudioAlert, AudioScene } from '../../audio/sonify/types';
-import type { SayOptions, VoiceStyle } from '../../audio/speech/announcer';
+import { createAnnouncer, type SayOptions, type VoiceStyle } from '../../audio/speech/announcer';
+import { BRIEF_LINES } from '../../audio/speech/fixed';
+import manifest from '../../audio/voice/cori/manifest.json';
 import type { InputFrame, Measurement } from '../../input/types';
 
 const m = (v: number | null): Measurement => ({ available: v !== null, rawValue: v, rawUnit: 'mock', normalized: v });
@@ -1251,10 +1253,10 @@ describe('sessionRunner session brief (R-007, R-014)', () => {
   const finish = (s: ReturnType<typeof setup>) => s.endCbs.forEach((f) => f()); // the announcer went quiet
   const lead = (s: ReturnType<typeof setup>) => s.said.filter((x) => x.opt?.category === 'countdown' || x.opt?.category === 'brief').map((x) => x.text);
 
-  it('a guided session opens with its facts and the brief; Get ready waits for the brief to end, then a gap, then the core start', () => {
+  it('a guided session opens with the brief in place of the facts line; Get ready waits for the brief to end, then a gap, then the core start', () => {
     const s = started();
-    expect(s.texts()).toEqual(['40% brake hold. 3 rounds. 5 seconds rest.', BRIEF]);
-    expect(s.said[1]!.opt).toMatchObject({ category: 'brief' });
+    expect(s.texts()).toEqual([BRIEF]);
+    expect(s.said[0]!.opt).toMatchObject({ category: 'brief' });
     expect(s.runner.leadIn).toBe('getReady');
     vi.advanceTimersByTime(8000); // a long brief: nothing moves while it plays
     expect(lead(s)).toEqual([BRIEF]);
@@ -1279,8 +1281,47 @@ describe('sessionRunner session brief (R-007, R-014)', () => {
     expect(s.commands).toEqual(['start']);
   });
 
+  it('the wait is capped at the longest preset brief clip plus 1.5 s', () => {
+    const longest = Math.max(...manifest.clips.filter((c) => BRIEF_LINES.includes(c.text)).map((c) => c.durationMs));
+    expect(BRIEF_MAX_MS).toBeGreaterThanOrEqual(longest + 1000);
+    expect(BRIEF_MAX_MS).toBeLessThanOrEqual(longest + 2000);
+  });
+
+  // With the real announcer: only speech that is really sounding holds the lead-in, and never past its own bound.
+  function real(synth: object | null) {
+    const announcer = createAnnouncer({ synth: synth as never, createUtterance: (text) => ({ text, rate: 1, voice: null, onstart: null, onend: null, onerror: null }) });
+    const commands: string[] = [];
+    let snap: Snapshot = base;
+    const bridge: RunnerBridge = {
+      pushFrame: () => {}, getSnapshot: () => snap, subscribe: () => () => {},
+      command: (c) => (commands.push(c), { apiVersion: 1, events: [] }),
+      start: () => ((snap = { ...snap, state: 'PREPARE' }), { apiVersion: 1, events: [] }),
+    };
+    const sonify = { update: () => {}, alert: () => {}, duck: () => {}, silence: () => {} };
+    const runner = createSessionRunner({ bridge, sonify, announcer, now: () => 1000, seed: 1 });
+    runner.configure({ name: '40% brake hold', audioMode: 'dual', config: { drill: { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], rounds: 3, phases } } } as never);
+    runner.pushFrame(frame(1000));
+    runner.dispatcher.dispatch('start', 'keyboard');
+    return commands;
+  }
+  it('real announcer, no speech output at all (no synth, no clip): the lead-in runs on time', () => {
+    const commands = real(null);
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    expect(commands).toEqual(['start']);
+  });
+  it('real announcer, a synth line that never reports its end: the lead-in goes on at its watchdog estimate, not a flat cap', () => {
+    const spoken: string[] = [];
+    const commands = real({ speaking: false, speak: (u: { text: string }) => void spoken.push(u.text), cancel: () => {}, getVoices: () => [{ name: 'L', lang: 'en-GB', localService: true }] });
+    expect(spoken).toEqual([BRIEF]);
+    const estimate = 400 + 90 * BRIEF.length; // the announcer's watchdog at rate 1
+    expect(estimate).toBeLessThan(BRIEF_MAX_MS);
+    vi.advanceTimersByTime(estimate + BRIEF_GAP_MS + GET_READY_MS + LEAD_BEAT_MS);
+    expect(commands).toEqual(['start']);
+  });
+
   it('Session brief off (or sound off, or nothing to describe): the usual lead-in, no brief', () => {
     for (const s of [started({ off: ['brief'] }), started({}, { phases: [] })]) {
+      expect(s.texts()[0]).toBe('40% brake hold. 3 rounds. 5 seconds rest.'); // the facts line, as before
       vi.advanceTimersByTime(LEAD_IN_MS);
       expect(lead(s)).toEqual(['Get ready']);
       expect(s.commands).toEqual(['start']);

@@ -68,12 +68,15 @@ export const GET_READY_MS = 900;
 export const LEAD_BEAT_MS = 500;
 export const LEAD_IN_MS = LEAD_PAUSE_MS + GET_READY_MS + LEAD_BEAT_MS;
 /**
- * Session brief (guided drills, owner request): after the opening facts the drill's brief is spoken
- * (category 'brief'), and round 1's Get ready starts BRIEF_GAP_MS after the announcer goes quiet;
- * the core start moves back with it. BRIEF_MAX_MS caps the wait if the end is never reported.
+ * Session brief (guided drills, owner request): the drill's brief opens the session in place of the
+ * facts line (category 'brief'), and round 1's Get ready starts BRIEF_GAP_MS after the announcer goes
+ * quiet; the core start moves back with it. Only speech that really sounds holds it: a withheld,
+ * dropped or live-region line never does, and the announcer's own watchdogs end a clip at its length
+ * and a synth line at its length estimate. BRIEF_MAX_MS (the longest preset brief clip, 12.0 s, plus
+ * 1.5 s) caps the wait.
  */
 export const BRIEF_GAP_MS = 500;
-export const BRIEF_MAX_MS = 20_000;
+export const BRIEF_MAX_MS = 13_500;
 /**
  * Retry round: "Retrying round N." gets this slot, then Get ready and the beat, then the core retry (a fresh
  * countdown for the same round, with its Go). The core stays PAUSED until then, so nothing is discarded if the
@@ -171,8 +174,10 @@ export function createSessionRunner(o: RunnerOptions) {
     firstLead = true;
     leadIn = 'getReady';
     const b = withBrief ? briefText() : null;
-    // Only when it really sounds: switched off, sound off or screen reader mode (live region) never hold the lead-in.
-    if (b && speak(b, { category: 'brief' }) && talking) {
+    const briefed = b !== null && speak(b, { category: 'brief' });
+    if (withBrief && !briefed) speakFacts(); // no brief (freeform, switched off): the facts line, as before
+    // Only when it really sounds: sound off or screen reader mode (live region) never hold the lead-in.
+    if (briefed && talking) {
       briefWait = true;
       later(BRIEF_MAX_MS, afterBrief);
       return;
@@ -425,10 +430,14 @@ export function createSessionRunner(o: RunnerOptions) {
     active = setup;
     tally = { completed: 0, skipped: 0, invalid: 0 };
     lossSent = false;
-    const c = setup.config;
+  }
+  /** The opening facts line ("Right then. 40% brake hold. 8 rounds. 5 seconds rest."), when there is no brief. */
+  function speakFacts() {
+    if (!active) return;
+    const c = active.config;
     const rounds = 'drill' in c ? c.drill.rounds : c.session?.rounds;
     const restMs = 'drill' in c ? c.drill.restMs : c.session?.restMs;
-    const facts = say.exercise({ name: setup.name, rounds, restSec: restMs === undefined ? undefined : Math.round(restMs / 1000) });
+    const facts = say.exercise({ name: active.name, rounds, restSec: restMs === undefined ? undefined : Math.round(restMs / 1000) });
     speak(line('sessionStart', facts, { facts }), { category: 'instructions' });
   }
 

@@ -16,7 +16,7 @@ test('one Esc closes the Menu sheet only (the session keeps running); the next E
   await driver(page, 'start', { follow: true, offset: 0.3 });
   await setupSession(page, { guided: true, drill: { label: 'Self-paced 40% brake hold (self-paced, B)' }, countdown: 0 });
   await page.keyboard.press('g');
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(state(page), { timeout: 20_000 }).toBe('ACTIVE');
 
   const bar = page.getByRole('group', { name: 'Session commands' });
   await expect(bar).toBeVisible();

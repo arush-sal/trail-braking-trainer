@@ -34,7 +34,7 @@ async function run(page: Page, o: SessionOptions = {}) {
   await setupSession(page, { rounds: 1, countdown: 0, ...o }); // fails on a drill alert (other alerts, e.g. slow input, are environment warnings)
   await expect(page.getByRole('region', { name: 'Session', exact: true }).getByRole('button', { name: /^Start/ })).not.toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('g');
-  await expect.poll(state(page), { timeout: 20_000 }).toBe('COMPLETE');
+  await expect.poll(state(page), { timeout: 40_000 }).toBe('COMPLETE'); // the spoken brief opens a guided session
   await page.getByRole('link', { name: 'open History' }).click();
   return openResults(page);
 }
@@ -102,12 +102,12 @@ test('a source gap mid-round marks that attempt invalid; the retried attempt is 
   await begin(page, true);
   await setupSession(page, { guided: true, drill: 'hold-brake-40', rounds: 1, countdown: 0 });
   await page.keyboard.press('g');
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(state(page), { timeout: 20_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1000);
   await driver(page, 'stop'); // on Train: leaving it would pause the session (ADR 0013)
   await expect.poll(state(page)).toBe('SOURCE_LOST');
   await driver(page, 'start');
-  await expect.poll(state(page), { timeout: 20_000 }).toBe('COMPLETE');
+  await expect.poll(state(page), { timeout: 40_000 }).toBe('COMPLETE'); // the spoken brief opens a guided session
   await go(page, 'History');
   await openResults(page);
   const rounds = roundButtons(page);

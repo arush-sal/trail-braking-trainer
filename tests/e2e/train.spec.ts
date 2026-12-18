@@ -28,7 +28,7 @@ test('countdown shows the light sequence and numeral, then "Practising" with the
   await start(page, { guided: true, drill: 'stage-bs', rounds: 1, countdown: 3 });
   await expect(chip(page)).toHaveAttribute('data-stage', 'prepare'); // the Get ready lead-in first
   await expect(chip(page)).toHaveText(/Get ready/);
-  await expect(chip(page)).toHaveAttribute('data-stage', 'countdown');
+  await expect(chip(page)).toHaveAttribute('data-stage', 'countdown', { timeout: 20_000 }); // after the spoken brief
   await expect(chip(page).locator('.stage__group')).toHaveCount(3);
   await expect(chip(page).locator('.stage__n')).toHaveText(/^[123]$/);
   await expect(chip(page).locator('.stage__group.is-lit').first()).toBeVisible();
@@ -85,7 +85,7 @@ test('Disable sound: no tones, pulses, alerts, clips or keep-alive while off; En
   expect(off.keep).toBe(false); // the unlock window is cut: a real off
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('g');
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE'); // Get ready, Go and round start: all silent
+  await expect.poll(state(page), { timeout: 20_000 }).toBe('ACTIVE'); // Get ready, Go and round start: all silent
   await page.waitForTimeout(1500);
   expect(await audio()).toEqual(off); // nothing scheduled: no tone update, pulse, alert, clip or speech; no keep-alive
   await hero(page).getByRole('button', { name: 'Enable sound' }).click(); // a click: no new gesture needed
@@ -103,7 +103,7 @@ test('the chart draws the dashed target and the solid actual, with a playhead an
   const live = page.locator('.chartp__plot svg.chart--live'); // per-frame layer (aria-hidden)
   for (const c of ['c-b', 'c-s']) {
     await expect(svg.locator(`path.c-target.${c}`)).toHaveAttribute('d', /^M[\d.]+ [\d.]+L/);
-    await expect(live.locator(`path.c-actual.${c}`)).toHaveAttribute('d', /^M[\d.]+ [\d.]+L/, { timeout: 5000 });
+    await expect(live.locator(`path.c-actual.${c}`)).toHaveAttribute('d', /^M[\d.]+ [\d.]+L/, { timeout: 20_000 }); // after the spoken brief
   }
   await expect(svg.locator('.c-band')).toHaveCount(2);
   await expect(live.locator('.c-playhead-label text')).toHaveText(/^\d\.\d s$/);
@@ -119,7 +119,7 @@ test('Esc in the Change session sheet closes the sheet only; the session keeps r
   test.setTimeout(60_000);
   // Self-paced hold with the driver 0.3 above target: the round never auto-completes.
   await start(page, { guided: true, drill: 'hold-brake-40-sp', countdown: 0 }, { follow: true, noise: 0.01, offset: 0.3 });
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(state(page), { timeout: 20_000 }).toBe('ACTIVE');
   await expect(hero(page).locator('.instruction')).toHaveText('Reach brake 40% and hold');
   await page.getByRole('button', { name: 'Change session' }).click();
   const sheet = page.getByRole('dialog', { name: 'Session' });
@@ -145,7 +145,7 @@ test('Esc in the Change session sheet closes the sheet only; the session keeps r
 test('pause freezes the values, the trace and the playhead', async ({ page }) => {
   test.setTimeout(60_000);
   await start(page, { guided: true, drill: 'sweep-brake-up', rounds: 1, countdown: 0 }); // brake moves continuously
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(state(page), { timeout: 20_000 }).toBe('ACTIVE');
   await page.waitForTimeout(1000);
   await hero(page).getByRole('button', { name: /^Pause/ }).click();
   await expect.poll(state(page)).toBe('PAUSED');
@@ -223,7 +223,7 @@ test('Retry round from the paused hero: "Retrying round 1.", Get ready, a fresh 
   await expect(retry).toBeHidden();
   await expect(hero(page).getByRole('button', { name: /^Pause/ })).toBeVisible();
   await expect.poll(state(page), { timeout: 10_000 }).toBe('COUNTDOWN');
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(state(page), { timeout: 20_000 }).toBe('ACTIVE');
   const lines = await page.evaluate((n) => window.__tbtTest!.phrases.slice(n), said);
   expect(lines[0]).toMatch(/round 1\.$/); // "Retrying round 1." (Engineer varies the opener)
   expect(lines).toContain('Get ready');
@@ -284,7 +284,7 @@ test('the chart leaving the view pauses training and stops the sound; no auto-re
   await expect(chip(page)).toHaveAttribute('data-stage', 'prepare');
   await page.getByRole('button', { name: 'Enable sound' }).click();
   await expect(page.getByTestId('session-audio')).toHaveText('running');
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(state(page), { timeout: 20_000 }).toBe('ACTIVE');
   const updates = () => page.evaluate(() => window.__tbtTest!.audio().updates);
   await expect.poll(updates).toBeGreaterThan(0); // tones are being scheduled
   // On this short viewport the hero (with the setup line on its sound row) fills the first screen: bring the
@@ -319,7 +319,7 @@ test('the chart leaving the view pauses training and stops the sound; no auto-re
 test('another view pauses training; a sheet over Train does not', async ({ page }) => {
   test.setTimeout(60_000);
   await start(page, { guided: true, drill: 'hold-brake-40-sp', countdown: 0 }, { follow: true, noise: 0.01, offset: 0.3 });
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(state(page), { timeout: 20_000 }).toBe('ACTIVE');
   await page.getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
   await page.waitForTimeout(500);
