@@ -61,7 +61,7 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   await setup(page, 'Full trail brake (timed, B+S+T)', 2, 0, 3);
 
   await page.keyboard.press('g');
-  await expect.poll(state(page), { timeout: 10_000 }).toBe('ACTIVE');
+  await expect.poll(state(page), { timeout: 30_000 }).toBe('ACTIVE'); // facts, the two-sentence brief (~11 s clip), then Get ready and Go
   await page.waitForTimeout(1500); // into round 1
   const updatesBefore = (await hook(page)).audio.updates;
   await driver(page, 'injectOverlap'); // from Train: leaving it pauses the session (ADR 0013)
@@ -88,6 +88,10 @@ test('eyes-free guided session: keyboard start, overlap alert, session completes
   // each graded round leads with one measured cue (a number backs corrections, praise needs none);
   // the metric dump stays on screen.
   expect(t.phrases[0]).toContain('Full trail brake. 2 rounds. 1 second rest.');
+  // Then the session brief from the drill's phases, before the first Get ready, and never again.
+  const BRIEF = 'Hold the brake at 70 percent, then ease off to zero as you steer in to 50 percent. Unwind the steering as you squeeze the throttle to 80 percent, then hold the throttle.';
+  expect(t.phrases.slice(1, 4).map((p) => p.replace(/^Go\b.*/, 'Go'))).toEqual([BRIEF, 'Get ready', 'Go']);
+  expect(t.phrases.filter((p) => p === BRIEF)).toHaveLength(1);
   // Every round's countdown is exactly Get ready, Go (countdown 3 s; owner: no Set); no number is spoken. Timing: the "every countdown" test.
   const spokenCountdown = t.phrases.filter((p) => /^(Get ready|Set|\d+|Go\b.*)$/.test(p)).map((p) => p.replace(/^Go\b.*/, 'Go'));
   expect(spokenCountdown).toEqual(['Get ready', 'Go', 'Get ready', 'Go']);
@@ -160,9 +164,10 @@ test('every countdown is Get ready, Go: no numbers spoken, the core still counts
   await expect.poll(() => page.evaluate(() => window.__tbtTest!.phrases.some((p) => /^Go\b/.test(p)))).toBe(true);
   const t = await hook(page);
   expect(t.phrases[0]).toContain('40% brake hold.');
-  // The whole spoken countdown, in order, with nothing between them and no number anywhere.
-  const lead = t.phrases.slice(1, 3).map((p) => p.replace(/^Go\b.*/, 'Go'));
-  expect(lead).toEqual(['Get ready', 'Go']);
+  // The brief, then the whole spoken countdown, in order, with nothing between them and no number anywhere.
+  const lead = t.phrases.slice(1, 4).map((p) => p.replace(/^Go\b.*/, 'Go'));
+  expect(lead).toEqual(['Hold the brake at 40 percent.', 'Get ready', 'Go']);
+  expect(t.voicePaths.find((p) => p.text === 'Hold the brake at 40 percent.')?.path).toBe('clip'); // the pre-rendered Cori clip
   expect(t.phrases.filter((p) => /^\d+$/.test(p))).toEqual([]);
   expect(t.phrases.filter((p) => p === 'Get ready' || p === 'Set')).toEqual(['Get ready']); // never a Set
   // The core still counts 3, 2, 1 (the chip lights); Go comes from the app's own timer.

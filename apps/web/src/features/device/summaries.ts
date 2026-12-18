@@ -39,6 +39,7 @@ export function speechSummary({ supported, mode, style, enabled }: { supported: 
   if (!supported && mode === 'system') return 'Speech output is not available in this browser.';
   const on: string[] = [];
   if (enabled.instructions) on.push('instructions');
+  if (enabled.brief) on.push('session brief');
   if (enabled.countdown) on.push('countdown');
   if (enabled.roundSummary && enabled.sessionSummary) on.push('summaries');
   else if (enabled.roundSummary) on.push('round summaries');

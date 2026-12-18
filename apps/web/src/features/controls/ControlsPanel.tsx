@@ -8,7 +8,7 @@ import { Badge, Button, SegmentedControl, Slider, Switch } from '../../ui/compon
 import { keyName } from '../device/summaries';
 
 const TOGGLE_LABEL: Record<Toggleable, string> = {
-  instructions: 'Exercise instructions', countdown: 'Countdown', roundSummary: 'Round summaries', sessionSummary: 'Session summary',
+  instructions: 'Exercise instructions', brief: 'Session brief', countdown: 'Countdown', roundSummary: 'Round summaries', sessionSummary: 'Session summary',
 };
 const STYLES: { value: VoiceStyle; label: string }[] = [{ value: 'engineer', label: 'Engineer' }, { value: 'plain', label: 'Plain' }];
 const MODES: { value: VoiceMode; label: string }[] = [{ value: 'builtin', label: 'Built-in' }, { value: 'system', label: 'System voice' }, { value: 'screenreader', label: 'Screen reader' }];

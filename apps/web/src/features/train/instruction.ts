@@ -119,3 +119,50 @@ export function instruction(s: Snapshot, c: ActiveConfig | null, opts: { resumeK
     }
   }
 }
+
+// ---- Spoken session brief (R-007, R-014): what the drill asks, in coaching language, from its real phases. ----
+const pct = (v: number) => (p(v) < 0 ? `minus ${-p(v)} percent` : `${p(v)} percent`);
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const CURVE: Record<string, string> = { linear: 'steadily', easeOut: 'fast at first, then gently', easeIn: 'gently at first, then faster', easeInOut: 'smoothly' };
+
+/** One axis ramp. prev: where this axis ended in the previous phase; same: the previous phase led with this axis. */
+function coach(a: Axis, r: Ramp, prev: number | undefined, same: boolean): string {
+  const the = `the ${a}`;
+  const from = prev !== undefined && p(prev) === p(r.from) ? '' : ` from ${pct(r.from)}`;
+  if (r.from === r.to) return prev !== undefined && p(prev) === p(r.to) ? `hold ${the}` : `hold ${the} at ${pct(r.to)}`;
+  if (a === 'steering') return r.to === 0 ? 'unwind the steering' : Math.abs(r.to) > Math.abs(r.from) ? `steer in to ${pct(r.to)}` : `steer back to ${pct(r.to)}`;
+  const up = r.to > r.from;
+  const start = up && r.from === 0 ? '' : from;
+  if (up) return `${a === 'brake' ? 'press' : 'squeeze'} ${the}${start} to ${pct(r.to)}`;
+  if (r.to === 0) return a === 'brake' ? `ease off${same ? '' : ` ${the}`}${start} to zero` : `lift off ${the}${start}`;
+  return `${a === 'brake' ? 'ease' : 'lift'} ${the}${start} back to ${pct(r.to)}`;
+}
+
+/**
+ * The brief spoken before a guided session's first Get ready: one to three short sentences, built
+ * only from the drill's phases (never invented targets). null when there is nothing to describe.
+ * Preset briefs are pre-rendered clips (fixed.ts), so a wording change needs `make voice`.
+ */
+export function brief(d: DrillDefinition): string | null {
+  if (!d.phases.length) return null;
+  const selfPaced = d.timing === 'selfPaced';
+  const last = d.phases.at(-1)!.targets ?? {};
+  if (selfPaced && d.phases.length === 1 && AXES.every((a) => !last[a] || last[a]!.from === last[a]!.to)) {
+    return `Reach ${AXES.filter((a) => last[a]).map((a) => `${pct(last[a]!.to)} ${a}`).join(' and ')} and hold it.`;
+  }
+  const end: Partial<Record<Axis, number>> = {};
+  let lead: Axis | null = null;
+  const parts = d.phases.map((ph) => {
+    if (ph.name) { lead = null; return lower(ph.name); }
+    const axes = AXES.filter((a) => ph.targets?.[a]);
+    const cs = axes.map((a) => coach(a, ph.targets![a]!, end[a], a === lead));
+    for (const a of axes) end[a] = ph.targets![a]!.to;
+    lead = axes[0] ?? null;
+    if (!cs.length) return 'coast';
+    const curve = d.phases.length === 1 && axes.length === 1 && ph.targets![axes[0]!]!.from !== ph.targets![axes[0]!]!.to ? `, ${CURVE[ph.targets![axes[0]!]!.curve ?? 'linear']}` : '';
+    return cs.length > 1 ? `${cs[0]} as you ${cs.slice(1).join(' and ')}` : `${cs[0]}${curve}`;
+  });
+  const split = parts.length <= 3 ? parts.length : Math.ceil(parts.length / 2);
+  const sentences = [parts.slice(0, split), parts.slice(split)].filter((s) => s.length).map((s) => `${cap(s.join(', then '))}.`);
+  return [...sentences, ...(selfPaced ? ['Take it at your own pace.'] : [])].join(' ');
+}

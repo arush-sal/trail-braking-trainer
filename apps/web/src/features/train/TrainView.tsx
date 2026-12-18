@@ -63,7 +63,8 @@ const keyLabel = (code: string) => KEY_LABEL[code] ?? code.replace(/^(Key|Digit|
 const KEY_ARIA: Record<string, string> = { Escape: 'Escape' };
 const pctText = (a: Axis, v: number | null) => (v === null ? 'n/a' : `${a === 'steering' && v > 0 ? '+' : ''}${Math.round(v * 100)}%`);
 
-type RunnerLike = Pick<SessionRunner, 'getSnapshot' | 'allowed' | 'dispatcher' | 'lastError'> & Partial<Pick<SessionRunner, 'setup' | 'active' | 'failures' | 'leadIn' | 'pauseOutOfView' | 'pausedOutOfView'>>;
+type RunnerLike = Pick<SessionRunner, 'getSnapshot' | 'allowed' | 'dispatcher' | 'lastError'> & Partial<Pick<SessionRunner, 'setup' | 'active' | 'failures' | 'leadIn' | 'pauseOutOfView' | 'pausedOutOfView' | 'canRepeatBrief' | 'repeatBrief'>>;
+type MenuRunner = Pick<RunnerLike, 'allowed' | 'canRepeatBrief' | 'repeatBrief'>;
 
 /** Key chip and aria-keyshortcuts for a command, from the live bindings (keys can be relearned). */
 export function keysFor(bindings: Pick<Bindings, 'list'> | null) {
@@ -74,7 +75,7 @@ export function keysFor(bindings: Pick<Bindings, 'list'> | null) {
 }
 
 /** The More menu items (also used by the phone command bar). */
-export function moreItems(runner: Pick<RunnerLike, 'allowed'> | null, keys: ReturnType<typeof keysFor>): MenuItem[] {
+export function moreItems(runner: MenuRunner | null, keys: ReturnType<typeof keysFor>): MenuItem[] {
   const ok = (c: Command) => runner?.allowed(c) ?? false;
   return [
     { id: 'start', label: 'Start', kbd: keys.start.kbd, disabled: !ok('start') },
@@ -82,19 +83,22 @@ export function moreItems(runner: Pick<RunnerLike, 'allowed'> | null, keys: Retu
     { id: 'complete', label: 'Complete round', kbd: keys.complete.kbd, disabled: !ok('complete') },
     { id: 'skip', label: 'Skip round', kbd: keys.skip.kbd, disabled: !ok('skip') },
     { id: 'retry', label: 'Retry round', kbd: keys.retry.kbd, disabled: !ok('retry') },
+    { id: 'brief', label: 'Repeat brief', disabled: !(runner?.canRepeatBrief?.() ?? false) },
   ];
 }
+/** A More menu choice: Repeat brief is spoken by the runner; everything else is a command. */
+const choose = (runner: MenuRunner | null, dispatch: (c: Command) => unknown) => (id: string) => (id === 'brief' ? runner?.repeatBrief?.() : dispatch(id as Command));
 
 const BAR_STATES = ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'PAUSED', 'REST', 'SOURCE_LOST'];
 /** Phone command bar (every view, while a session runs): Pause or Resume, More, Stop. */
-export function CommandBar({ snap, runner, keys, dispatch }: { snap: RunnerSnapshot; runner: Pick<RunnerLike, 'allowed'> | null; keys: ReturnType<typeof keysFor>; dispatch: (c: Command) => void }) {
+export function CommandBar({ snap, runner, keys, dispatch }: { snap: RunnerSnapshot; runner: MenuRunner | null; keys: ReturnType<typeof keysFor>; dispatch: (c: Command) => void }) {
   if (!BAR_STATES.includes(snap.state)) return null;
   return (
     <div className="cmdbar" role="group" aria-label="Session commands">
       {isPaused(snap)
         ? <Button keycap="signal" onClick={() => dispatch('resume')}>Resume</Button>
         : <Button keycap="signal" onClick={() => dispatch('pause')}>Pause</Button>}
-      <MoreMenu items={moreItems(runner, keys)} onSelect={(c) => dispatch(c as Command)} up className="cmdbar__more" />
+      <MoreMenu items={moreItems(runner, keys)} onSelect={choose(runner, dispatch)} up className="cmdbar__more" />
       <Button keycap="danger" onClick={() => dispatch('stop')}>Stop</Button>
     </div>
   );
@@ -293,7 +297,7 @@ export function TrainView(p: TrainViewProps) {
               <Button keycap="danger" keycapSize="lg" kbd={keys.stop.kbd} aria-keyshortcuts={keys.stop.aria} onClick={() => run('stop')}>Stop</Button>
             </>
           )}
-          <MoreMenu items={moreItems(runner, keys)} onSelect={run} className="hero__more" />
+          <MoreMenu items={moreItems(runner, keys)} onSelect={choose(runner, run)} className="hero__more" />
           {failNote && <p className="hero__fail">Last command failed: {failNote}</p>}
         </div>
         {stage === 'PAUSED' && runner?.pausedOutOfView && <p className="hero__outofview">{outNote}</p>}

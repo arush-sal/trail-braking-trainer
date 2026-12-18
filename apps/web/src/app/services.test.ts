@@ -152,7 +152,7 @@ describe('saved setup (tbt.setup.v1)', () => {
   it('a setup saved before the voice setting loads as Built-in; Screen reader lines reach the live region, not speech', () => {
     const { m, storage } = store();
     const old = { v: 1, source: 'gamepad', mappings: {}, keys: [], buttons: [], volume: 0.2,
-      speech: { enabled: { instructions: true, countdown: true, roundSummary: true, sessionSummary: true }, style: 'plain', radioBlip: null, rate: 1, voice: null, allowNetwork: false } };
+      speech: { enabled: { instructions: true, brief: true, countdown: true, roundSummary: true, sessionSummary: true }, style: 'plain', radioBlip: null, rate: 1, voice: null, allowNetwork: false } };
     m.set('tbt.setup.v1', JSON.stringify(old));
     const s = fakeSynth();
     const a = createServices({ ...s.speech, storage });

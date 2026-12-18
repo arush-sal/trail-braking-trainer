@@ -14,7 +14,7 @@ const full: Setup = {
   mappings: { brake },
   keys: [{ code: 'KeyK', action: 'start' }],
   buttons: [{ deviceId: brake.deviceId, index: 3, action: 'skip' }],
-  speech: { enabled: { instructions: false, countdown: true, roundSummary: true, sessionSummary: false }, style: 'plain', radioBlip: true, rate: 1.2, voice: 'Daniel', allowNetwork: true, mode: 'screenreader' },
+  speech: { enabled: { instructions: false, brief: false, countdown: true, roundSummary: true, sessionSummary: false }, style: 'plain', radioBlip: true, rate: 1.2, voice: 'Daniel', allowNetwork: true, mode: 'screenreader' },
   volume: 0.2,
   tones: { style: 'continuous', sounds: { brake: 'glass', steering: 'click', throttle: 'sensor' }, bed: false },
 };
@@ -66,6 +66,17 @@ describe('voice mode migration (setups saved before the Built-in voice)', () => 
   it('the default setup is Built-in', () => expect(DEFAULT_SETUP.speech.mode).toBe('builtin'));
 });
 
+describe('session brief migration (setups saved before the Session brief switch)', () => {
+  it('a setup without the brief key loads with it on; an explicit off is honoured; a bad value is rejected', () => {
+    const enabled: Partial<Setup['speech']['enabled']> = { ...full.speech.enabled };
+    delete enabled.brief;
+    expect(parseSetup(JSON.stringify({ ...full, speech: { ...full.speech, enabled } }))!.speech.enabled.brief).toBe(true);
+    expect(parseSetup(JSON.stringify(full))!.speech.enabled.brief).toBe(false);
+    expect(parseSetup(JSON.stringify({ ...full, speech: { ...full.speech, enabled: { ...enabled, brief: 'yes' } } }))).toBeNull();
+    expect(DEFAULT_SETUP.speech.enabled.brief).toBe(true);
+  });
+});
+
 describe('tones migration (setups saved before the Pulse style)', () => {
   it('a setup without tones loads as Pulse with the owner beep sounds', () => {
     const rest: Partial<Setup> = { ...full };
@@ -76,6 +87,11 @@ describe('tones migration (setups saved before the Pulse style)', () => {
     const t = parseSetup(JSON.stringify({ ...full, tones: { style: 'pulse', sounds: full.tones.sounds } }))!.tones;
     expect(t).toEqual({ style: 'pulse', sounds: full.tones.sounds, bed: false });
     expect(parseSetup(JSON.stringify({ ...full, tones: { ...full.tones, bed: true } }))!.tones.bed).toBe(true);
+  });
+  it('the Success tone switch: absent = on; a saved success: false is honoured; a bad value is rejected', () => {
+    expect(parseSetup(JSON.stringify(full))!.tones.success ?? true).toBe(true);
+    expect(parseSetup(JSON.stringify({ ...full, tones: { ...full.tones, success: false } }))!.tones.success).toBe(false);
+    expect(parseSetup(JSON.stringify({ ...full, tones: { ...full.tones, success: 'no' } }))).toBeNull();
   });
   it('the default setup is Pulse with the owner defaults, position tone off', () => expect(DEFAULT_SETUP.tones).toEqual({ style: 'pulse', sounds: { brake: 'gate', steering: 'wood', throttle: 'pop' }, bed: false }));
 });

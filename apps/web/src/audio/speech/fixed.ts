@@ -6,9 +6,13 @@ import { COMMANDS } from '../../controls/dispatcher';
 import { commandFailed } from '../../app/recovery';
 import { BANK, type Args, type BankKey } from './bank';
 import * as say from './phrases';
+import { PRESETS } from '../../features/drills/presets';
+import { brief } from '../../features/train/instruction';
 
 /** Highest countdown second with a clip (the session form allows up to 60 s; longer drills fall back). */
 export const COUNTDOWN_MAX = 60;
+/** The session brief of every preset drill (custom or edited drills use the system voice). The only fixed lines with digits besides the countdown. */
+export const BRIEF_LINES: readonly string[] = [...new Set(PRESETS.map((p) => brief(p.def)).filter((t): t is string => t !== null))];
 /** Engineer variants that take no arguments. Clause fragments never spoken alone (mega) wait for Phase 2 stitching. */
 const ENGINEER_STATIC = ['go', 'sessionDone', 'sourceLost', 'sourceRestored', 'stopped', 'paused', 'resumed', 'goodSession', 'allClean'] as const satisfies readonly BankKey[];
 const MIC: say.MicState[] = ['idle', 'listening', 'denied', 'unsupported', 'error', 'network'];
@@ -29,6 +33,7 @@ const lines = [
     commandFailed(c, 'no live input source'), ...AXES.map((a) => commandFailed(c, `controls: ${a}: not available`)),
   ]),
   ...ENGINEER_STATIC.flatMap((k) => all(k)),
+  ...BRIEF_LINES,
 ];
 export const FIXED_LINES: readonly string[] = [...new Set(lines)];
 

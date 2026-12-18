@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GET_READY_MS, LEAD_BEAT_MS, LEAD_IN_MS, LEAD_PAUSE_MS, RETRY_LINE_MS, createSessionRunner, isPaused, type RunnerBridge } from './sessionRunner';
+import { BRIEF_GAP_MS, BRIEF_MAX_MS, GET_READY_MS, LEAD_BEAT_MS, LEAD_IN_MS, LEAD_PAUSE_MS, RETRY_LINE_MS, createSessionRunner, isPaused, type RunnerBridge } from './sessionRunner';
 import type { Result, RoundResult, SessionConfig, SessionEvent, SessionResults, Snapshot } from '../../wasm/sessionBridge';
 import { fixture } from '../results/fixtures';
 import type { AudioAlert, AudioScene } from '../../audio/sonify/types';
@@ -14,7 +14,7 @@ const frame = (t: number, v: { brake?: number | null; steering?: number | null; 
 });
 const base: Snapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
 
-function setup(opts: { react?: (c: string) => [SessionEvent[], Partial<Snapshot>] | void; commandError?: string; startError?: string; results?: SessionResults; style?: VoiceStyle | null; seed?: number; manual?: boolean } = {}) {
+function setup(opts: { react?: (c: string) => [SessionEvent[], Partial<Snapshot>] | void; commandError?: string; startError?: string; results?: SessionResults; style?: VoiceStyle | null; seed?: number; manual?: boolean; off?: string[] } = {}) {
   let snap = base;
   let now = 1000;
   const subs = new Set<(b: { events: SessionEvent[]; snapshot: Snapshot }) => void>();
@@ -57,6 +57,7 @@ function setup(opts: { react?: (c: string) => [SessionEvent[], Partial<Snapshot>
     ...(opts.style === null ? {} : { style: opts.style ?? 'plain' }),
     stopNormal: () => void normalStops++,
     say: (text: string, opt?: SayOptions) => {
+      if (opts.off?.includes(opt?.category ?? '')) return false; // category switched off (or sound off)
       said.push({ text, opt });
       if (opts.manual) inflight.push({ text, opt });
       else startCbs.forEach((cb) => cb());
@@ -1232,5 +1233,148 @@ describe('sessionRunner pause when the chart leaves the view', () => {
     expect(s.runner.pausedOutOfView).toBe(false);
     vi.advanceTimersByTime(LEAD_IN_MS);
     expect(s.commands).toEqual(['start']);
+  });
+});
+
+describe('sessionRunner session brief (R-007, R-014)', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const phases = [{ durationMs: 6000, targets: { brake: { from: 0.4, to: 0.4 } } }];
+  const BRIEF = 'Hold the brake at 40 percent.';
+  function started(o: Parameters<typeof setup>[0] = {}, drill: object = { phases }) {
+    const s = setup(o);
+    s.runner.configure({ name: '40% brake hold', audioMode: 'dual', config: { drill: { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], rounds: 3, restMs: 5000, ...drill } } } as never);
+    s.runner.pushFrame(frame(1000));
+    s.runner.dispatcher.dispatch('start', 'keyboard');
+    return s;
+  }
+  const finish = (s: ReturnType<typeof setup>) => s.endCbs.forEach((f) => f()); // the announcer went quiet
+  const lead = (s: ReturnType<typeof setup>) => s.said.filter((x) => x.opt?.category === 'countdown' || x.opt?.category === 'brief').map((x) => x.text);
+
+  it('a guided session opens with its facts and the brief; Get ready waits for the brief to end, then a gap, then the core start', () => {
+    const s = started();
+    expect(s.texts()).toEqual(['40% brake hold. 3 rounds. 5 seconds rest.', BRIEF]);
+    expect(s.said[1]!.opt).toMatchObject({ category: 'brief' });
+    expect(s.runner.leadIn).toBe('getReady');
+    vi.advanceTimersByTime(8000); // a long brief: nothing moves while it plays
+    expect(lead(s)).toEqual([BRIEF]);
+    expect(s.commands).toEqual([]);
+    finish(s);
+    vi.advanceTimersByTime(BRIEF_GAP_MS - 1);
+    expect(lead(s)).toEqual([BRIEF]);
+    vi.advanceTimersByTime(1);
+    expect(lead(s)).toEqual([BRIEF, 'Get ready']);
+    expect(BRIEF_GAP_MS).toBeGreaterThanOrEqual(400);
+    expect(BRIEF_GAP_MS).toBeLessThanOrEqual(600);
+    vi.advanceTimersByTime(GET_READY_MS + LEAD_BEAT_MS - 1);
+    expect(s.commands).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(s.commands).toEqual(['start']);
+  });
+
+  it('a brief that never reports its end cannot hold the session: the lead-in goes on after BRIEF_MAX_MS', () => {
+    const s = started();
+    vi.advanceTimersByTime(BRIEF_MAX_MS + BRIEF_GAP_MS + GET_READY_MS + LEAD_BEAT_MS);
+    expect(lead(s)).toEqual([BRIEF, 'Get ready']);
+    expect(s.commands).toEqual(['start']);
+  });
+
+  it('Session brief off (or sound off, or nothing to describe): the usual lead-in, no brief', () => {
+    for (const s of [started({ off: ['brief'] }), started({}, { phases: [] })]) {
+      vi.advanceTimersByTime(LEAD_IN_MS);
+      expect(lead(s)).toEqual(['Get ready']);
+      expect(s.commands).toEqual(['start']);
+    }
+  });
+
+  it('screen reader mode (the line went to the live region, nothing sounds): the usual lead-in', () => {
+    const s = setup();
+    s.startCbs.length = 0; // the announcer never starts speaking
+    s.runner.configure({ name: 'x', audioMode: 'dual', config: { drill: { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], rounds: 3, phases } } } as never);
+    s.runner.pushFrame(frame(1000));
+    s.runner.dispatcher.dispatch('start', 'keyboard');
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    expect(lead(s)).toEqual([BRIEF, 'Get ready']);
+    expect(s.commands).toEqual(['start']);
+  });
+
+  it('pause, stop, source loss or leaving the view during the brief cancel it cleanly; Resume runs the lead-in without repeating it', () => {
+    const p = started();
+    const stops = p.countdownStops();
+    p.runner.dispatcher.dispatch('pause', 'keyboard');
+    expect(p.countdownStops()).toBeGreaterThan(stops); // the playing brief is dropped with the countdown lines
+    expect(p.runner.leadIn).toBe('held');
+    finish(p);
+    vi.advanceTimersByTime(60_000);
+    expect(lead(p)).toEqual([BRIEF]);
+    expect(p.commands).toEqual([]);
+    p.setNow(1500);
+    p.runner.dispatcher.dispatch('resume', 'keyboard');
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    expect(lead(p)).toEqual([BRIEF, 'Get ready']);
+    expect(p.commands).toEqual(['start']);
+
+    const st = started();
+    st.runner.dispatcher.dispatch('stop', 'keyboard');
+    st.step([{ kind: 'stateChanged', atMs: 2, from: 'PREPARE', to: 'ABORTED' }], { state: 'ABORTED' });
+    finish(st);
+    vi.advanceTimersByTime(60_000);
+    expect([lead(st), st.commands]).toEqual([[BRIEF], ['stop']]);
+
+    const l = started();
+    l.setNow(1501); // the source goes silent
+    l.step([], { state: 'PREPARE' });
+    finish(l);
+    vi.advanceTimersByTime(60_000);
+    expect([lead(l), l.commands, l.runner.leadIn]).toEqual([[BRIEF], [], 'held']);
+
+    const v = started();
+    expect(v.runner.pauseOutOfView()).toBe(true);
+    finish(v);
+    vi.advanceTimersByTime(60_000);
+    expect([lead(v), v.commands, v.runner.leadIn]).toEqual([[BRIEF], [], 'held']);
+  });
+
+  it('later rounds never repeat the brief', () => {
+    const s = started();
+    finish(s);
+    vi.advanceTimersByTime(BRIEF_GAP_MS + GET_READY_MS + LEAD_BEAT_MS);
+    s.setNow(10_000);
+    s.step([{ kind: 'roundEnded', atMs: 10_000, round: 1, outcome: 'completedTimed' }, { kind: 'stateChanged', atMs: 10_000, from: 'ACTIVE', to: 'REST' }], { ...active, state: 'REST', round: 2, rounds: 3 });
+    vi.advanceTimersByTime(60_000);
+    expect(s.texts().filter((t) => t === BRIEF)).toHaveLength(1);
+  });
+
+  it('Repeat brief: only while paused or between rounds, and only for a guided drill', () => {
+    const s = started();
+    expect(s.runner.canRepeatBrief()).toBe(false); // the lead-in is running
+    s.runner.dispatcher.dispatch('pause', 'keyboard');
+    expect(s.runner.canRepeatBrief()).toBe(true); // held lead-in
+    expect(s.runner.repeatBrief()).toBe(true);
+    expect(s.said.at(-1)).toMatchObject({ text: BRIEF, opt: { category: 'brief' } });
+    s.setNow(1500);
+    s.runner.dispatcher.dispatch('resume', 'keyboard');
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    s.step([], { ...active, state: 'ACTIVE' });
+    expect(s.runner.canRepeatBrief()).toBe(false);
+    expect(s.runner.repeatBrief()).toBe(false);
+    s.step([], { ...active, state: 'REST' });
+    expect(s.runner.canRepeatBrief()).toBe(true);
+    s.step([], { ...active, state: 'PAUSED' });
+    expect(s.runner.canRepeatBrief()).toBe(true);
+    const n = s.texts().filter((t) => t === BRIEF).length;
+    s.runner.repeatBrief();
+    expect(s.texts().filter((t) => t === BRIEF)).toHaveLength(n + 1);
+
+    const lost = started(); // a round-1 lead-in held by input loss is not a pause
+    lost.setNow(1501);
+    lost.step([], { state: 'PREPARE' });
+    expect(lost.runner.leadIn).toBe('held');
+    expect(lost.runner.canRepeatBrief()).toBe(false);
+
+    const free = setup();
+    free.runner.configure({ name: 'Free', audioMode: 'dual', config: { controls: ['brake'] } } as never);
+    free.step([], { ...active, state: 'PAUSED', mode: 'freeform' });
+    expect(free.runner.canRepeatBrief()).toBe(false);
   });
 });

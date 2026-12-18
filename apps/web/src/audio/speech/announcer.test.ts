@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PROSODY, createAnnouncer, prosody, type UtteranceLike } from './announcer';
+import { PROSODY, TOGGLEABLE, createAnnouncer, prosody, type UtteranceLike } from './announcer';
 import { createClipPlayer } from '../voice/clips';
 import { fakeClipCtx } from '../voice/fakeClipCtx';
 
@@ -92,6 +92,22 @@ describe('announcer', () => {
     a.say('crit', { priority: 'critical' });
     expect(texts(spoken)).toEqual(['ok', 'crit']);
     expect(a.isEnabled('roundSummary')).toBe(false);
+  });
+  it('the session brief is its own category: on by default, can be switched off, and dropped with the countdown', () => {
+    const { a, spoken, finish } = setup();
+    expect(TOGGLEABLE).toContain('brief');
+    expect(a.isEnabled('brief')).toBe(true);
+    a.setEnabled('brief', false);
+    expect(a.say('Hold the brake at 40 percent.', { category: 'brief' })).toBe(false);
+    a.setEnabled('brief', true);
+    a.say('Hold the brake at 40 percent.', { category: 'brief' });
+    a.say('Steer in.', { category: 'brief' });
+    a.say('Paused.');
+    expect(texts(spoken)).toEqual(['Hold the brake at 40 percent.']);
+    a.stopCountdown(); // pause, stop or loss: the brief is part of the lead-in
+    expect(texts(spoken)).toEqual(['Hold the brake at 40 percent.', 'Paused.']);
+    finish();
+    expect(a.speaking).toBe(false);
   });
   it('rate and voice selection apply to utterances', () => {
     const { a, spoken } = setup();

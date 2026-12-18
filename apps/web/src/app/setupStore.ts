@@ -44,7 +44,7 @@ export const DEFAULT_SETUP: Setup = {
   v: 1, source: 'gamepad', mappings: {},
   keys: Object.entries(DEFAULT_KEYS).map(([code, action]) => ({ code, action })),
   buttons: [],
-  speech: { enabled: { instructions: true, countdown: true, roundSummary: true, sessionSummary: true }, style: 'engineer', radioBlip: null, rate: 1, voice: null, allowNetwork: false, mode: 'builtin' },
+  speech: { enabled: { instructions: true, brief: true, countdown: true, roundSummary: true, sessionSummary: true }, style: 'engineer', radioBlip: null, rate: 1, voice: null, allowNetwork: false, mode: 'builtin' },
   volume: DEFAULT_GAIN,
   tones: { ...DEFAULT_TONES, sounds: { ...DEFAULT_TONES.sounds } },
 };
@@ -68,12 +68,13 @@ const mapping = (m: unknown): m is Mapping =>
 const speech = (s: unknown): s is SpeechSetup =>
   obj(s, ['enabled', 'style', 'radioBlip', 'rate', 'voice', 'allowNetwork'], ['mode'])
   && (s.mode === undefined || VOICE_MODES.includes(s.mode as VoiceMode))
-  && obj(s.enabled, TOGGLEABLE) && TOGGLEABLE.every((k) => bool((s.enabled as O)[k]))
+  && obj(s.enabled, TOGGLEABLE.filter((k) => k !== 'brief'), ['brief']) && Object.values(s.enabled as O).every(bool)
   && (s.style === 'engineer' || s.style === 'plain') && (s.radioBlip === null || bool(s.radioBlip))
   && num(s.rate, 0.5, 2) && (s.voice === null || str(s.voice, ANY, 256)) && bool(s.allowNetwork);
 
 const tones = (t: unknown): t is Tones =>
-  obj(t, ['style', 'sounds'], ['bed']) && TONE_STYLES.includes(t.style as ToneStyle) && (t.bed === undefined || bool(t.bed))
+  obj(t, ['style', 'sounds'], ['bed', 'success']) && TONE_STYLES.includes(t.style as ToneStyle) && (t.bed === undefined || bool(t.bed))
+  && (t.success === undefined || bool(t.success))
   && obj(t.sounds, ['brake', 'steering', 'throttle']) && Object.values(t.sounds as O).every(isBeepId);
 
 /** The saved setup, or null for anything missing, malformed, unknown or from another version. Never throws. */
@@ -96,6 +97,7 @@ export function parseSetup(raw: string | null): Setup | null {
   // Saved before the voice setting: Built-in, unless the user had chosen a system voice by name.
   const sp = d.speech as SpeechSetup;
   sp.mode ??= sp.voice === null ? 'builtin' : 'system';
+  sp.enabled.brief ??= true; // saved before the Session brief switch: on, the default
   return d as Setup;
 }
 

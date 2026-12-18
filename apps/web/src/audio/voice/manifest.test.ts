@@ -10,7 +10,7 @@ import manifest from './cori/manifest.json';
 import index from './cori/index.json';
 
 const DIR = join(__dirname, 'cori');
-const MAX_TOTAL = 2 * 1024 * 1024;
+const MAX_TOTAL = 3 * 1024 * 1024; // ADR 0015 amendment: the session briefs of every preset (ADR 0019)
 const MAX_PRELOAD = 256 * 1024; // every critical alert wording, Engineer and Plain (owner decision), at 64 kbps
 type Clip = (typeof manifest.clips)[number] & { pinned?: boolean; sourceSha256?: string; passed?: number; tts?: string };
 const clips = manifest.clips as Clip[];
@@ -23,8 +23,8 @@ const SAME: Record<string, string> = { too: 'two', to: 'two', break: 'brake', ch
 const TENS = '_ _ twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
 const words = (n: number) => (n < 20 ? ONES[n]! : TENS[Math.floor(n / 10)]! + (n % 10 ? ` ${ONES[n % 10]}` : ''));
 const norm = (t: string) =>
-  t.toLowerCase().replaceAll('\u2019', "'").replace(/\d+/g, (d) => (Number(d) < 100 ? ` ${words(Number(d))} ` : d))
-    .replaceAll("'", '').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean).join(' ').replace(/\bcan not\b/g, 'cannot')
+  t.toLowerCase().replaceAll('\u2019', "'").replaceAll('%', ' percent ').replace(/\d+/g, (d) => (Number(d) < 100 ? ` ${words(Number(d))} ` : d))
+    .replaceAll("'", '').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean).join(' ').replace(/\bcan not\b/g, 'cannot').replace(/\bin to\b/g, 'into')
     .split(' ').map((w) => SAME[w] ?? w).join(' ');
 
 describe('voice clip manifest', () => {
@@ -57,6 +57,8 @@ describe('voice clip manifest', () => {
     // Exact homophones and spelling variants only: a listener cannot tell them apart either.
     expect([norm('Too.'), norm('to'), norm('break input lost'), norm('Checkered flag')]).toEqual(['two', 'two', 'brake input lost', 'chequered flag']);
     expect(norm('Checked flag')).not.toBe(norm('Chequered flag.'));
+    expect(norm('Steer in to 50 percent.')).toBe(norm('steer into 50%'));
+    expect([norm('Hold the brake at 60%.'), norm('hold the brake at sixty percent')]).toEqual(['hold the brake at sixty percent', 'hold the brake at sixty percent']);
   });
   it('every shipped take was heard as its text by the build-time ASR check (owner-pinned takes excepted, transcript still kept)', () => {
     for (const c of clips) {

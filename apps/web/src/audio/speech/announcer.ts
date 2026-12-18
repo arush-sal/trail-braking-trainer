@@ -1,8 +1,8 @@
 export type Priority = 'critical' | 'normal';
-export type Category = 'instructions' | 'countdown' | 'roundSummary' | 'sessionSummary' | 'alerts';
+export type Category = 'instructions' | 'brief' | 'countdown' | 'roundSummary' | 'sessionSummary' | 'alerts';
 /** Categories the user may switch off. 'alerts' (source loss, rejections, mic state) is always on. */
 export type Toggleable = Exclude<Category, 'alerts'>;
-export const TOGGLEABLE: Toggleable[] = ['instructions', 'countdown', 'roundSummary', 'sessionSummary'];
+export const TOGGLEABLE: Toggleable[] = ['instructions', 'brief', 'countdown', 'roundSummary', 'sessionSummary'];
 
 import { rankVoices, type VoiceInfo } from './voices';
 import type { VoiceStyle } from './bank';
@@ -19,6 +19,7 @@ type Prosody = { rate: number; pitch: number; volume: number };
  */
 export const PROSODY: Record<Category | Tone, Prosody> = {
   instructions: { rate: 1, pitch: 1, volume: 1 },
+  brief: { rate: 1, pitch: 1, volume: 1 },
   countdown: { rate: 1.1, pitch: 1.05, volume: 1 }, // crisp
   go: { rate: 1.15, pitch: 1.15, volume: 1 }, // punchier
   roundSummary: { rate: 1, pitch: 1, volume: 1 },
@@ -98,7 +99,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   const synth: SynthLike | null =
     o.synth !== undefined ? o.synth : ((globalThis as unknown as { speechSynthesis?: SynthLike }).speechSynthesis ?? null);
   const make = o.createUtterance ?? ((t: string) => new SpeechSynthesisUtterance(t) as unknown as UtteranceLike);
-  const enabled: Record<Toggleable, boolean> = { instructions: true, countdown: true, roundSummary: true, sessionSummary: true };
+  const enabled: Record<Toggleable, boolean> = { instructions: true, brief: true, countdown: true, roundSummary: true, sessionSummary: true };
   const changed = () => o.onChange?.();
   const now = o.now ?? (() => performance.now());
   const startCbs = new Set<() => void>();
@@ -334,10 +335,11 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
       for (let i = queue.length - 1; i >= 0; i--) if (!queue[i]!.critical) drop(queue.splice(i, 1)[0]!);
       if (current && !current.critical) { drop(current); current = null; clearWd(); stopBlip(); stopCurrent(); next(); }
     },
-    /** The countdown became obsolete (pause, stop, loss): drop its queued and current lines. */
+    /** The countdown became obsolete (pause, stop, loss): drop its queued and current lines, and the session brief (part of the lead-in). */
     stopCountdown() {
-      for (let i = queue.length - 1; i >= 0; i--) if (queue[i]!.cat === 'countdown') drop(queue.splice(i, 1)[0]!);
-      if (current?.cat === 'countdown') { drop(current); current = null; clearWd(); stopCurrent(); }
+      const lead = (c: Category) => c === 'countdown' || c === 'brief';
+      for (let i = queue.length - 1; i >= 0; i--) if (lead(queue[i]!.cat)) drop(queue.splice(i, 1)[0]!);
+      if (current && lead(current.cat)) { drop(current); current = null; clearWd(); stopCurrent(); }
       next();
     },
     test() { this.say(speechTest(), { category: 'alerts' }); },

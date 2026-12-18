@@ -31,14 +31,15 @@ def number_words(n):
 
 def norm(text):
     """Lower case, digits as words (0-99), no punctuation or apostrophes, single spaces. Spelling
-    variants ("can not" = "cannot", US "checkered") and exact homophones (two/too/to, brake/break)
+    variants ("can not" = "cannot", "in to" = "into", US "checkered", "%" = "percent") and exact homophones (two/too/to, brake/break)
     count as equal: a transcript cannot tell them apart and neither can a listener. Nothing that
     sounds different is ever equated."""
-    t = text.lower().replace("\u2019", "'")
+    t = text.lower().replace("\u2019", "'").replace("%", " percent ")
     t = re.sub(r"\d+", lambda m: f" {number_words(int(m.group()))} " if int(m.group()) < 100 else m.group(), t)
     t = re.sub(r"[^a-z0-9 ]+", " ", t.replace("'", ""))
     t = " ".join(t.split())
     t = re.sub(r"\bcan not\b", "cannot", t)
+    t = re.sub(r"\bin to\b", "into", t)
     return " ".join(SAME.get(w, w) for w in t.split())
 
 
@@ -60,11 +61,13 @@ def self_test():
     assert norm("Go, go!") == "go go"
     assert norm("Session stopped. That's it for now.") == norm("Session stopped, that\u2019s it for now") == "session stopped thats it for now"
     assert norm("Cannot pause now.") == norm("Can not pause now") == "cannot pause now"
+    assert norm("Steer in to 50 percent.") == norm("steer into 50%") == "steer into fifty percent"
     assert norm("Input source lost.") != norm("Input source last.")
     assert norm("Go!") != norm("Boho")
     assert norm("2") == norm("Too.") == norm("to")  # homophones: the ear cannot tell them apart either
     assert norm("Brake input lost.") == norm("break input lost")
     assert norm("Chequered flag.") == norm("Checkered flag")
+    assert norm("Hold the brake at 60%.") == norm("Hold the brake at sixty percent") == "hold the brake at sixty percent"
     assert norm("Chequered flag.") != norm("Checked flag")
     assert norm("Brake input lost.") != norm("Brake input last.")
     words = {"lost": "[[lˈɔːst]] "}

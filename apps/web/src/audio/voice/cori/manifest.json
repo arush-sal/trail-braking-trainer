@@ -2401,6 +2401,276 @@
     "confidence": 0.791,
     "noSpeech": 0.081
    }
+  },
+  {
+   "text": "Hold the brake at 40 percent.",
+   "file": "hold-the-brake-at-40-percent.mp3",
+   "durationMs": 1611,
+   "bytes": 13602,
+   "sha256": "3ed04af7e3e1d6b0282c6fc9b6c5299fdc0985649e1e102c4e904068049f3a54",
+   "take": 0,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "Hold the brake at 40%.",
+    "confidence": 0.88,
+    "noSpeech": 0.007
+   }
+  },
+  {
+   "text": "Reach 40 percent brake and hold it.",
+   "file": "reach-40-percent-brake-and-hold-it.mp3",
+   "durationMs": 2130,
+   "bytes": 17782,
+   "sha256": "0a6a3a04aca09a3235c7e0582fa0ddba8c71e2709d663b7be44c2305e5567574",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "reach 40% break and hold it.",
+    "confidence": 0.868,
+    "noSpeech": 0.015
+   }
+  },
+  {
+   "text": "Hold the throttle at 60 percent.",
+   "file": "hold-the-throttle-at-60-percent.mp3",
+   "durationMs": 1911,
+   "bytes": 16110,
+   "sha256": "7291909b46e541629911f639750fb0b8f9ffe9a0807aeb23a6e794ea4a4787a1",
+   "take": 3,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "Hold the throttle at 60%.",
+    "confidence": 0.848,
+    "noSpeech": 0.01
+   }
+  },
+  {
+   "text": "Hold the steering at 30 percent.",
+   "file": "hold-the-steering-at-30-percent.mp3",
+   "durationMs": 1876,
+   "bytes": 15692,
+   "sha256": "c1b79c7201b5097e69f4172dab9735a27556415accd6b9e4d052333230a0818f",
+   "take": 4,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "hold the steering at 30%.",
+    "confidence": 0.81,
+    "noSpeech": 0.009
+   }
+  },
+  {
+   "text": "Press the brake to 100 percent, steadily.",
+   "file": "press-the-brake-to-100-percent-steadily.mp3",
+   "durationMs": 2799,
+   "bytes": 23215,
+   "sha256": "2ce10dab1749039604709225f48bf36224e46158a3fcaf863609f84b5c911507",
+   "take": 2,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "Press the brake to 100% steadily.",
+    "confidence": 0.863,
+    "noSpeech": 0.041
+   }
+  },
+  {
+   "text": "Ease off the brake from 100 percent to zero, steadily.",
+   "file": "ease-off-the-brake-from-100-percent-to-zero-stea.mp3",
+   "durationMs": 3517,
+   "bytes": 28858,
+   "sha256": "3e84d3fc9d103185a691b5f251d0881de8d36208fddea96c54e2df0c3e00787c",
+   "take": 3,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "ease off the brake from 100% to zero, steadily.",
+    "confidence": 0.848,
+    "noSpeech": 0.003
+   }
+  },
+  {
+   "text": "Squeeze the throttle to 100 percent, steadily.",
+   "file": "squeeze-the-throttle-to-100-percent-steadily.mp3",
+   "durationMs": 2988,
+   "bytes": 24678,
+   "sha256": "93242e3411c61f41094650ab427cb76e27953921f6b2a104b9f39a271e0c5d63",
+   "take": 0,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "Squeeze the throttle to 100%, steadily.",
+    "confidence": 0.802,
+    "noSpeech": 0.019
+   }
+  },
+  {
+   "text": "Steer in to 100 percent, steadily.",
+   "file": "steer-in-to-100-percent-steadily.mp3",
+   "durationMs": 2449,
+   "bytes": 20290,
+   "sha256": "8555f2315981749079ef905d4959e283aa9d2df0ae75cda5b895a62d11f73669",
+   "take": 2,
+   "takes": 24,
+   "passed": 9,
+   "asr": {
+    "text": "Steer into 100% steadily.",
+    "confidence": 0.785,
+    "noSpeech": 0.008
+   }
+  },
+  {
+   "text": "Press the brake to 100 percent, steadily. Take it at your own pace.",
+   "file": "press-the-brake-to-100-percent-steadily-take-it-.mp3",
+   "durationMs": 4301,
+   "bytes": 35127,
+   "sha256": "43d279ba21e9042e7537f1a397920ff79a4d220c84ba1ff43310cb4313d3bbda",
+   "take": 0,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "Press the brake to 100% steadily. Take it at your own pace.",
+    "confidence": 0.878,
+    "noSpeech": 0.101
+   }
+  },
+  {
+   "text": "Ease off the brake from 80 percent to zero, fast at first, then gently.",
+   "file": "ease-off-the-brake-from-80-percent-to-zero-fast-.mp3",
+   "durationMs": 4545,
+   "bytes": 37008,
+   "sha256": "e43ab13b333914dff5a7eb7e5cccb70c5457db78c768d9b93552acc2ede1e62d",
+   "take": 2,
+   "takes": 8,
+   "passed": 5,
+   "asr": {
+    "text": "Ease off the brake from 80% to zero, fast at first, then gently",
+    "confidence": 0.857,
+    "noSpeech": 0.03
+   }
+  },
+  {
+   "text": "Ease off the brake from 80 percent to zero, gently at first, then faster.",
+   "file": "ease-off-the-brake-from-80-percent-to-zero-gentl.mp3",
+   "durationMs": 4814,
+   "bytes": 39307,
+   "sha256": "93bf30ae2edb011c4e1f74f8adcac3c64398cdbf0672e310610be80bba29d9f1",
+   "take": 0,
+   "takes": 8,
+   "passed": 6,
+   "asr": {
+    "text": "Ease off the brake from 80% to zero, gently at first, then faster.",
+    "confidence": 0.882,
+    "noSpeech": 0.006
+   }
+  },
+  {
+   "text": "Ease off the brake from 80 percent to zero, smoothly.",
+   "file": "ease-off-the-brake-from-80-percent-to-zero-smoot.mp3",
+   "durationMs": 3308,
+   "bytes": 27186,
+   "sha256": "0704a5b102786e0657a440b7162604df2d384db89b7f63a1bf7cef0fe2383ae9",
+   "take": 5,
+   "takes": 8,
+   "passed": 7,
+   "asr": {
+    "text": "ease off the brake from 80% to zero, smoothly.",
+    "confidence": 0.848,
+    "noSpeech": 0.004
+   }
+  },
+  {
+   "text": "Squeeze the throttle to 80 percent, gently at first, then faster.",
+   "file": "squeeze-the-throttle-to-80-percent-gently-at-fir.mp3",
+   "durationMs": 4325,
+   "bytes": 35336,
+   "sha256": "059b902864d5c5c9a58ca46eb2590b73e89915fffae4ee6a95eb7bb14b9a5839",
+   "take": 2,
+   "takes": 8,
+   "passed": 8,
+   "asr": {
+    "text": "Squeeze the throttle to 80%, gently at first, then faster.",
+    "confidence": 0.935,
+    "noSpeech": 0.004
+   }
+  },
+  {
+   "text": "Hold the brake at 60 percent, then ease off to zero as you steer in to 50 percent, then hold the steering.",
+   "file": "hold-the-brake-at-60-percent-then-ease-off-to-ze.mp3",
+   "durationMs": 6071,
+   "bytes": 49338,
+   "sha256": "8660f88985a406b3c7a906d74b3b63563610a5830ccbb5988a2f436332bc51bb",
+   "take": 7,
+   "takes": 24,
+   "passed": 14,
+   "asr": {
+    "text": "Hold the brake at 60%, then ease off to zero as you steer into 50%, then hold the steering.",
+    "confidence": 0.908,
+    "noSpeech": 0.007
+   }
+  },
+  {
+   "text": "Hold the brake at 70 percent, then ease off to zero as you steer in to 50 percent. Unwind the steering as you squeeze the throttle to 80 percent, then hold the throttle.",
+   "file": "hold-the-brake-at-70-percent-then-ease-off-to-ze.mp3",
+   "durationMs": 8890,
+   "bytes": 71908,
+   "sha256": "47152add0d70f156b6a1209c019dc15220842601b9a6c29b243a7e79681ef288",
+   "take": 16,
+   "takes": 24,
+   "passed": 9,
+   "asr": {
+    "text": "hold the brake at 70%, then ease off to zero as you steer into 50%, unwind the steering as you squeeze the throttle to 80%, then hold the throttle.",
+    "confidence": 0.881,
+    "noSpeech": 0.009
+   }
+  },
+  {
+   "text": "Hold the brake at 70 percent, then ease off to zero as you steer in to 50 percent, then hold the steering. Unwind the steering as you squeeze the throttle to 80 percent, then hold the throttle.",
+   "file": "hold-the-brake-at-70-percent-then-ease-off-to-ze-2.mp3",
+   "durationMs": 10297,
+   "bytes": 83192,
+   "sha256": "ac93fdff87b75153f8e38aebfd4477474e6c2a36d3a658fd0769cefe20efc5c9",
+   "take": 12,
+   "takes": 24,
+   "passed": 9,
+   "asr": {
+    "text": "hold the brake at 70%, then ease off to zero as you steer into 50%, then hold the steering, unwind the steering as you squeeze the throttle to 80%, then hold the throttle.",
+    "confidence": 0.9,
+    "noSpeech": 0.004
+   }
+  },
+  {
+   "text": "Hold the brake at 60 percent, then ease off to zero as you steer in to 40 percent, then unwind the steering. Coast, then squeeze the throttle to 60 percent, then hold the throttle.",
+   "file": "hold-the-brake-at-60-percent-then-ease-off-to-ze-2.mp3",
+   "durationMs": 10103,
+   "bytes": 81521,
+   "sha256": "619704b7c863bf27026329b188c0b59ffc886fb174c03f8613d8888de795dee4",
+   "take": 1,
+   "takes": 24,
+   "passed": 10,
+   "asr": {
+    "text": "Hold the brake at 60%, then ease off to zero as you steer into 40%. Then unwind the steering. Coast, then squeeze the throttle to 60%. Then hold the throttle.",
+    "confidence": 0.857,
+    "noSpeech": 0.008
+   }
+  },
+  {
+   "text": "Hold the brake at 70 percent, then ease off to zero as you steer in to 50 percent, then hold the steering. Unwind the steering as you squeeze the throttle to 80 percent, then hold the throttle. Take it at your own pace.",
+   "file": "hold-the-brake-at-70-percent-then-ease-off-to-ze-3.mp3",
+   "durationMs": 12019,
+   "bytes": 96985,
+   "sha256": "139cfc0df2528d8d68540ad5032a2fb183c829246944a16fbb5dd148a1debe11",
+   "take": 3,
+   "takes": 24,
+   "passed": 15,
+   "asr": {
+    "text": "Hold the brake at 70%, then ease off to zero as you steer into 50%, then hold the steering. Unwind the steering as you squeeze the throttle to 80%, then hold the throttle, take it at your own pace.",
+    "confidence": 0.907,
+    "noSpeech": 0.014
+   }
   }
  ]
 }

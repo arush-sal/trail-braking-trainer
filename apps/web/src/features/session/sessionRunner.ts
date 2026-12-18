@@ -12,6 +12,7 @@ import { createPicker, engineerRound, engineerSession, plainCue, type BankKey, t
 import { roundCue, roundStats, sessionTakeaway } from '../../audio/speech/coach';
 import { createDispatcher, type Command } from '../../controls/dispatcher';
 import { commandFailed } from '../../app/recovery';
+import { brief } from '../train/instruction';
 
 /** results is optional: without it spoken feedback falls back to the short outcome cues. */
 export type RunnerBridge = Pick<SessionBridge, 'pushFrame' | 'command' | 'start' | 'getSnapshot' | 'subscribe'> & { results?: () => SessionResults };
@@ -67,6 +68,13 @@ export const GET_READY_MS = 900;
 export const LEAD_BEAT_MS = 500;
 export const LEAD_IN_MS = LEAD_PAUSE_MS + GET_READY_MS + LEAD_BEAT_MS;
 /**
+ * Session brief (guided drills, owner request): after the opening facts the drill's brief is spoken
+ * (category 'brief'), and round 1's Get ready starts BRIEF_GAP_MS after the announcer goes quiet;
+ * the core start moves back with it. BRIEF_MAX_MS caps the wait if the end is never reported.
+ */
+export const BRIEF_GAP_MS = 500;
+export const BRIEF_MAX_MS = 20_000;
+/**
  * Retry round: "Retrying round N." gets this slot, then Get ready and the beat, then the core retry (a fresh
  * countdown for the same round, with its Go). The core stays PAUSED until then, so nothing is discarded if the
  * lead-in is cancelled (pause, stop, source loss).
@@ -115,7 +123,9 @@ export function createSessionRunner(o: RunnerOptions) {
   const lc = (t: string) => t[0]!.toLowerCase() + t.slice(1);
 
   const speak = (text: string, opt?: Parameters<RunnerAnnouncer['say']>[1]) => {
-    if (announcer.say(text, opt)) o.trace?.({ say: text });
+    const ok = announcer.say(text, opt);
+    if (ok) o.trace?.({ say: text });
+    return ok;
   };
   const alert = (a: AudioAlert) => {
     sonify.alert(a);
@@ -146,16 +156,38 @@ export function createSessionRunner(o: RunnerOptions) {
     announcer.stopCountdown?.();
     if (goPending) { goPending = false; goFired = false; }
   };
-  const cancelLead = () => { timers.forEach(clearTimeout); timers = []; firstLead = false; retryLead = false; heldBy = null; leadIn = null; };
+  let briefWait = false; // round 1's lead-in waits for the brief to finish
+  let talking = false; // the announcer is sounding a line (onStart .. onEnd)
+  const clearTimers = () => { timers.forEach(clearTimeout); timers = []; };
+  const cancelLead = () => { clearTimers(); briefWait = false; firstLead = false; retryLead = false; heldBy = null; leadIn = null; };
   const sayGetReady = () => { leadIn = 'getReady'; speak(say.getReady(), { category: 'countdown', interrupt: true }); };
   const speakGo = () => { goFired = true; goPending = true; speak(line('go', say.countdown(0)), { category: 'countdown', interrupt: true, tone: 'go' }); };
-  function leadInStart() {
+  /** The active guided drill's brief (null for freeform or nothing to describe). */
+  const briefText = () => { const c = active?.config; return c && 'drill' in c ? brief(c.drill) : null; };
+  /** Round 1: (the brief, then a gap, or a short pause,) Get ready, a beat, then the core start. withBrief: a fresh start (never a resume). */
+  function leadInStart(withBrief = false) {
     cancelLead();
     outOfView = false;
     firstLead = true;
     leadIn = 'getReady';
-    later(LEAD_PAUSE_MS, sayGetReady);
-    later(LEAD_IN_MS, () => {
+    const b = withBrief ? briefText() : null;
+    // Only when it really sounds: switched off, sound off or screen reader mode (live region) never hold the lead-in.
+    if (b && speak(b, { category: 'brief' }) && talking) {
+      briefWait = true;
+      later(BRIEF_MAX_MS, afterBrief);
+      return;
+    }
+    leadInRun(LEAD_PAUSE_MS);
+  }
+  function afterBrief() {
+    if (!briefWait) return;
+    briefWait = false;
+    clearTimers();
+    leadInRun(BRIEF_GAP_MS);
+  }
+  function leadInRun(pause: number) {
+    later(pause, sayGetReady);
+    later(pause + GET_READY_MS + LEAD_BEAT_MS, () => {
       cancelLead();
       const r = bridge.command('start');
       if (r.error) { lastError = r.error; failures++; speak(commandFailed('start', r.error), { category: 'alerts' }); }
@@ -236,8 +268,8 @@ export function createSessionRunner(o: RunnerOptions) {
   }
 
   const offs: (() => unknown)[] = [
-    announcer.onStart(() => { goPending = false; sonify.duck(true); voice?.suppress(); }),
-    announcer.onEnd(() => { sonify.duck(false); voice?.release(); }),
+    announcer.onStart(() => { talking = true; goPending = false; sonify.duck(true); voice?.suppress(); }),
+    announcer.onEnd(() => { talking = false; sonify.duck(false); voice?.release(); afterBrief(); }),
   ];
 
   const value = (f: InputFrame | null, a: Axis) => (f && f[a].available ? f[a].normalized : null);
@@ -426,8 +458,9 @@ export function createSessionRunner(o: RunnerOptions) {
           return;
         }
         if (cmd === 'start' || (cmd === 'resume' && heldBy)) {
-          if (bridge.getSnapshot().state !== 'PREPARE') prepare();
-          leadInStart();
+          const fresh = bridge.getSnapshot().state !== 'PREPARE';
+          if (fresh) prepare();
+          leadInStart(fresh);
           return;
         }
         const r = bridge.command(CORE[cmd]);
@@ -496,6 +529,13 @@ export function createSessionRunner(o: RunnerOptions) {
         return false;
       }
     },
+    /** Repeat brief (More menu): a guided session that is paused (a held lead-in too) or between rounds. */
+    canRepeatBrief() {
+      const s = bridge.getSnapshot();
+      return briefText() !== null && !firstLead && !retryLead && (heldBy === 'pause' || s.state === 'PAUSED' || s.state === 'REST');
+    },
+    /** Speak the brief again (category 'brief'). False when not available now, or not spoken (switched off). */
+    repeatBrief() { return this.canRepeatBrief() && speak(briefText()!, { category: 'brief' }); },
     /** The current pause came from the chart leaving the view (the Train view says so). */
     get pausedOutOfView() { return outOfView; },
     /** 'getReady' while the lead-in runs (the stage chip shows Get ready); 'held' = round-1 lead-in paused or lost. */

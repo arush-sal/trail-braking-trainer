@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PRESETS } from '../drills/presets';
 import type { DrillDefinition, Snapshot } from '../../wasm/sessionBridge';
-import { describePhase, instruction, phaseLabel, roundDurationMs, type ActiveConfig } from './instruction';
+import { brief, describePhase, instruction, phaseLabel, roundDurationMs, type ActiveConfig } from './instruction';
 
 const def = (id: string) => PRESETS.find((p) => p.id === id)!.def;
 const guided = (id: string): ActiveConfig => ({ drill: def(id) });
@@ -120,4 +120,33 @@ describe('instruction: other states', () => {
 it('drill type guard: an empty drill never throws', () => {
   const d: DrillDefinition = { schemaVersion: 1, type: 'hold', timing: 'timed', controls: ['brake'], phases: [] };
   expect(at({ drill: d }, 0).text).toBe('Free practice: brake');
+});
+
+describe('brief: the spoken session brief from the drill phases', () => {
+  it.each([
+    ['hold-brake-40', 'Hold the brake at 40 percent.'],
+    ['hold-brake-40-sp', 'Reach 40 percent brake and hold it.'],
+    ['hold-steering-30', 'Hold the steering at 30 percent.'],
+    ['sweep-brake-up', 'Press the brake to 100 percent, steadily.'],
+    ['prog-fast-start', 'Ease off the brake from 80 percent to zero, fast at first, then gently.'],
+    ['prog-throttle', 'Squeeze the throttle to 80 percent, gently at first, then faster.'],
+    ['stage-bs', 'Hold the brake at 60 percent, then ease off to zero as you steer in to 50 percent, then hold the steering.'],
+    ['stage-direct', 'Hold the brake at 70 percent, then ease off to zero as you steer in to 50 percent. Unwind the steering as you squeeze the throttle to 80 percent, then hold the throttle.'],
+    ['sweep-brake-sp', 'Press the brake to 100 percent, steadily. Take it at your own pace.'],
+  ])('%s', (id, text) => expect(brief(def(id))).toBe(text));
+  it('every preset gets a short brief built only from its own target values', () => {
+    for (const { id, def: d } of PRESETS) {
+      const b = brief(d)!;
+      expect(b, id).toMatch(/^[A-Z][^.]*\.( [A-Z][^.]*\.){0,2}$/);
+      expect(b, id).not.toMatch(/undefined|NaN|null/);
+      const said = [...b.matchAll(/(\d+) percent/g)].map((m) => Number(m[1]));
+      const real = d.phases.flatMap((ph) => Object.values(ph.targets ?? {}).flatMap((r) => [Math.round(Math.abs(r.from) * 100), Math.round(Math.abs(r.to) * 100)]));
+      for (const n of said) expect(real, `${id}: ${n}`).toContain(n);
+    }
+  });
+  it('a custom drill is described from its phases; a named phase is said by name; no phases means no brief', () => {
+    const custom: DrillDefinition = { schemaVersion: 1, name: 'x', type: 'hold', timing: 'timed', controls: ['brake', 'steering'], phases: [{ durationMs: 1000, targets: { steering: { from: 0, to: -0.25 } } }, { durationMs: 1000, name: 'Breathe out' }] };
+    expect(brief(custom)).toBe('Steer in to minus 25 percent, then breathe out.');
+    expect(brief({ ...custom, phases: [] })).toBeNull();
+  });
 });

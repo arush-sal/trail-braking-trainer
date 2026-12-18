@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { COUNTDOWN_MAX, FIXED_LINES, PRELOAD_LINES } from './fixed';
+import { BRIEF_LINES, COUNTDOWN_MAX, FIXED_LINES, PRELOAD_LINES } from './fixed';
+import { PRESETS } from '../../features/drills/presets';
+import { brief } from '../../features/train/instruction';
 import { BANK } from './bank';
 import * as say from './phrases';
 import { commandFailed } from '../../app/recovery';
@@ -25,7 +27,7 @@ describe('fixed lines (pre-rendered voice clips)', () => {
     const nums = new Set(Array.from({ length: COUNTDOWN_MAX }, (_, i) => String(i + 1)));
     for (const t of FIXED_LINES) {
       expect(t).not.toMatch(/undefined|null|NaN/);
-      if (!nums.has(t)) expect(t).not.toMatch(/\d/);
+      if (!nums.has(t) && !BRIEF_LINES.includes(t)) expect(t).not.toMatch(/\d/);
     }
     expect(new Set(FIXED_LINES).size).toBe(FIXED_LINES.length);
   });
@@ -37,6 +39,11 @@ describe('fixed lines (pre-rendered voice clips)', () => {
     // Every wording of the critical alerts, Engineer and Plain.
     for (const k of ['sourceLost', 'sourceRestored', 'stopped'] as const) for (const f of BANK[k]) expect(PRELOAD_LINES).toContain(f());
     for (const t of [say.sourceRestored(), say.stopped(), say.confirmStop()]) expect(PRELOAD_LINES).toContain(t);
+  });
+  it('has the brief of every preset drill, word for word (a custom drill falls back to the system voice)', () => {
+    for (const p of PRESETS) expect(FIXED_LINES, p.id).toContain(brief(p.def));
+    expect(BRIEF_LINES.length).toBe(PRESETS.length);
+    expect(PRELOAD_LINES.filter((t) => BRIEF_LINES.includes(t))).toEqual([]); // loaded on first use, not pinned
   });
   it('leaves out clause fragments never spoken on their own (mega praise: Phase 2 stitching)', () => {
     for (const f of BANK.mega) expect(FIXED_LINES).not.toContain(f());

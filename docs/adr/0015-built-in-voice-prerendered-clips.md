@@ -267,6 +267,14 @@ every Set rule above (R-014). The spoken countdown is
   `tests/e2e/eyes-free.spec.ts` (exactly "Get ready, Go" each round, all clips,
   Go ~2 s after countdown entry for N = 3, nothing spoken in between).
 
+## Amendment: session brief clips (2026-12-18)
+The session brief of every preset drill (ADR 0019) is a fixed line, rendered
+with `render.py` for these 18 lines only and merged into the manifest and
+index. The ASR check now treats "%" as "percent" and "in to" as "into"
+(spelling variants, applied to every line and transcript, mirrored in
+`manifest.test.ts`). The total clip budget is raised from 2 MB to 3 MB (now
+2.56 MB); briefs load on first use and are never preloaded.
+
 ## Consequences
 - Lines with numbers (round and session summaries, Engineer cues with "about N",
   the exercise intro with drill name and counts, countdown above 60) still use

@@ -163,6 +163,20 @@ describe('TrainView hero', () => {
     expect(item.getAttribute('aria-disabled') === 'true' || (item as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('the More menu offers Repeat brief, enabled only when the runner allows it (paused or between rounds)', () => {
+    for (const can of [true, false]) {
+      const { r } = runner();
+      const repeatBrief = vi.fn(() => true);
+      render(<TrainView {...props({ session: { runner: { ...r, canRepeatBrief: () => can, repeatBrief }, bridge: {} as never }, snap: snap({ state: 'PAUSED', round: 2, rounds: 8 }) })} />);
+      fireEvent.click(hero().getByRole('button', { name: 'More' }));
+      const item = screen.getByRole('menuitem', { name: 'Repeat brief' });
+      expect(item.getAttribute('aria-disabled') === 'true').toBe(!can);
+      fireEvent.click(item);
+      expect(repeatBrief).toHaveBeenCalledTimes(can ? 1 : 0);
+      cleanup();
+    }
+  });
+
   it('pause freezes the displayed values', () => {
     const { r } = runner();
     const s = { session: { runner: r, bridge: {} as never } };

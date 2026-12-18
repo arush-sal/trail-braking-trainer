@@ -281,11 +281,18 @@ describe('DeviceView', () => {
     expect(svc.sonify.tones.bed).toBe(true);
     fireEvent.click(bed);
     expect(svc.sonify.tones.bed).toBe(false);
+    const green = sheet.getByRole('switch', { name: 'Success tone' });
+    expect(green.getAttribute('aria-checked')).toBe('true'); // on by default (owner)
+    fireEvent.click(green);
+    expect(svc.sonify.tones.success).toBe(false);
+    fireEvent.click(green);
+    expect(svc.sonify.tones.success ?? true).toBe(true);
     fireEvent.click(within(style).getByRole('radio', { name: 'Classic continuous' }));
     expect(svc.sonify.tones.style).toBe('continuous');
     expect(lastSound!.sonifyCheck.tones.style).toBe('continuous');
     expect(sheet.queryByLabelText('Steering beep sound')).toBeNull(); // beeps only matter in Pulse
     expect(sheet.queryByRole('switch', { name: 'Position tone under beeps' })).toBeNull();
+    expect(sheet.queryByRole('switch', { name: 'Success tone' })).toBeNull(); // Pulse only
     tick(400);
     expect(JSON.parse(localStorage.getItem('tbt.setup.v1') ?? 'null')?.tones).toEqual({ style: 'continuous', sounds: { brake: 'gate', steering: 'glass', throttle: 'pop' }, bed: false });
   });
@@ -534,7 +541,7 @@ describe('DeviceView', () => {
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
     expect(screen.getByText('G start, Space pause/resume, Enter complete, S skip, R retry, Esc stop.')).toBeTruthy();
     expect(screen.getByText(/^Voice$/).parentElement!.textContent).toMatch(/Voice commands off\.|Not supported/);
-    expect(screen.getByText(/^Speech$/).parentElement!.textContent).toBe('Speech Built-in voice, Engineer style; instructions, countdown and summaries on.'); // no speechSynthesis here: the Built-in voice still speaks fixed lines
+    expect(screen.getByText(/^Speech$/).parentElement!.textContent).toBe('Speech Built-in voice, Engineer style; instructions, session brief, countdown and summaries on.'); // no speechSynthesis here: the Built-in voice still speaks fixed lines
     for (const [btn, title] of [['Check sound', 'Sound'], ['Customize keys', 'Keys'], ['Set up voice', 'Voice commands'], ['Change speech', 'Speech'], ['Diagnostics', 'Diagnostics']]) {
       press(screen.getByRole('button', { name: btn! }));
       expect(screen.getByRole('dialog', { name: title })).toBeTruthy();
