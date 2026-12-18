@@ -34,6 +34,8 @@ export function ToneSettings({ sonify, setTones }: { sonify: SonifyEngine; setTo
               <Button variant="outline" aria-label={`Preview ${a}`} onClick={() => void preview(a)}>Preview</Button>
             </div>
           ))}
+          <Switch label="Success tone" checked={t.success !== false} onChange={(success) => setTones({ success })} />
+          <p className="hint">A soft chord while you are on target.</p>
           <Switch label="Position tone under beeps" checked={t.bed} onChange={(bed) => setTones({ bed })} />
         </div>
       )}

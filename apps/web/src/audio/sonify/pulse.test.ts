@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeCtx, type FakeNode } from './fakeCtx';
 import { ABOVE_HZ, BELOW_HZ, DEFAULT_CONFIG, IN_TOL_HZ, PULSE_CH, ScenePlanner, deviationRate, pulseScene, pulseSpec, valueRate, type PulseSpec } from './plan';
-import { BED_OFF_GAIN, PulseVoice, PULSE_LOOKAHEAD, PULSE_MIN_GAP } from './PulseVoice';
+import { BED_OFF_GAIN, PulseVoice, PULSE_LOOKAHEAD, PULSE_MIN_GAP, SUCCESS_DB, SUCCESS_GAIN, SUCCESS_HZ, SUCCESS_IN, SUCCESS_OUT, SUCCESS_REF } from './PulseVoice';
 import { BEEP_IDS, DEFAULT_BEEPS, SOUNDS } from './beeps';
 import type { AudioScene } from './types';
 
@@ -31,11 +31,13 @@ describe('pulse mapping (pure)', () => {
     expect(under.freq).toBe(BELOW_HZ);
     expect(under.rate).toBeCloseTo(over.rate, 6);
   });
-  it('B: inside tolerance the primary is silent (owner: on target the beeps stop; no steady tone); the bed stays when on', () => {
+  it('B: inside tolerance the beeps stop and the spec is on target (the success tone, not the steady tone); the bed stays when on', () => {
     const s = spec(guided(0.31, 0.3));
     expect(s.ch).toBe('brake');
     expect(s.rate).toBe(0);
     expect(s.steady).toBe(0);
+    expect(s.onTarget).toBe(true);
+    expect(spec(guided(0.45, 0.3)).onTarget).toBe(false);
     expect(s.bed).not.toBeNull();
     expect(s.bedGain).toBeGreaterThan(0);
     expect(s.bedGain).toBeLessThan(PULSE_CH.brake.g);
@@ -45,7 +47,7 @@ describe('pulse mapping (pure)', () => {
       const at = (v: number, mode: AudioScene['mode'] = 'guided-deviation') =>
         spec(pulseScene(scene({ mode, primary: ax, actual: { [ax]: v }, desired: { [ax]: d }, tolerance: { [ax]: 0.05 } })));
       for (const mode of ['guided-deviation', 'guided-dual'] as const) {
-        expect(at(d + 0.02, mode), `${ax} ${mode}`).toMatchObject({ ch: ax, rate: 0, steady: 0 });
+        expect(at(d + 0.02, mode), `${ax} ${mode}`).toMatchObject({ ch: ax, rate: 0, steady: 0, onTarget: true });
         expect(at(d + 0.2, mode).rate, `${ax} ${mode}`).toBeGreaterThan(0);
         expect(at(d - 0.2, mode).freq).toBe(BELOW_HZ);
       }
@@ -54,9 +56,10 @@ describe('pulse mapping (pure)', () => {
   it('B: hysteresis keeps the silence at the edge (inside until 1.25x tolerance), then beeps', () => {
     const p = new ScenePlanner();
     const at = (b: number, i: number) => pulseSpec(guided(b, 0.3), p.plan({ ...guided(b, 0.3), nowMs: i * 16 }));
-    expect(at(0.32, 0).rate).toBe(0); // entered
-    for (let i = 1; i < 40; i++) expect(at(i % 2 ? 0.355 : 0.345, i).rate, `frame ${i}`).toBe(0); // jitter around 1x..1.2x tol
-    expect(at(0.37, 40).rate).toBeGreaterThan(0); // past 1.25x: beeps again
+    expect(at(0.32, 0)).toMatchObject({ rate: 0, onTarget: true }); // entered
+    for (let i = 1; i < 40; i++) expect(at(i % 2 ? 0.355 : 0.345, i), `frame ${i}`).toMatchObject({ rate: 0, onTarget: true }); // jitter around 1x..1.2x tol
+    expect(at(0.37, 40)).toMatchObject({ onTarget: false }); // past 1.25x: beeps again
+    expect(at(0.37, 40).rate).toBeGreaterThan(0);
     expect(at(0.355, 41).rate).toBeGreaterThan(0); // and stays out until back within 1x
     expect(at(0.345, 42).rate).toBe(0);
   });
@@ -83,6 +86,10 @@ describe('pulse mapping (pure)', () => {
     expect(sp(0.26).rate).toBe(0);
     expect(sp(0.26).steady).toBeCloseTo(DEFAULT_CONFIG.terminalCueGain, 6);
   });
+  it('only timed guided drills are ever on target (self-paced keeps its steady tone; freeform has no target)', () => {
+    expect(spec(scene({ mode: 'guided-selfpaced', actual: { brake: 0.25 }, terminal: { brake: 0.25 }, tolerance: { brake: 0.05 } })).onTarget).toBe(false);
+    expect(spec(scene({ actual: { brake: 0.4 } })).onTarget).toBe(false);
+  });
   it('only the primary channel is ever named; no primary = silence', () => {
     const s = spec(scene({ primary: 'steering', actual: { brake: 0.8, steering: 0.4, throttle: 0.5 } }));
     expect(s.ch).toBe('steering');
@@ -90,7 +97,8 @@ describe('pulse mapping (pure)', () => {
   });
 });
 
-const B: PulseSpec = { ch: 'brake', rate: 4.33, freq: ABOVE_HZ, gain: 1, steady: 0, bed: 300, bedGain: 0.18, pan: 0 };
+const B: PulseSpec = { ch: 'brake', rate: 4.33, freq: ABOVE_HZ, gain: 1, steady: 0, bed: 300, bedGain: 0.18, pan: 0, onTarget: false };
+const ON: PulseSpec = { ...B, rate: 0, onTarget: true };
 function rig() {
   const f = fakeCtx();
   const out = f.ctx.createGain();
@@ -137,14 +145,14 @@ describe('PulseVoice', () => {
     const all = live(v, f.dest);
     for (const a of all) for (const b of all) if (a.ch !== b.ch) expect(a.end <= b.t || b.end <= a.t).toBe(true);
   });
-  it('a single bed and a single steady oscillator, whatever the channel', () => {
+  it('a single bed, a single steady oscillator and one success dyad, whatever the channel', () => {
     const { f, run } = rig();
     const before = f.nodes.filter((n) => n.kind === 'osc' && n.started[0] === 0).length;
     run(1, 2, B);
     run(2, 3, { ...B, ch: 'steering' });
     run(3, 4, { ...B, ch: 'throttle' });
-    expect(before).toBe(2);
-    expect(f.nodes.filter((n) => n.kind === 'osc' && n.started[0] === 0)).toHaveLength(2);
+    expect(before).toBe(4);
+    expect(f.nodes.filter((n) => n.kind === 'osc' && n.started[0] === 0)).toHaveLength(4);
   });
   it('entering tolerance (timed guided): future beeps cancelled, the sounding one faded within 20 ms, no steady tone', () => {
     const { f, v, run } = rig();
@@ -265,5 +273,75 @@ describe('PulseVoice', () => {
     const { v } = rig();
     expect((v.steadyGain as unknown as FakeNode).out.length).toBe(1);
     expect(IN_TOL_HZ).toBeCloseTo(523.25);
+  });
+
+  const green = (v: PulseVoice) => (v.successGain as unknown as FakeNode).gain;
+  it('success tone: a soft major-third dyad, one timbre for every channel, unlike the beeps and the alerts', () => {
+    expect(SUCCESS_HZ).toHaveLength(2);
+    expect(SUCCESS_HZ[1]! / SUCCESS_HZ[0]!).toBeCloseTo(2 ** (4 / 12), 3); // major third
+    for (const hz of SUCCESS_HZ) {
+      expect(hz).toBeGreaterThanOrEqual(500);
+      expect(hz).toBeLessThanOrEqual(750);
+      for (const other of [ABOVE_HZ, BELOW_HZ, IN_TOL_HZ, ...Object.values(PULSE_CH).map((c) => c.f)]) expect(Math.abs(hz - other)).toBeGreaterThan(20);
+    }
+    const { f, v } = rig();
+    const oscs = f.nodes.filter((n) => n.kind === 'osc' && n.reaches(v.successGain as unknown as FakeNode));
+    expect(oscs.map((o) => o.frequency.value).sort()).toEqual([...SUCCESS_HZ].sort());
+    expect(oscs.every((o) => o.type === 'sine')).toBe(true);
+  });
+  it('success tone sounds only while on target: after the beep is cut, a slow fade in; level SUCCESS_DB below the beeps', () => {
+    expect(SUCCESS_IN).toBeGreaterThanOrEqual(0.08); expect(SUCCESS_IN).toBeLessThanOrEqual(0.12);
+    expect(SUCCESS_OUT).toBeGreaterThanOrEqual(0.08); expect(SUCCESS_OUT).toBeLessThanOrEqual(0.12);
+    expect(SUCCESS_DB).toBe(-6);
+    expect(20 * Math.log10(SUCCESS_GAIN / SUCCESS_REF)).toBeCloseTo(SUCCESS_DB, 6);
+    const { f, v, run } = rig();
+    run(1, 2, B);
+    expect(green(v).value).toBe(0); // off target: beeps only
+    const t = 2.0;
+    f.raw.currentTime = t;
+    v.tick(t, ON);
+    const beepEnd = Math.max(...live(v, f.dest).map((b) => b.end));
+    const ramp = green(v).log.filter((l) => l.kind === 'ramp').at(-1)!;
+    expect(ramp.v).toBeCloseTo(SUCCESS_GAIN);
+    expect(ramp.t - SUCCESS_IN).toBeGreaterThanOrEqual(beepEnd - 1e-9); // no overlap with the cut beep
+    expect(ramp.t - t).toBeLessThanOrEqual(SUCCESS_IN + 0.01);
+    run(2.016, 3, ON);
+    expect(green(v).value).toBeCloseTo(SUCCESS_GAIN); // held for as long as the input stays in
+    expect(live(v, f.dest).filter((b) => b.t > t)).toHaveLength(0);
+  });
+  it('success tone stops on leaving: fades out, and the first beep starts only after it is gone (no overlap)', () => {
+    const { f, v, run } = rig();
+    run(1, 2, ON);
+    const t = 2.0;
+    f.raw.currentTime = t;
+    run(t, 3, B);
+    const out = green(v).log.filter((l) => l.kind === 'ramp').at(-1)!;
+    expect(out).toMatchObject({ v: 0 });
+    expect(out.t).toBeCloseTo(t + SUCCESS_OUT, 6);
+    const first = live(v, f.dest).filter((b) => b.t >= t)[0]!;
+    expect(first.t).toBeGreaterThanOrEqual(out.t + PULSE_MIN_GAP - 1e-9);
+    expect(first.t - t).toBeLessThan(SUCCESS_OUT + 0.03); // the beeps are back promptly
+  });
+  it('the Success tone switch off: silence on target, as before', () => {
+    const { v, run } = rig();
+    expect(v.success).toBe(true); // on by default
+    v.success = false;
+    run(1, 2, ON);
+    expect(green(v).value).toBe(0);
+    expect(v.beeps).toHaveLength(0);
+  });
+  it('halt() (stop, silence, mute, out of view) fades the success tone to 0 within 15 ms', () => {
+    const { v, run } = rig();
+    run(1, 2, ON);
+    v.halt(2);
+    expect(green(v).log.at(-1)).toMatchObject({ kind: 'ramp', v: 0, t: 2.015 });
+    run(2, 2.1, ON); // still on target after the halt (a resume): the tone comes back
+    expect(green(v).log.at(-1)).toMatchObject({ kind: 'ramp', v: SUCCESS_GAIN });
+  });
+  it('the success tone sits under the duck with the beeps; dispose stops its oscillators', () => {
+    const { f, v, out } = rig();
+    expect((v.successGain as unknown as FakeNode).reaches(out as unknown as FakeNode)).toBe(true);
+    v.dispose();
+    expect(f.nodes.filter((n) => n.kind === 'osc').every((o) => o.stopped.length > 0)).toBe(true);
   });
 });

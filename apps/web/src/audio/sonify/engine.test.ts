@@ -4,6 +4,7 @@ import { outputLatencyMs } from '../synth/env';
 import { fakeCtx } from './fakeCtx';
 import { ABOVE_HZ, ALERT_SPECS, BELOW_HZ, EARCON_SPEC, IN_TOL_HZ } from './plan';
 import { DEFAULT_BEEPS } from './beeps';
+import { SUCCESS_GAIN } from './PulseVoice';
 import type { FakeNode } from './fakeCtx';
 import { SonifyEngine } from './SonifyEngine';
 import type { AlertKind, AudioScene } from './types';
@@ -350,8 +351,26 @@ describe('Pulse style (default)', () => {
     g.run(1, 2, (t) => dev(0.45, 0.3, t * 1000, 'guided-dual'));
     expect(g.e.pulseLog().every((b) => b.freq === ABOVE_HZ)).toBe(true);
   });
-  it('on target (timed guided) the session is silent: no beeps, no steady tone; off target beeps resume; alerts still play', async () => {
+  it('on target the success tone plays (Pulse); stop, silence, mute and the Success tone switch turn it off', async () => {
+    for (const how of ['stop', 'silence', 'mute', 'switch'] as const) {
+      const { e, run } = await pulse();
+      const green = () => (e as unknown as { pulse: { successGain: FakeNode } }).pulse.successGain.gain;
+      run(1, 2, (t) => dev(0.31, 0.3, t * 1000));
+      expect(green().value, how).toBeCloseTo(SUCCESS_GAIN);
+      if (how === 'stop') e.stop();
+      else if (how === 'silence') e.silence();
+      else if (how === 'mute') e.setMuted(true);
+      else e.setTones({ success: false });
+      if (how === 'switch') run(2, 2.5, (t) => dev(0.31, 0.3, t * 1000));
+      expect(green().log.at(-1), how).toMatchObject({ kind: 'ramp', v: 0 });
+      expect(green().value, how).toBe(0);
+    }
+    const { e } = await pulse();
+    expect(e.tones.success ?? true).toBe(true); // on by default
+  });
+  it('on target (timed guided) no beeps and no steady tone (Success tone off: silent); off target beeps resume; alerts still play', async () => {
     const { e, f, run, bus } = await pulse();
+    e.setTones({ success: false });
     run(1, 2, (t) => dev(0.45, 0.3, t * 1000));
     run(2, 4, (t) => dev(0.31, 0.3, t * 1000));
     expect(e.pulseLog().filter((b) => b.t > 2.02)).toHaveLength(0);

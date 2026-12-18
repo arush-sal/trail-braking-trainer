@@ -1,6 +1,6 @@
 // Pulse style voice: beeps for the PRIMARY channel only (R-011: the newest engaged input), one quiet
-// position bed and one steady in-tolerance tone (self-paced end state only; a timed drill on target is
-// silent). Beeps are placed on the WebAudio clock with a short lookahead; the caller's update loop only
+// position bed, one steady in-tolerance tone (self-paced end state only) and one success tone (a timed
+// drill on target, ADR 0017). Beeps are placed on the WebAudio clock with a short lookahead; the caller's update loop only
 // decides WHEN we schedule, never when a beep sounds.
 import type { Axis } from '../../input/types';
 import { IN_TOL_HZ, PULSE_RATE_MAX, PULSE_RATE_MIN, type PulseSpec } from './plan';
@@ -30,18 +30,42 @@ export const PULSE_TRIM = 1.365 * 10 ** (2.8 / 20);
  */
 export const BED_OFF_GAIN = 10 ** (4.5 / 20);
 
+/**
+ * Success tone (owner request): a soft D5 + F#5 major-third dyad of sines while a timed drill is on target,
+ * one timbre for every channel. Away from the beep pitches, the Classic steady tone (C5) and the alert notes.
+ */
+export const SUCCESS_HZ: readonly number[] = [587.33, 739.99];
+const SUCCESS_MIX = [0.6, 0.4]; // root louder than the third: warm, not bright
+/** Fade in (after the 5 ms beep cut) and fade out (the beeps wait for it): slow enough to never click or startle. */
+export const SUCCESS_IN = 0.1;
+export const SUCCESS_OUT = 0.08;
+/** Level relative to the beeps (owner: about 6 dB under them, so a long hold is not fatiguing). */
+export const SUCCESS_DB = -6;
+/**
+ * Success gain at EQUAL loudness with the beeps: offline renders of this engine (bed off, the default), brake
+ * gate beeps on the brake-release scene at +15 pp vs the in-tolerance hold, integrated LUFS (ADR 0017).
+ */
+export const SUCCESS_REF = 0.214;
+export const SUCCESS_GAIN = SUCCESS_REF * 10 ** (SUCCESS_DB / 20);
+
 export type Beep = { ch: Axis; t: number; end: number; freq: number; node: GainNode; dead?: boolean };
 
 export class PulseVoice {
   readonly beeps: Beep[] = [];
   /** Position bed under the beeps (Settings > Sound, off by default: owner choice, beeps only). */
   bed = false;
+  /** Success tone on target (Settings > Sound, on by default; off = silence on target). */
+  success = true;
   readonly steadyGain: GainNode;
   readonly bedGain: GainNode;
+  readonly successGain: GainNode;
   private out: GainNode;
   private pan: StereoPannerNode;
   private steadyO: OscillatorNode;
   private bedO: OscillatorNode;
+  private successO: OscillatorNode[];
+  private green = false;
+  private quietUntil = 0; // the success tone fading out: no beep starts before this
   private ch: Axis | null = null;
   private last: number | null = null;
   private rate = 0;
@@ -56,7 +80,13 @@ export class PulseVoice {
     this.steadyGain = g(0); this.steadyO.connect(this.steadyGain); this.steadyGain.connect(this.out);
     this.bedO = c.createOscillator();
     this.bedGain = g(0); this.bedO.connect(this.bedGain); this.bedGain.connect(this.pan);
-    this.steadyO.start(); this.bedO.start();
+    this.successGain = g(0); this.successGain.connect(this.out);
+    this.successO = SUCCESS_HZ.map((hz, i) => {
+      const o = c.createOscillator(), m = g(SUCCESS_MIX[i]!);
+      o.frequency.value = hz; o.connect(m); m.connect(this.successGain);
+      return o;
+    });
+    this.steadyO.start(); this.bedO.start(); this.successO.forEach((o) => o.start());
   }
 
   tick(now: number, s: PulseSpec) {
@@ -67,6 +97,7 @@ export class PulseVoice {
     this.glide(this.bedGain.gain, s.bed === null || !this.bed ? 0 : s.bedGain, now);
     this.pan.pan.setTargetAtTime(s.pan, now, 0.02);
 
+    this.successTo(s.onTarget && this.success && s.ch !== null, now);
     if (s.ch !== this.ch) { this.cut(now, CUT); this.reset(); this.ch = s.ch; }
     if (s.ch === null || s.rate <= 0) {
       if (this.last !== null) { this.cut(now, CUT); this.reset(); this.ch = s.ch; }
@@ -77,7 +108,7 @@ export class PulseVoice {
     const r = s.rate;
     this.rate = !this.rate || r > this.rate * JUMP || r < this.rate / JUMP ? r : this.rate + (r - this.rate) * (1 - Math.exp(-dt / RATE_TAU));
     this.rate = Math.min(PULSE_RATE_MAX, Math.max(PULSE_RATE_MIN, this.rate));
-    let t = this.last === null ? now + LEAD : Math.max(this.last + 1 / this.rate, now + LEAD);
+    let t = this.last === null ? Math.max(now + LEAD, this.quietUntil + PULSE_MIN_GAP) : Math.max(this.last + 1 / this.rate, now + LEAD);
     const sound = SOUNDS[this.sounds[s.ch]];
     while (t < now + PULSE_LOOKAHEAD) {
       t = this.makeRoom(t, now);
@@ -94,20 +125,33 @@ export class PulseVoice {
   /** stop()/silence(): cancel every future beep and fade what sounds, bed and steady to 0 within 15 ms. */
   halt(now: number) {
     this.cut(now, HALT);
-    for (const g of [this.steadyGain.gain, this.bedGain.gain]) {
+    for (const g of [this.steadyGain.gain, this.bedGain.gain, this.successGain.gain]) {
       g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0, now + HALT);
       this.targets.set(g, 0);
     }
+    this.green = false;
     this.reset();
     this.ch = null;
   }
 
   dispose() {
-    for (const o of [this.steadyO, this.bedO]) { try { o.stop(); } catch { /* already stopped */ } o.disconnect(); }
+    for (const o of [this.steadyO, this.bedO, ...this.successO]) { try { o.stop(); } catch { /* already stopped */ } o.disconnect(); }
     for (const b of this.beeps) b.node.disconnect();
     this.out.disconnect();
   }
 
+  /**
+   * On target: fade the success tone in once the beep cut (CUT) is done. Leaving: fade it out over SUCCESS_OUT;
+   * the next beep waits for that (no overlap). With the bed on the beeps are BED_OFF_GAIN quieter, and so is it.
+   */
+  private successTo(on: boolean, now: number) {
+    if (on === this.green) return;
+    this.green = on;
+    const g = this.successGain.gain;
+    g.cancelScheduledValues(now);
+    if (on) { g.setValueAtTime(g.value, now + CUT); g.linearRampToValueAtTime(SUCCESS_GAIN / (this.bed ? BED_OFF_GAIN : 1), now + CUT + SUCCESS_IN); }
+    else { g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0, now + SUCCESS_OUT); this.quietUntil = now + SUCCESS_OUT; }
+  }
   private targets = new Map<AudioParam, number>();
   /** Glide only on a change (a live AudioParam's value lags its target). */
   private glide(p: AudioParam, v: number, now: number) {

@@ -110,6 +110,39 @@ tone of mapping B above.
   off target. Perception is unverified until a listening test is recorded in
   `docs/validation-log.md`.
 
+## Amendment: success tone on target (2026-12-18)
+Owner choice: a continuous success tone while inside the target range (R-010,
+R-014). This supersedes "silent on target" above for timed guided drills.
+- **What plays.** Inside tolerance (the planner's hysteresis: entered at the
+  tolerance, left at 1.25 x) the primary's beeps stop and a gentle success
+  tone plays for as long as the input stays in. Outside, beeps as before (rate
+  by error, higher pitch over, lower under). One timbre for every channel.
+- **Recipe.** Two sines, D5 587.33 Hz and F#5 739.99 Hz (a major third), mixed
+  0.6 and 0.4: away from the beep pitches (784 and 330 Hz, channel pitches),
+  the Classic steady tone (C5) and the alert notes. It sits in the Pulse output
+  under the duck. Fade in 100 ms, starting after the 5 ms beep cut; fade out
+  80 ms, and the next beep waits for it (plus the 10 ms minimum gap), so beeps
+  and tone never overlap.
+- **Level.** 6 dB under the beeps (`SUCCESS_DB`). Offline renders of this engine
+  (OfflineAudioContext in Chromium, default volume, bed off, ffmpeg ebur128):
+  brake gate beeps on the brake-release scene at +15 pp -20.2 LUFS; the same
+  drill held in tolerance -26.2 LUFS (true peak -22.6 dBFS), so 6.0 LU under.
+  `SUCCESS_REF` is the equal-loudness gain from that measurement. With the bed
+  on the beeps are 4.5 dB quieter, and so is the tone.
+- **Stops.** stop(), silence(), mute (Disable sound) and leaving the view
+  (stop) fade it to 0 within 15 ms, like the beeps; ducking lowers it with them.
+- **Switch.** Settings > Sound (Pulse only): "Success tone", on by default,
+  saved as `tones.success` only when off. Off returns to silence on target.
+- **Unchanged.** Classic continuous, self-paced (its end-state steady tone),
+  freeform and the position bed (still separate, off by default). The honesty
+  notes above still hold: source loss has its own alert and speech.
+- **Renders.** `voice-spike/tones/renders/app-pulse-success-enter.wav` and
+  `app-pulse-success-hold.wav` (tones page, In-app build). Perception is
+  unverified until a listening test is recorded in `docs/validation-log.md`.
+- **Evidence.** `pulse.test.ts` (on target only, no overlap on leaving,
+  hysteresis, halt, switch off, level), `engine.test.ts` (stop, silence, mute,
+  switch), `setupStore.test.ts`, `DeviceView.test.tsx`.
+
 ## Consequences
 - The Dual/Deviation choice no longer changes what Pulse plays. It still
   selects Classic continuous behaviour.

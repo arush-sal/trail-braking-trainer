@@ -89,12 +89,13 @@ export function valueRate(v: number, c: SonifyConfig = DEFAULT_CONFIG): number {
 /** Pulse style plans every timed guided drill as deviation (mapping B). */
 export const pulseScene = (s: AudioScene): AudioScene => (s.mode === 'guided-dual' ? { ...s, mode: 'guided-deviation' } : s);
 /** What the pulse voice plays now. Only ever ONE channel: the primary (R-011). rate 0 = no beeps. */
-export type PulseSpec = { ch: Axis | null; rate: number; freq: number; gain: number; steady: number; bed: number | null; bedGain: number; pan: number };
-const QUIET: PulseSpec = { ch: null, rate: 0, freq: 0, gain: 0, steady: 0, bed: null, bedGain: 0, pan: 0 };
+/** onTarget: a timed guided drill inside tolerance (with the planner's hysteresis): the success tone plays in place of the beeps. */
+export type PulseSpec = { ch: Axis | null; rate: number; freq: number; gain: number; steady: number; bed: number | null; bedGain: number; pan: number; onTarget: boolean };
+const QUIET: PulseSpec = { ch: null, rate: 0, freq: 0, gain: 0, steady: 0, bed: null, bedGain: 0, pan: 0, onTarget: false };
 /**
  * Plan -> pulse spec. Timed guided drills: mapping B (the plan's deviation cue as beeps; inside tolerance,
- * with the planner's hysteresis, the primary is SILENT: owner request, on target the beeps stop and no tone
- * replaces them, ADR 0017). Self-paced: the plan's end-state cue as beeps, steady tone in tolerance.
+ * with the planner's hysteresis, the beeps stop and the spec is onTarget: PulseVoice plays the success tone,
+ * ADR 0017). Self-paced: the plan's end-state cue as beeps, steady tone in tolerance.
  * Otherwise (freeform, or no cue): mapping A.
  * Plan pulseScene(scene), so guided-dual scenes get the deviation cue.
  */
@@ -106,7 +107,7 @@ export function pulseSpec(scene: AudioScene, plan: Plan, c: SonifyConfig = DEFAU
   const base = { ...QUIET, ch: p, bed: pos, bedGain: pos === null ? 0 : BED * PULSE_CH[p].g, pan: p === 'steering' ? Math.sign(v) * STEER_PAN : 0 };
   const cue = plan.voices.cue;
   if (cue.freq !== null) {
-    if (cue.pulseRate <= 0) return plan.diag.deviation !== null ? base : { ...base, steady: cue.gain };
+    if (cue.pulseRate <= 0) return plan.diag.deviation !== null ? { ...base, onTarget: true } : { ...base, steady: cue.gain };
     return { ...base, rate: cue.pulseRate, freq: cue.freq, gain: PULSE_CH[p].g * (cue.gain / c.cueGain) };
   }
   if (pos === null) return base;

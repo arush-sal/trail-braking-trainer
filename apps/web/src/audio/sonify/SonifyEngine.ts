@@ -31,8 +31,8 @@ export type SonifyCtx = CtxLike & Pick<AudioContext, 'sampleRate' | 'createBiqua
 /** Tone style: Pulse (beeps, default) or Classic continuous. */
 export type ToneStyle = 'pulse' | 'continuous';
 export const TONE_STYLES: readonly ToneStyle[] = ['pulse', 'continuous'];
-/** bed: the position tone under the beeps (Pulse only). */
-export type Tones = { style: ToneStyle; sounds: BeepSounds; bed: boolean };
+/** bed: the position tone under the beeps (Pulse only). success: the on-target success tone (Pulse only; absent = on). */
+export type Tones = { style: ToneStyle; sounds: BeepSounds; bed: boolean; success?: boolean };
 export const DEFAULT_TONES: Tones = { style: 'pulse', sounds: DEFAULT_BEEPS, bed: false };
 
 type Voice = { osc: OscillatorNode; osc2: OscillatorNode; g2: GainNode; body: GainNode; rough: OscillatorNode; roughD: GainNode; pulse: GainNode; pul: OscillatorNode; pulD: GainNode; level: GainNode };
@@ -115,17 +115,18 @@ export class SonifyEngine {
   get tones(): Tones { return { ...this.tone, sounds: { ...this.tone.sounds } }; }
   /** Change style or beep sounds: voices are rebuilt on the same AudioContext (no new user gesture). */
   setTones(t: Partial<Tones>) {
-    const next: Tones = { style: t.style ?? this.tone.style, sounds: { ...this.tone.sounds, ...t.sounds }, bed: t.bed ?? this.tone.bed };
+    const success = t.success ?? this.tone.success;
+    const next: Tones = { style: t.style ?? this.tone.style, sounds: { ...this.tone.sounds, ...t.sounds }, bed: t.bed ?? this.tone.bed, ...(success === false ? { success } : {}) };
     if (JSON.stringify(next) === JSON.stringify(this.tone)) return;
     const restyle = next.style !== this.tone.style, resound = JSON.stringify(next.sounds) !== JSON.stringify(this.tone.sounds);
     this.tone = next;
     if (this.ctx && (restyle || resound)) this.cancelPreview(STOP_S);
-    if (this.pulse && !restyle) { this.pulse.sounds = { ...next.sounds }; this.pulse.bed = next.bed; return; }
+    if (this.pulse && !restyle) { this.pulse.sounds = { ...next.sounds }; this.pulse.bed = next.bed; this.pulse.success = next.success !== false; return; }
     if (this.ctx && !this.disposed) { this.teardown(); this.build(); }
   }
   private build() {
     const c = this.ctx!;
-    if (this.tone.style === 'pulse') { this.pulse = new PulseVoice(c, this.duckNode!, { ...this.tone.sounds }); this.pulse.bed = this.tone.bed; }
+    if (this.tone.style === 'pulse') { this.pulse = new PulseVoice(c, this.duckNode!, { ...this.tone.sounds }); this.pulse.bed = this.tone.bed; this.pulse.success = this.tone.success !== false; }
     else for (const id of VOICE_IDS) this.voices.set(id, this.makeVoice(c, this.duckNode!));
   }
   private teardown() {
