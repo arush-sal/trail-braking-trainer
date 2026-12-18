@@ -188,7 +188,8 @@ test('P opens and closes the Change session sheet (also from inside it); it is n
 
 test('after the Change session sheet closes, Space pauses and resumes (focus is on the setup line, not the button)', async ({ page }) => {
   test.setTimeout(60_000);
-  await start(page, { guided: true, drill: 'hold-brake-40-sp', countdown: 0 });
+  // Driver 0.3 above target: the self-paced round never auto-completes while the test runs.
+  await start(page, { guided: true, drill: 'hold-brake-40-sp', countdown: 0 }, { follow: true, noise: 0.01, offset: 0.3 });
   await expect.poll(state(page), { timeout: 15_000 }).toBe('ACTIVE');
   for (const close of ['Escape', 'Close'] as const) {
     await page.getByRole('button', { name: /^Change session/ }).click();
