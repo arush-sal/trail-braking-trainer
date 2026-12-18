@@ -368,15 +368,15 @@ describe('Pulse style (default)', () => {
     const { e } = await pulse();
     expect(e.tones.success ?? true).toBe(true); // on by default
   });
-  it('on target (timed guided) no beeps and no steady tone (Success tone off: silent); off target beeps resume; alerts still play', async () => {
+  it('on target (timed guided) no beeps and no tone (Success tone off: silent); off target beeps resume; alerts still play', async () => {
     const { e, f, run, bus } = await pulse();
     e.setTones({ success: false });
     run(1, 2, (t) => dev(0.45, 0.3, t * 1000));
     run(2, 4, (t) => dev(0.31, 0.3, t * 1000));
     expect(e.pulseLog().filter((b) => b.t > 2.02)).toHaveLength(0);
     for (const b of e.pulseLog()) expect(b.end).toBeLessThanOrEqual(2.02);
-    const steady = (e as unknown as { pulse: { steadyGain: FakeNode } }).pulse.steadyGain;
-    expect(steady.gain.value).toBe(0);
+    const green = (e as unknown as { pulse: { successGain: FakeNode } }).pulse.successGain;
+    expect(green.gain.value).toBe(0);
     // Silence never hides an alert: source loss has its own sound (on the alert bus, outside the duck).
     const before = f.nodes.length;
     e.alert({ kind: 'source-lost', atMs: performance.now() });
@@ -387,6 +387,17 @@ describe('Pulse style (default)', () => {
     const back = e.pulseLog().filter((b) => b.t > 4);
     expect(back.length).toBeGreaterThan(2);
     expect(back.every((b) => b.freq === BELOW_HZ)).toBe(true);
+  });
+  it('self-paced on target plays the same success chord in Pulse (the switch governs it); never the old steady tone', async () => {
+    const sp = (b: number, t: number): AudioScene => ({ mode: 'guided-selfpaced', primary: 'brake', actual: { brake: b, steering: null, throttle: null }, terminal: { brake: 0.25 }, tolerance: { brake: 0.05 }, nowMs: t });
+    const { e, f, run } = await pulse();
+    const green = () => (e as unknown as { pulse: { successGain: FakeNode } }).pulse.successGain.gain;
+    run(1, 2, (t) => sp(0.26, t * 1000));
+    expect(green().value).toBeCloseTo(SUCCESS_GAIN);
+    expect(f.nodes.filter((n) => n.kind === 'osc' && n.frequency.value === IN_TOL_HZ)).toHaveLength(0);
+    e.setTones({ success: false });
+    run(2, 2.5, (t) => sp(0.26, t * 1000));
+    expect(green().value).toBe(0);
   });
   it('Classic continuous is unchanged: a steady in-tolerance tone', async () => {
     const { e, f, run, duck } = await pulse();

@@ -1,9 +1,8 @@
 // Pulse style voice: beeps for the PRIMARY channel only (R-011: the newest engaged input), one quiet
-// position bed, one steady in-tolerance tone (self-paced end state only) and one success tone (a timed
-// drill on target, ADR 0017). Beeps are placed on the WebAudio clock with a short lookahead; the caller's update loop only
+// position bed and one success tone (any guided drill on target, timed or self-paced, ADR 0017). Beeps are placed on the WebAudio clock with a short lookahead; the caller's update loop only
 // decides WHEN we schedule, never when a beep sounds.
 import type { Axis } from '../../input/types';
-import { IN_TOL_HZ, PULSE_RATE_MAX, PULSE_RATE_MIN, type PulseSpec } from './plan';
+import { PULSE_RATE_MAX, PULSE_RATE_MIN, type PulseSpec } from './plan';
 import { SOUNDS, type BeepSounds } from './beeps';
 import type { SonifyCtx } from './SonifyEngine';
 
@@ -15,7 +14,7 @@ export const PULSE_MIN_GAP = 0.01;
 const HALT = 0.015; // s: stop()/silence() fade
 const RATE_TAU = 0.08; // s: rate smoothing, bypassed on big jumps
 const JUMP = 1.5; // rate ratio that bypasses smoothing
-const TC_ON = 0.005; // steady/bed gain glide: ~98% within 20 ms
+const TC_ON = 0.005; // bed gain glide: ~98% within 20 ms
 const KEEP = 2; // s of beep history kept (diagnostics, e2e hook)
 const MAX_BEEPS = 256;
 /**
@@ -31,7 +30,7 @@ export const PULSE_TRIM = 1.365 * 10 ** (2.8 / 20);
 export const BED_OFF_GAIN = 10 ** (4.5 / 20);
 
 /**
- * Success tone (owner request): a soft D5 + F#5 major-third dyad of sines while a timed drill is on target,
+ * Success tone (owner request): a soft D5 + F#5 major-third dyad of sines while a guided drill is on target,
  * one timbre for every channel. Away from the beep pitches, the Classic steady tone (C5) and the alert notes.
  */
 export const SUCCESS_HZ: readonly number[] = [587.33, 739.99];
@@ -56,12 +55,10 @@ export class PulseVoice {
   bed = false;
   /** Success tone on target (Settings > Sound, on by default; off = silence on target). */
   success = true;
-  readonly steadyGain: GainNode;
   readonly bedGain: GainNode;
   readonly successGain: GainNode;
   private out: GainNode;
   private pan: StereoPannerNode;
-  private steadyO: OscillatorNode;
   private bedO: OscillatorNode;
   private successO: OscillatorNode[];
   private green = false;
@@ -76,8 +73,6 @@ export class PulseVoice {
     const g = (v: number) => { const n = c.createGain(); n.gain.value = v; return n; };
     this.out = g(trim); this.out.connect(dest);
     this.pan = c.createStereoPanner(); this.pan.connect(this.out);
-    this.steadyO = c.createOscillator(); this.steadyO.frequency.value = IN_TOL_HZ;
-    this.steadyGain = g(0); this.steadyO.connect(this.steadyGain); this.steadyGain.connect(this.out);
     this.bedO = c.createOscillator();
     this.bedGain = g(0); this.bedO.connect(this.bedGain); this.bedGain.connect(this.pan);
     this.successGain = g(0); this.successGain.connect(this.out);
@@ -86,13 +81,12 @@ export class PulseVoice {
       o.frequency.value = hz; o.connect(m); m.connect(this.successGain);
       return o;
     });
-    this.steadyO.start(); this.bedO.start(); this.successO.forEach((o) => o.start());
+    this.bedO.start(); this.successO.forEach((o) => o.start());
   }
 
   tick(now: number, s: PulseSpec) {
     const dt = this.lastNow === null ? 0 : Math.max(0, now - this.lastNow);
     this.lastNow = now;
-    this.glide(this.steadyGain.gain, s.steady, now);
     if (s.bed !== null) this.bedO.frequency.setTargetAtTime(s.bed, now, 0.015);
     this.glide(this.bedGain.gain, s.bed === null || !this.bed ? 0 : s.bedGain, now);
     this.pan.pan.setTargetAtTime(s.pan, now, 0.02);
@@ -122,10 +116,10 @@ export class PulseVoice {
     this.prune(now);
   }
 
-  /** stop()/silence(): cancel every future beep and fade what sounds, bed and steady to 0 within 15 ms. */
+  /** stop()/silence(): cancel every future beep and fade what sounds, bed and success tone to 0 within 15 ms. */
   halt(now: number) {
     this.cut(now, HALT);
-    for (const g of [this.steadyGain.gain, this.bedGain.gain, this.successGain.gain]) {
+    for (const g of [this.bedGain.gain, this.successGain.gain]) {
       g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(0, now + HALT);
       this.targets.set(g, 0);
     }
@@ -135,7 +129,7 @@ export class PulseVoice {
   }
 
   dispose() {
-    for (const o of [this.steadyO, this.bedO, ...this.successO]) { try { o.stop(); } catch { /* already stopped */ } o.disconnect(); }
+    for (const o of [this.bedO, ...this.successO]) { try { o.stop(); } catch { /* already stopped */ } o.disconnect(); }
     for (const b of this.beeps) b.node.disconnect();
     this.out.disconnect();
   }

@@ -26,16 +26,14 @@ describe('pulse mapping (pure)', () => {
     expect(over.ch).toBe('brake');
     expect(over.rate).toBeCloseTo(4.33, 2);
     expect(over.freq).toBe(ABOVE_HZ);
-    expect(over.steady).toBe(0);
     const under = spec(guided(0.15, 0.3));
     expect(under.freq).toBe(BELOW_HZ);
     expect(under.rate).toBeCloseTo(over.rate, 6);
   });
-  it('B: inside tolerance the beeps stop and the spec is on target (the success tone, not the steady tone); the bed stays when on', () => {
+  it('B: inside tolerance the beeps stop and the spec is on target (the success tone); the bed stays when on', () => {
     const s = spec(guided(0.31, 0.3));
     expect(s.ch).toBe('brake');
     expect(s.rate).toBe(0);
-    expect(s.steady).toBe(0);
     expect(s.onTarget).toBe(true);
     expect(spec(guided(0.45, 0.3)).onTarget).toBe(false);
     expect(s.bed).not.toBeNull();
@@ -47,7 +45,7 @@ describe('pulse mapping (pure)', () => {
       const at = (v: number, mode: AudioScene['mode'] = 'guided-deviation') =>
         spec(pulseScene(scene({ mode, primary: ax, actual: { [ax]: v }, desired: { [ax]: d }, tolerance: { [ax]: 0.05 } })));
       for (const mode of ['guided-deviation', 'guided-dual'] as const) {
-        expect(at(d + 0.02, mode), `${ax} ${mode}`).toMatchObject({ ch: ax, rate: 0, steady: 0, onTarget: true });
+        expect(at(d + 0.02, mode), `${ax} ${mode}`).toMatchObject({ ch: ax, rate: 0, onTarget: true });
         expect(at(d + 0.2, mode).rate, `${ax} ${mode}`).toBeGreaterThan(0);
         expect(at(d - 0.2, mode).freq).toBe(BELOW_HZ);
       }
@@ -79,15 +77,16 @@ describe('pulse mapping (pure)', () => {
     expect(left.pan).toBeLessThan(0);
     expect(left.rate).toBeCloseTo(spec(scene({ primary: 'steering', actual: { steering: 0.5 } })).rate, 6);
   });
-  it('self-paced keeps the end-state cue: faster near the final value, steady inside it', () => {
+  it('self-paced keeps the end-state cue: faster near the final value, on target (the success chord) inside it', () => {
     const sp = (b: number) => spec(scene({ mode: 'guided-selfpaced', actual: { brake: b }, terminal: { brake: 0.25 }, tolerance: { brake: 0.05 } }));
     expect(sp(0.45).rate).toBeGreaterThan(sp(0.6).rate);
     expect(sp(0.45).freq).toBe(ABOVE_HZ);
     expect(sp(0.26).rate).toBe(0);
-    expect(sp(0.26).steady).toBeCloseTo(DEFAULT_CONFIG.terminalCueGain, 6);
+    expect(sp(0.26).onTarget).toBe(true);
+    expect(sp(0.45).onTarget).toBe(false);
   });
-  it('only timed guided drills are ever on target (self-paced keeps its steady tone; freeform has no target)', () => {
-    expect(spec(scene({ mode: 'guided-selfpaced', actual: { brake: 0.25 }, terminal: { brake: 0.25 }, tolerance: { brake: 0.05 } })).onTarget).toBe(false);
+  it('freeform is never on target (no target); guided timed and self-paced share the success chord', () => {
+    expect(spec(scene({ mode: 'guided-selfpaced', actual: { brake: 0.25 }, terminal: { brake: 0.25 }, tolerance: { brake: 0.05 } })).onTarget).toBe(true);
     expect(spec(scene({ actual: { brake: 0.4 } })).onTarget).toBe(false);
   });
   it('only the primary channel is ever named; no primary = silence', () => {
@@ -97,7 +96,7 @@ describe('pulse mapping (pure)', () => {
   });
 });
 
-const B: PulseSpec = { ch: 'brake', rate: 4.33, freq: ABOVE_HZ, gain: 1, steady: 0, bed: 300, bedGain: 0.18, pan: 0, onTarget: false };
+const B: PulseSpec = { ch: 'brake', rate: 4.33, freq: ABOVE_HZ, gain: 1, bed: 300, bedGain: 0.18, pan: 0, onTarget: false };
 const ON: PulseSpec = { ...B, rate: 0, onTarget: true };
 function rig() {
   const f = fakeCtx();
@@ -145,39 +144,29 @@ describe('PulseVoice', () => {
     const all = live(v, f.dest);
     for (const a of all) for (const b of all) if (a.ch !== b.ch) expect(a.end <= b.t || b.end <= a.t).toBe(true);
   });
-  it('a single bed, a single steady oscillator and one success dyad, whatever the channel', () => {
+  it('a single bed and one success dyad, whatever the channel (no separate steady tone in Pulse)', () => {
     const { f, run } = rig();
     const before = f.nodes.filter((n) => n.kind === 'osc' && n.started[0] === 0).length;
     run(1, 2, B);
     run(2, 3, { ...B, ch: 'steering' });
     run(3, 4, { ...B, ch: 'throttle' });
-    expect(before).toBe(4);
-    expect(f.nodes.filter((n) => n.kind === 'osc' && n.started[0] === 0)).toHaveLength(4);
+    expect(before).toBe(3);
+    expect(f.nodes.filter((n) => n.kind === 'osc' && n.started[0] === 0)).toHaveLength(3);
   });
-  it('entering tolerance (timed guided): future beeps cancelled, the sounding one faded within 20 ms, no steady tone', () => {
+  it('entering tolerance (Success tone off): future beeps cancelled, the sounding one faded within 20 ms, then silence', () => {
     const { f, v, run } = rig();
     run(1, 2, B);
     const t = 2.0;
     f.raw.currentTime = t;
-    v.tick(t, { ...B, rate: 0, steady: 0 });
+    v.success = false;
+    v.tick(t, { ...B, rate: 0, onTarget: true });
     expect(live(v, f.dest).filter((b) => b.t > t)).toHaveLength(0);
     for (const b of live(v, f.dest)) expect(b.end).toBeLessThanOrEqual(t + 0.02);
-    expect((v.steadyGain as unknown as FakeNode).gain.value).toBe(0);
-    run(2.016, 3, { ...B, rate: 0, steady: 0 });
+    expect((v.successGain as unknown as FakeNode).gain.value).toBe(0);
+    run(2.016, 3, { ...B, rate: 0, onTarget: true });
     expect(live(v, f.dest).filter((b) => b.t > t)).toHaveLength(0); // silent while on target
     run(3, 4, B);
     expect(live(v, f.dest).filter((b) => b.t > 3).length).toBeGreaterThan(3); // off target: beeps resume
-  });
-  it('self-paced in tolerance still gets the steady tone, up within 20 ms', () => {
-    const { f, v, run } = rig();
-    run(1, 2, B);
-    const t = 2.0;
-    f.raw.currentTime = t;
-    v.tick(t, { ...B, rate: 0, steady: 0.6 });
-    const st = v.steadyGain as unknown as FakeNode;
-    const last = st.gain.log.at(-1)!;
-    expect(last.v).toBeCloseTo(0.6);
-    expect(last.t + 4 * (last.tc ?? 0)).toBeLessThanOrEqual(t + 0.02 + 1e-9);
   });
   it('over/under flip retriggers at once at the new pitch', () => {
     const { f, v, run } = rig();
@@ -242,14 +231,14 @@ describe('PulseVoice', () => {
     const ts = v.beeps.map((b) => b.t).filter((x) => x > 2.4);
     expect(ts[1]! - ts[0]!).toBeCloseTo(0.1, 3);
   });
-  it('halt(): future beeps cancelled, sounding beep, bed and steady fade to 0 within 15 ms', () => {
+  it('halt(): future beeps cancelled, sounding beep, bed and success tone fade to 0 within 15 ms', () => {
     const { f, v, run } = rig();
     run(1, 2, B);
     const t = 2;
     v.halt(t);
     expect(live(v, f.dest).filter((b) => b.t > t)).toHaveLength(0);
     for (const b of v.beeps) expect(b.end).toBeLessThanOrEqual(t + 0.015 + 1e-9);
-    for (const g of [v.steadyGain, v.bedGain] as unknown as FakeNode[]) expect(g.gain.log.at(-1)).toMatchObject({ kind: 'ramp', v: 0, t: t + 0.015 });
+    for (const g of [v.successGain, v.bedGain] as unknown as FakeNode[]) expect(g.gain.log.at(-1)).toMatchObject({ kind: 'ramp', v: 0, t: t + 0.015 });
   });
   it('per-channel sound selection changes the recipe (gate is a triangle, glass is FM)', () => {
     const { f, v, run } = rig();
@@ -268,11 +257,6 @@ describe('PulseVoice', () => {
     const { f, v } = rig();
     v.dispose();
     expect(f.nodes.filter((n) => n.kind === 'osc').every((o) => o.stopped.length > 0)).toBe(true);
-  });
-  it('steady tone pitch is the in-tolerance pitch', () => {
-    const { v } = rig();
-    expect((v.steadyGain as unknown as FakeNode).out.length).toBe(1);
-    expect(IN_TOL_HZ).toBeCloseTo(523.25);
   });
 
   const green = (v: PulseVoice) => (v.successGain as unknown as FakeNode).gain;

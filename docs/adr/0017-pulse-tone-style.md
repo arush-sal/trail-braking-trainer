@@ -112,7 +112,8 @@ tone of mapping B above.
 
 ## Amendment: success tone on target (2026-12-18)
 Owner choice: a continuous success tone while inside the target range (R-010,
-R-014). This supersedes "silent on target" above for timed guided drills.
+R-014). This supersedes "silent on target" above for timed guided drills, and
+the self-paced steady tone in Pulse.
 - **What plays.** Inside tolerance (the planner's hysteresis: entered at the
   tolerance, left at 1.25 x) the primary's beeps stop and a gentle success
   tone plays for as long as the input stays in. Outside, beeps as before (rate
@@ -133,15 +134,21 @@ R-014). This supersedes "silent on target" above for timed guided drills.
   (stop) fade it to 0 within 15 ms, like the beeps; ducking lowers it with them.
 - **Switch.** Settings > Sound (Pulse only): "Success tone", on by default,
   saved as `tones.success` only when off. Off returns to silence on target.
-- **Unchanged.** Classic continuous, self-paced (its end-state steady tone),
+- **Self-paced too (coordinator follow-up, same day).** A self-paced drill at
+  its final value (inside tolerance, same hysteresis) plays the same success
+  chord, so "green" means one thing everywhere in Pulse. The old Pulse steady
+  tone (C5 sine) is removed; `PulseSpec.steady` and the steady oscillator are
+  gone. The Success tone switch governs both; off means silence on target.
+- **Unchanged.** Classic continuous (keeps its own steady in-tolerance tone),
   freeform and the position bed (still separate, off by default). The honesty
   notes above still hold: source loss has its own alert and speech.
 - **Renders.** `voice-spike/tones/renders/app-pulse-success-enter.wav` and
   `app-pulse-success-hold.wav` (tones page, In-app build). Perception is
   unverified until a listening test is recorded in `docs/validation-log.md`.
-- **Evidence.** `pulse.test.ts` (on target only, no overlap on leaving,
-  hysteresis, halt, switch off, level), `engine.test.ts` (stop, silence, mute,
-  switch), `setupStore.test.ts`, `DeviceView.test.tsx`.
+- **Evidence.** `pulse.test.ts` (on target only, timed and self-paced, no
+  overlap on leaving, hysteresis, halt, switch off, level, no steady
+  oscillator), `engine.test.ts` (stop, silence, mute, switch, self-paced chord),
+  `setupStore.test.ts`, `DeviceView.test.tsx`.
 
 ## Consequences
 - The Dual/Deviation choice no longer changes what Pulse plays. It still
