@@ -49,8 +49,8 @@ version that compiled the WASM is in `build-manifest.json`.
 
 Pinned tools: Syft 1.57.1 (`go install -ldflags "-X main.version=1.57.1"
 github.com/anchore/syft/cmd/syft@v1.57.1`), Cosign v3.1.4 (via
-`sigstore/cosign-installer` v4.1.4), Trivy v0.76.2, govulncheck v1.9.0,
-osv-scanner v2.7.1, zizmor 1.32.0, golangci-lint v2.15.0.
+`sigstore/cosign-installer` v4.1.4), Trivy v0.77.0, govulncheck v1.11.0,
+osv-scanner v2.8.0, zizmor 1.33.1, golangci-lint v2.15.0.
 
 ## Cutting a release
 
