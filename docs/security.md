@@ -91,9 +91,9 @@ refuses an upload without them. The key is only ever sent to `api.mailgun.net` o
 
 ## Optional accounts (ADR 0024): planned threat model
 
-Status: accepted 2026-12-22. The API core (sessions, gate, `/api/me`, sign-out, relay entry) is in
-`apps/api/src/auth/` but **not deployed**, and `ACCOUNTS_MODE` defaults to off. Sign-in methods,
-pairing and the Account view are not built yet. Everything above describes the deployed site. This section is the threat model that the accounts work (R-040..R-043,
+Status: accepted 2026-12-22. The API core (sessions, gate, `/api/me`, sign-out, relay entry) and the
+email-link and Google sign-in routes are in `apps/api/src/auth/` but **not deployed**, and
+`ACCOUNTS_MODE` defaults to off. Passkeys, pairing and the Account view are not built yet. Everything above describes the deployed site. This section is the threat model that the accounts work (R-040..R-043,
 `docs/superpowers/specs/2026-12-22-user-accounts-design.md`) is built and tested against. Each
 part moves into the main tables as it ships.
 
