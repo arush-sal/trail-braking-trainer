@@ -1,6 +1,6 @@
 # 0022. Android companion app built with Capacitor
 
-- Status: accepted (implementation not started)
+- Status: accepted; Android project, local-network permission plugin and CI build in place (Phase 4). Not released, not tried on a physical phone
 - Date: 2026-12-22
 - Requirements: R-044, R-046, R-047, R-048, R-050
 
@@ -36,6 +36,10 @@ already covers it.
   `@capacitor/barcode-scanner` 4.x requires core 9.
 - minSdk 26 and compileSdk/targetSdk 37: the defaults in a Capacitor 9.2.0
   Android project, built on kronos for the Phase 1 spike. JDK 21.
+- Android System WebView 111 or newer (`minWebViewVersion`). Vite 8's default
+  build target is Chrome 111, and `color-mix()` in the site's styles needs 111
+  too; WebRTC data channels and the plugins need less. An older WebView shows
+  a page that says to update it.
 - Vite + React 19, with an alias to `apps/web/src`.
 
 **Reuse from `apps/web`.**
@@ -73,6 +77,56 @@ the site's.
 - The screen stays awake during a session (WebView Wake Lock, else
   `@capacitor-community/keep-awake`).
 - `CapacitorHttp` for claim and status, so no CORS.
+- `LocalNetwork`, a small plugin in the app itself, for the permission below.
+
+**Local network permission.** The link (ADR 0021) needs a runtime permission
+on Android 17 and later, because the app targets SDK 37.
+
+- `ACCESS_LOCAL_NETWORK`, in the `NEARBY_DEVICES` group. Android 17 (API 37)
+  enforces it for apps that target 37 or higher. Older Android has no such
+  permission, so the plugin answers `granted` there.
+- It covers TCP and UDP in both directions, multicast, and resolving `.local`
+  names. A WebView inherits the permission of the app around it, so WebRTC in
+  the WebView is covered.
+- Without it JavaScript sees no exception. Android documents `EPERM` for
+  blocked UDP; in the page the connection just ends as `failed`. So the app
+  must ask before it connects, not wait for an error.
+- The system prompt reads "Allow Trail Braking Trainer to find, connect to,
+  and determine the relative position of nearby devices?". It does not mention
+  Wi-Fi or the PC, so the app explains itself first.
+- `denied` does not always mean "never ask again". Dismissing the prompt with
+  Back also reports `denied`, and Android still shows the prompt the next
+  time. The app keeps offering the request, and points to the system settings
+  (Permissions, Nearby devices) if the answer is still `denied`.
+- Nothing more is needed for mDNS: the phone does not have to resolve the PC's
+  `.local` name. The PC calls the phone's address and appears as a
+  peer-reflexive candidate (ADR 0021).
+- Chrome's own Local Network Access check does not apply: WebView turns it off
+  and grants its permission.
+
+Sources:
+<https://developer.android.com/privacy-and-security/local-network-permission>,
+<https://developer.android.com/about/versions/17/behavior-changes-17>,
+<https://chromium.googlesource.com/chromium/src/+/refs/heads/main/android_webview/browser/aw_field_trials.cc>.
+
+**Hardening.**
+- No backup: `allowBackup="false"`, plus data-extraction rules that exclude
+  every domain, because `allowBackup` alone does not stop phone-to-phone
+  transfers on every device.
+- No cleartext traffic.
+- Permissions: `INTERNET`, `ACCESS_LOCAL_NETWORK`, `CAMERA`, and
+  `ACCESS_NETWORK_STATE`, without which the WebView gets no network-change
+  events. `VIBRATE`, which the scanner library adds, is removed, so
+  `vibrateOnScan` must stay off.
+- WebView debugging is on in debug builds only. Capacitor's logging is off in
+  every build (`loggingBehavior: 'none'`): it prints plugin call data, which
+  includes the device token.
+- The content security policy is the meta tag in `index.html`. The native side
+  never adds a CSP response header: Capacitor injects its bridge as an inline
+  script ahead of the meta tag, and a header would block it.
+- `versionName` is the version in `apps/companion/package.json`; `versionCode`
+  is derived from it (1.2.3 gives 1002003). A prerelease version fails the
+  build.
 
 **Browser-only settings.** These stay browser-only, because consent belongs
 on the device concerned: "Allow network voices", voice commands and the
@@ -89,7 +143,8 @@ microphone.
 **CI and builds.**
 - CI builds a debug APK and runs Gradle lint on ubuntu-latest (preinstalled
   SDK plus `actions/setup-java`; no new third-party actions).
-- Dependabot gets a `gradle` entry.
+- Dependabot gets a `gradle` entry. Library versions that only Capacitor and
+  its plugins use are not pinned here; they move with the npm packages.
 - Local Android builds run on kronos.
 
 ## Consequences
@@ -108,10 +163,18 @@ microphone.
 
 - A Capacitor 9.2.0 debug APK builds on kronos (Temurin JDK 21, Android SDK
   platform 36/37, Gradle 9.8.2); this is the Phase 1 spike, nothing more.
+- Phase 4, Android 17 emulator (API 37, WebView 145) against Chrome 159 on its
+  host: with the permission missing, a data channel to an address on the
+  phone's own network failed; after Allow, it opened in the same app process.
+  A private address outside the phone's own range connected even without the
+  permission, so a test must use the phone's own subnet.
+- Phase 4, Waydroid (Android 13, WebView 111, exactly the minimum): the app
+  starts, loads the bundled page, and the plugin answers `granted`.
+- Both are emulated; full rows in `docs/validation-log.md`. Still open: a
+  physical phone, real Wi-Fi, scanning a real code.
 - Planned:
   - Vitest screen tests with faked Capacitor scanner, HTTP and storage
     plugins.
-  - The Gradle debug build plus lint in CI.
   - The Phase 1 spike APK on the owner's phone.
   - The final manual run in `docs/hardware-test-protocol.md`: pairing,
     remote, live, calibration from the phone, history, revoke, Keystore
