@@ -1,0 +1,6 @@
+{
+  "type": "hello",
+  "protocol": 2,
+  "side": "phone",
+  "appVersion": "2.0.0"
+}

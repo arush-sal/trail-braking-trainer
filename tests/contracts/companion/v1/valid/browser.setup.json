@@ -1,0 +1,32 @@
+{
+  "type": "setup",
+  "channels": {
+    "brake": "calibrated",
+    "steering": "none",
+    "throttle": "mapped"
+  },
+  "sound": {
+    "volume": 0.15,
+    "toneStyle": "pulse",
+    "speech": {
+      "instructions": true,
+      "brief": true,
+      "countdown": true,
+      "roundSummary": false,
+      "sessionSummary": true
+    }
+  },
+  "drills": {
+    "presets": [
+      {
+        "id": "hold-brake-40",
+        "name": "40% brake hold"
+      },
+      {
+        "id": "hold-brake-40-sp",
+        "name": "Self-paced 40% brake hold"
+      }
+    ],
+    "selected": "hold-brake-40"
+  }
+}

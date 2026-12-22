@@ -1,0 +1,121 @@
+{
+  "type": "sessionResults",
+  "id": "3b7e9c1a-5f2d-4e8b-9a6c-0d1e2f3a4b5c",
+  "results": {
+    "apiVersion": 1,
+    "mode": "guided",
+    "drill": {
+      "schemaVersion": 1,
+      "name": "40% brake hold",
+      "type": "hold",
+      "timing": "timed",
+      "controls": [
+        "brake"
+      ],
+      "phases": [
+        {
+          "durationMs": 6000,
+          "targets": {
+            "brake": {
+              "from": 0.4,
+              "to": 0.4
+            }
+          }
+        }
+      ],
+      "difficulty": "beginner",
+      "tolerance": 0.05,
+      "completionHoldMs": 500,
+      "rounds": 8,
+      "restMs": 5000,
+      "countdownMs": 3000
+    },
+    "rounds": [
+      {
+        "round": 1,
+        "attempt": 1,
+        "outcome": "completedTimed",
+        "selfPaced": false,
+        "durationMs": 6000,
+        "phases": [
+          {
+            "index": 0,
+            "startMs": 0
+          }
+        ],
+        "accuracy": [
+          {
+            "id": "accuracy.mae",
+            "label": "Mean absolute error",
+            "axis": "brake",
+            "value": 4.2,
+            "unit": "pp",
+            "better": "lower",
+            "applicable": true,
+            "coverage": 0.98,
+            "formulaVersion": "accuracy/v1",
+            "score": 1
+          }
+        ],
+        "smoothness": [],
+        "timing": []
+      },
+      {
+        "round": 2,
+        "attempt": 2,
+        "outcome": "retried",
+        "retries": 1,
+        "selfPaced": false,
+        "durationMs": 2100.5,
+        "phases": [
+          {
+            "index": 0,
+            "name": "Hold",
+            "startMs": 0
+          }
+        ],
+        "accuracy": [],
+        "smoothness": [],
+        "timing": [
+          {
+            "id": "timing",
+            "label": "Timing",
+            "value": null,
+            "unit": "s",
+            "better": "n/a",
+            "applicable": false,
+            "reason": "Self-paced rounds have no timing.",
+            "formulaVersion": "timing/v1"
+          }
+        ]
+      }
+    ],
+    "consistency": [
+      {
+        "id": "timing",
+        "label": "Timing",
+        "value": null,
+        "unit": "s",
+        "better": "n/a",
+        "applicable": false,
+        "reason": "Self-paced rounds have no timing.",
+        "formulaVersion": "timing/v1"
+      }
+    ],
+    "recommendations": [
+      {
+        "id": "difficulty.harder",
+        "text": "Accurate and steady. Consider the intermediate preset.",
+        "change": {
+          "path": "difficulty",
+          "from": "beginner",
+          "to": "intermediate"
+        }
+      },
+      {
+        "id": "tolerance.tighter",
+        "text": "Consider a tighter tolerance."
+      }
+    ]
+  }
+}

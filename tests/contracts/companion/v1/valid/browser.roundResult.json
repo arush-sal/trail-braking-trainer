@@ -1,0 +1,31 @@
+{
+  "type": "roundResult",
+  "result": {
+    "round": 1,
+    "attempt": 1,
+    "outcome": "completedTimed",
+    "selfPaced": false,
+    "durationMs": 6000,
+    "phases": [
+      {
+        "index": 0,
+        "startMs": 0
+      }
+    ],
+    "accuracy": [
+      {
+        "id": "accuracy.mae",
+        "label": "Mean absolute error",
+        "axis": "brake",
+        "value": 4.2,
+        "unit": "pp",
+        "better": "lower",
+        "applicable": true,
+        "coverage": 0.98,
+        "formulaVersion": "accuracy/v1"
+      }
+    ],
+    "smoothness": [],
+    "timing": []
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "type": "historyList",
+  "items": [
+    {
+      "id": "../etc/passwd",
+      "endedAt": 1766400000000,
+      "mode": "guided",
+      "label": "40% brake hold",
+      "rounds": 8,
+      "metrics": [
+        {
+          "id": "accuracy.mae",
+          "label": "Mean absolute error",
+          "axis": "brake",
+          "value": 4.2,
+          "unit": "pp",
+          "better": "lower",
+          "applicable": true,
+          "coverage": 0.98,
+          "formulaVersion": "accuracy/v1"
+        }
+      ]
+    }
+  ]
+}

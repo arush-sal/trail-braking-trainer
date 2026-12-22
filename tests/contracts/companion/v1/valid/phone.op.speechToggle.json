@@ -1,0 +1,7 @@
+{
+  "type": "op",
+  "id": "o15",
+  "kind": "speechToggle",
+  "category": "roundSummary",
+  "on": false
+}

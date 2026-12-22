@@ -1,0 +1,5 @@
+{
+  "type": "command",
+  "id": "c-2",
+  "cmd": "retry"
+}

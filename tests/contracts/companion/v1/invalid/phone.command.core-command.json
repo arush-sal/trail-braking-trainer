@@ -1,0 +1,5 @@
+{
+  "type": "command",
+  "id": "c_1",
+  "cmd": "completeRound"
+}

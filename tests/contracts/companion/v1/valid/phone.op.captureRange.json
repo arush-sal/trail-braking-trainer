@@ -1,0 +1,7 @@
+{
+  "type": "op",
+  "id": "o7",
+  "kind": "captureRange",
+  "axis": "steering",
+  "step": "start"
+}

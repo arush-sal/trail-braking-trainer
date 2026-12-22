@@ -1,0 +1,1677 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/arush-sal/trail-braking-trainer/tests/contracts/companion/v1/schema.json",
+  "title": "tbt.companion.v1 app message (one reassembled data-channel message)",
+  "description": "Strict: unknown properties are rejected at every level. Authoritative validators: apps/web/src/companion/protocol.ts. Numbers are finite JSON numbers.",
+  "anyOf": [
+    {
+      "$ref": "#/$defs/phoneMessage"
+    },
+    {
+      "$ref": "#/$defs/browserMessage"
+    }
+  ],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,64}$"
+    },
+    "axis": {
+      "enum": [
+        "brake",
+        "steering",
+        "throttle"
+      ]
+    },
+    "axes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/axis"
+      },
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true
+    },
+    "commandName": {
+      "enum": [
+        "start",
+        "pause",
+        "resume",
+        "complete",
+        "skip",
+        "stop",
+        "retry"
+      ]
+    },
+    "mode": {
+      "enum": [
+        "freeform",
+        "guided"
+      ]
+    },
+    "toneStyle": {
+      "enum": [
+        "pulse",
+        "continuous"
+      ]
+    },
+    "toggleable": {
+      "enum": [
+        "instructions",
+        "brief",
+        "countdown",
+        "roundSummary",
+        "sessionSummary"
+      ]
+    },
+    "duration": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 3600000
+    },
+    "ramp": {
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "to": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "curve": {
+          "enum": [
+            "linear",
+            "easeIn",
+            "easeOut",
+            "easeInOut"
+          ]
+        },
+        "intensity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4
+        }
+      },
+      "additionalProperties": false
+    },
+    "drill": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "type",
+        "timing",
+        "controls",
+        "phases"
+      ],
+      "properties": {
+        "schemaVersion": {
+          "const": 1
+        },
+        "type": {
+          "enum": [
+            "hold",
+            "sweep",
+            "progressive",
+            "multistage"
+          ]
+        },
+        "timing": {
+          "enum": [
+            "timed",
+            "selfPaced"
+          ]
+        },
+        "controls": {
+          "$ref": "#/$defs/axes"
+        },
+        "phases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "durationMs": {
+                "$ref": "#/$defs/duration"
+              },
+              "targets": {
+                "type": "object",
+                "properties": {
+                  "brake": {
+                    "$ref": "#/$defs/ramp"
+                  },
+                  "steering": {
+                    "$ref": "#/$defs/ramp"
+                  },
+                  "throttle": {
+                    "$ref": "#/$defs/ramp"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "maxItems": 32,
+          "minItems": 1
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "difficulty": {
+          "enum": [
+            "beginner",
+            "intermediate",
+            "advanced"
+          ]
+        },
+        "tolerance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "controlTolerance": {
+          "type": "object",
+          "properties": {
+            "brake": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "steering": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "throttle": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "additionalProperties": false
+        },
+        "completionHoldMs": {
+          "$ref": "#/$defs/duration"
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "restMs": {
+          "$ref": "#/$defs/duration"
+        },
+        "countdownMs": {
+          "$ref": "#/$defs/duration"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Shape and bounds only; the browser's core validates semantics (validateDrill)."
+    },
+    "metric": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "value",
+        "unit",
+        "better",
+        "applicable",
+        "formulaVersion"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 128,
+          "minLength": 1
+        },
+        "value": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "better": {
+          "enum": [
+            "lower",
+            "higher",
+            "n/a"
+          ]
+        },
+        "applicable": {
+          "type": "boolean"
+        },
+        "formulaVersion": {
+          "type": "string",
+          "maxLength": 32,
+          "minLength": 1
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "metrics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/metric"
+      },
+      "maxItems": 64
+    },
+    "scalar": {
+      "type": [
+        "null",
+        "boolean",
+        "number",
+        "string"
+      ],
+      "maxLength": 256
+    },
+    "roundSummary": {
+      "type": "object",
+      "required": [
+        "round",
+        "attempt",
+        "outcome",
+        "selfPaced",
+        "durationMs",
+        "phases",
+        "accuracy",
+        "smoothness",
+        "timing"
+      ],
+      "properties": {
+        "round": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "outcome": {
+          "enum": [
+            "completedTimed",
+            "completedAuto",
+            "completedManual",
+            "skipped",
+            "invalidSourceLost",
+            "aborted",
+            "retried"
+          ]
+        },
+        "selfPaced": {
+          "type": "boolean"
+        },
+        "durationMs": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 86400000
+        },
+        "phases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "index",
+              "startMs"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 31
+              },
+              "startMs": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 86400000
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 128
+              }
+            },
+            "additionalProperties": false
+          },
+          "maxItems": 32
+        },
+        "accuracy": {
+          "$ref": "#/$defs/metrics"
+        },
+        "smoothness": {
+          "$ref": "#/$defs/metrics"
+        },
+        "timing": {
+          "$ref": "#/$defs/metrics"
+        },
+        "retries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        }
+      },
+      "additionalProperties": false
+    },
+    "resultsSummary": {
+      "type": "object",
+      "required": [
+        "apiVersion",
+        "mode",
+        "rounds",
+        "consistency",
+        "recommendations"
+      ],
+      "properties": {
+        "apiVersion": {
+          "const": 1
+        },
+        "mode": {
+          "$ref": "#/$defs/mode"
+        },
+        "rounds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/roundSummary"
+          },
+          "maxItems": 1200
+        },
+        "consistency": {
+          "$ref": "#/$defs/metrics"
+        },
+        "recommendations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "text"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 1
+              },
+              "change": {
+                "type": "object",
+                "required": [
+                  "path",
+                  "from",
+                  "to"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "minLength": 1
+                  },
+                  "from": {
+                    "$ref": "#/$defs/scalar"
+                  },
+                  "to": {
+                    "$ref": "#/$defs/scalar"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "maxItems": 16
+        },
+        "drill": {
+          "$ref": "#/$defs/drill"
+        }
+      },
+      "additionalProperties": false
+    },
+    "trace": {
+      "type": "object",
+      "required": [
+        "t",
+        "actual",
+        "valid"
+      ],
+      "properties": {
+        "t": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1.7976931348623157e+308
+          },
+          "maxItems": 1000
+        },
+        "actual": {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxItems": 1000
+        },
+        "valid": {
+          "type": "array",
+          "items": {
+            "type": "boolean"
+          },
+          "maxItems": 1000
+        },
+        "filtered": {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxItems": 1000
+        },
+        "desired": {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxItems": 1000
+        }
+      },
+      "additionalProperties": false,
+      "description": "Every series has the length of t (checked by the validator; not expressible here)."
+    },
+    "shapeTrace": {
+      "type": "object",
+      "required": [
+        "u",
+        "actual",
+        "desired"
+      ],
+      "properties": {
+        "u": {
+          "type": "array",
+          "items": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "maxItems": 1000
+        },
+        "actual": {
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxItems": 1000
+        },
+        "desired": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 1000
+        }
+      },
+      "additionalProperties": false,
+      "description": "actual and desired have the length of u."
+    },
+    "values": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "b": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "s": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "t": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "historySummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "endedAt",
+        "mode",
+        "label",
+        "rounds",
+        "metrics"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "endedAt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 8640000000000000.0
+        },
+        "mode": {
+          "$ref": "#/$defs/mode"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1200
+        },
+        "metrics": {
+          "$ref": "#/$defs/metrics"
+        }
+      },
+      "additionalProperties": false
+    },
+    "hello.phone": {
+      "type": "object",
+      "required": [
+        "type",
+        "protocol",
+        "side",
+        "appVersion"
+      ],
+      "properties": {
+        "type": {
+          "const": "hello"
+        },
+        "protocol": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "side": {
+          "const": "phone"
+        },
+        "appVersion": {
+          "type": "string",
+          "pattern": "^[\\x21-\\x7e]{1,64}$"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Frozen across every major: exactly these fields, so any version can detect a mismatch."
+    },
+    "hello.browser": {
+      "type": "object",
+      "required": [
+        "type",
+        "protocol",
+        "side",
+        "appVersion"
+      ],
+      "properties": {
+        "type": {
+          "const": "hello"
+        },
+        "protocol": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "side": {
+          "const": "browser"
+        },
+        "appVersion": {
+          "type": "string",
+          "pattern": "^[\\x21-\\x7e]{1,64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "incompatible": {
+      "type": "object",
+      "required": [
+        "type",
+        "need"
+      ],
+      "properties": {
+        "type": {
+          "const": "incompatible"
+        },
+        "need": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "additionalProperties": false,
+      "description": "need: the protocol major the sender speaks. Frozen across every major."
+    },
+    "ready": {
+      "type": "object",
+      "required": [
+        "type",
+        "audio",
+        "visible",
+        "view"
+      ],
+      "properties": {
+        "type": {
+          "const": "ready"
+        },
+        "audio": {
+          "enum": [
+            "on",
+            "locked"
+          ]
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "view": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "snapshot": {
+      "type": "object",
+      "required": [
+        "type",
+        "state",
+        "round",
+        "rounds",
+        "roundsDone",
+        "label",
+        "allowed"
+      ],
+      "properties": {
+        "type": {
+          "const": "snapshot"
+        },
+        "state": {
+          "enum": [
+            "IDLE",
+            "PREPARE",
+            "COUNTDOWN",
+            "ACTIVE",
+            "REST",
+            "PAUSED",
+            "SOURCE_LOST",
+            "COMPLETE",
+            "ABORTED"
+          ]
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "roundsDone": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "allowed": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "boolean"
+            },
+            "pause": {
+              "type": "boolean"
+            },
+            "resume": {
+              "type": "boolean"
+            },
+            "complete": {
+              "type": "boolean"
+            },
+            "skip": {
+              "type": "boolean"
+            },
+            "stop": {
+              "type": "boolean"
+            },
+            "retry": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "start",
+            "pause",
+            "resume",
+            "complete",
+            "skip",
+            "stop",
+            "retry"
+          ],
+          "additionalProperties": false
+        },
+        "mode": {
+          "$ref": "#/$defs/mode"
+        },
+        "controls": {
+          "$ref": "#/$defs/axes"
+        },
+        "primary": {
+          "$ref": "#/$defs/axis"
+        },
+        "selfPaced": {
+          "type": "boolean"
+        },
+        "held": {
+          "type": "boolean"
+        },
+        "retrying": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "live": {
+      "type": "object",
+      "required": [
+        "type",
+        "b",
+        "s",
+        "t"
+      ],
+      "properties": {
+        "type": {
+          "const": "live"
+        },
+        "b": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "s": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": -1,
+          "maximum": 1
+        },
+        "t": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "target": {
+          "$ref": "#/$defs/values"
+        }
+      },
+      "additionalProperties": false
+    },
+    "roundResult": {
+      "type": "object",
+      "required": [
+        "type",
+        "result"
+      ],
+      "properties": {
+        "type": {
+          "const": "roundResult"
+        },
+        "result": {
+          "$ref": "#/$defs/roundSummary"
+        }
+      },
+      "additionalProperties": false
+    },
+    "sessionResults": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "results"
+      ],
+      "properties": {
+        "type": {
+          "const": "sessionResults"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "results": {
+          "$ref": "#/$defs/resultsSummary"
+        }
+      },
+      "additionalProperties": false
+    },
+    "roundTraces": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "index",
+        "display"
+      ],
+      "properties": {
+        "type": {
+          "const": "roundTraces"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1199
+        },
+        "display": {
+          "type": "object",
+          "properties": {
+            "brake": {
+              "$ref": "#/$defs/trace"
+            },
+            "steering": {
+              "$ref": "#/$defs/trace"
+            },
+            "throttle": {
+              "$ref": "#/$defs/trace"
+            }
+          },
+          "additionalProperties": false
+        },
+        "shape": {
+          "type": "object",
+          "properties": {
+            "brake": {
+              "$ref": "#/$defs/shapeTrace"
+            },
+            "steering": {
+              "$ref": "#/$defs/shapeTrace"
+            },
+            "throttle": {
+              "$ref": "#/$defs/shapeTrace"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "setup": {
+      "type": "object",
+      "required": [
+        "type",
+        "channels",
+        "sound",
+        "drills"
+      ],
+      "properties": {
+        "type": {
+          "const": "setup"
+        },
+        "channels": {
+          "type": "object",
+          "properties": {
+            "brake": {
+              "enum": [
+                "none",
+                "mapped",
+                "calibrated"
+              ]
+            },
+            "steering": {
+              "enum": [
+                "none",
+                "mapped",
+                "calibrated"
+              ]
+            },
+            "throttle": {
+              "enum": [
+                "none",
+                "mapped",
+                "calibrated"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "brake",
+            "steering",
+            "throttle"
+          ]
+        },
+        "sound": {
+          "type": "object",
+          "required": [
+            "volume",
+            "toneStyle",
+            "speech"
+          ],
+          "properties": {
+            "volume": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.3
+            },
+            "toneStyle": {
+              "$ref": "#/$defs/toneStyle"
+            },
+            "speech": {
+              "type": "object",
+              "properties": {
+                "instructions": {
+                  "type": "boolean"
+                },
+                "brief": {
+                  "type": "boolean"
+                },
+                "countdown": {
+                  "type": "boolean"
+                },
+                "roundSummary": {
+                  "type": "boolean"
+                },
+                "sessionSummary": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "instructions",
+                "brief",
+                "countdown",
+                "roundSummary",
+                "sessionSummary"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "drills": {
+          "type": "object",
+          "required": [
+            "presets",
+            "selected"
+          ],
+          "properties": {
+            "presets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "minLength": 1
+                  }
+                },
+                "additionalProperties": false
+              },
+              "maxItems": 64
+            },
+            "selected": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "$ref": "#/$defs/id"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "historyList": {
+      "type": "object",
+      "required": [
+        "type",
+        "items"
+      ],
+      "properties": {
+        "type": {
+          "const": "historyList"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/historySummary"
+          },
+          "maxItems": 200
+        }
+      },
+      "additionalProperties": false
+    },
+    "historyItem": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "results"
+      ],
+      "properties": {
+        "type": {
+          "const": "historyItem"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "results": {
+          "$ref": "#/$defs/resultsSummary"
+        }
+      },
+      "additionalProperties": false
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "ok"
+      ],
+      "properties": {
+        "type": {
+          "const": "result"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 512
+        }
+      },
+      "additionalProperties": false
+    },
+    "command": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "cmd"
+      ],
+      "properties": {
+        "type": {
+          "const": "command"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "cmd": {
+          "$ref": "#/$defs/commandName"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.liveIdle": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "on"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "liveIdle"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.historyList": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "historyList"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.historyGet": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "session"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "historyGet"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.historyDelete": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "session"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "historyDelete"
+        },
+        "session": {
+          "$ref": "#/$defs/id"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.detect": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "axis"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "detect"
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.invert": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "axis",
+        "on"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "invert"
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.captureRange": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "axis",
+        "step"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "captureRange"
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "step": {
+          "enum": [
+            "start",
+            "stop"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.setCenter": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "axis"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "setCenter"
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.deadzone": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "axis",
+        "value"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "deadzone"
+        },
+        "axis": {
+          "$ref": "#/$defs/axis"
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.99
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.selectDrill": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "preset"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "selectDrill"
+        },
+        "preset": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.setDrill": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "drill"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "setDrill"
+        },
+        "drill": {
+          "$ref": "#/$defs/drill"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.validateDrill": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "drill"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "validateDrill"
+        },
+        "drill": {
+          "$ref": "#/$defs/drill"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.volume": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "value"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "volume"
+        },
+        "value": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.3
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.toneStyle": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "style"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "toneStyle"
+        },
+        "style": {
+          "$ref": "#/$defs/toneStyle"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op.speechToggle": {
+      "type": "object",
+      "required": [
+        "type",
+        "id",
+        "kind",
+        "category",
+        "on"
+      ],
+      "properties": {
+        "type": {
+          "const": "op"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "const": "speechToggle"
+        },
+        "category": {
+          "$ref": "#/$defs/toggleable"
+        },
+        "on": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "op": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "op"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/$defs/op.liveIdle"
+        },
+        {
+          "$ref": "#/$defs/op.historyList"
+        },
+        {
+          "$ref": "#/$defs/op.historyGet"
+        },
+        {
+          "$ref": "#/$defs/op.historyDelete"
+        },
+        {
+          "$ref": "#/$defs/op.detect"
+        },
+        {
+          "$ref": "#/$defs/op.invert"
+        },
+        {
+          "$ref": "#/$defs/op.captureRange"
+        },
+        {
+          "$ref": "#/$defs/op.setCenter"
+        },
+        {
+          "$ref": "#/$defs/op.deadzone"
+        },
+        {
+          "$ref": "#/$defs/op.selectDrill"
+        },
+        {
+          "$ref": "#/$defs/op.setDrill"
+        },
+        {
+          "$ref": "#/$defs/op.validateDrill"
+        },
+        {
+          "$ref": "#/$defs/op.volume"
+        },
+        {
+          "$ref": "#/$defs/op.toneStyle"
+        },
+        {
+          "$ref": "#/$defs/op.speechToggle"
+        }
+      ]
+    },
+    "phoneMessage": {
+      "description": "Sent by the phone, validated by the browser (parsePhoneMessage).",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/hello.phone"
+        },
+        {
+          "$ref": "#/$defs/incompatible"
+        },
+        {
+          "$ref": "#/$defs/command"
+        },
+        {
+          "$ref": "#/$defs/op"
+        }
+      ]
+    },
+    "browserMessage": {
+      "description": "Sent by the browser, validated by the phone (parseBrowserMessage).",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/hello.browser"
+        },
+        {
+          "$ref": "#/$defs/incompatible"
+        },
+        {
+          "$ref": "#/$defs/ready"
+        },
+        {
+          "$ref": "#/$defs/snapshot"
+        },
+        {
+          "$ref": "#/$defs/live"
+        },
+        {
+          "$ref": "#/$defs/roundResult"
+        },
+        {
+          "$ref": "#/$defs/sessionResults"
+        },
+        {
+          "$ref": "#/$defs/roundTraces"
+        },
+        {
+          "$ref": "#/$defs/setup"
+        },
+        {
+          "$ref": "#/$defs/historyList"
+        },
+        {
+          "$ref": "#/$defs/historyItem"
+        },
+        {
+          "$ref": "#/$defs/result"
+        }
+      ]
+    }
+  }
+}

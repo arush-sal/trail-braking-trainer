@@ -1,0 +1,31 @@
+{
+  "type": "op",
+  "id": "o12",
+  "kind": "validateDrill",
+  "drill": {
+    "schemaVersion": 1,
+    "name": "40% brake hold",
+    "type": "hold",
+    "timing": "timed",
+    "controls": [
+      "brake"
+    ],
+    "phases": [
+      {
+        "durationMs": 6000,
+        "targets": {
+          "brake": {
+            "from": 0.4,
+            "to": 2
+          }
+        }
+      }
+    ],
+    "difficulty": "beginner",
+    "tolerance": 0.05,
+    "completionHoldMs": 500,
+    "rounds": 8,
+    "restMs": 5000,
+    "countdownMs": 3000
+  }
+}

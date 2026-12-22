@@ -1,0 +1,6 @@
+{
+  "type": "hello",
+  "protocol": "1",
+  "side": "browser",
+  "appVersion": "v0.1.2-3-gabc1234"
+}

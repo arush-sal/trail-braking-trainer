@@ -1,0 +1,37 @@
+{
+  "type": "roundTraces",
+  "id": "3b7e9c1a-5f2d-4e8b-9a6c-0d1e2f3a4b5c",
+  "index": 1,
+  "display": {
+    "brake": {
+      "t": [
+        0,
+        16.7
+      ],
+      "actual": [
+        0.1,
+        0.3
+      ],
+      "valid": [
+        true,
+        true
+      ]
+    }
+  },
+  "shape": {
+    "brake": {
+      "u": [
+        0,
+        1
+      ],
+      "actual": [
+        0.1,
+        null
+      ],
+      "desired": [
+        0.4,
+        0.4
+      ]
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "type": "snapshot",
+  "state": "IDLE",
+  "round": 0,
+  "rounds": 0,
+  "roundsDone": 0,
+  "label": "",
+  "allowed": {
+    "start": true,
+    "pause": false,
+    "resume": false,
+    "complete": false,
+    "skip": false,
+    "stop": false,
+    "retry": false
+  }
+}

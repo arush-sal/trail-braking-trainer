@@ -1,0 +1,7 @@
+{
+  "type": "op",
+  "id": "o6",
+  "kind": "invert",
+  "axis": "throttle",
+  "on": true
+}

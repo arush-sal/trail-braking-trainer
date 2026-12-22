@@ -1,0 +1,25 @@
+{
+  "type": "snapshot",
+  "state": "ACTIVE",
+  "round": 2,
+  "rounds": 8,
+  "roundsDone": 1,
+  "mode": "guided",
+  "controls": [
+    "brake",
+    "steering"
+  ],
+  "primary": "brake",
+  "selfPaced": false,
+  "label": "Brake, release, throttle",
+  "allowed": {
+    "start": false,
+    "pause": true,
+    "resume": false,
+    "complete": true,
+    "skip": true,
+    "stop": true,
+    "retry": false,
+    "completeRound": true
+  }
+}

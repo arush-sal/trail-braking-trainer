@@ -1,0 +1,6 @@
+{
+  "type": "hello",
+  "protocol": 1,
+  "side": "browser",
+  "appVersion": "1.0 beta"
+}

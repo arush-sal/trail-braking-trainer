@@ -1,0 +1,23 @@
+{
+  "type": "snapshot",
+  "state": "PREPARE",
+  "round": 3,
+  "rounds": 100,
+  "roundsDone": 2,
+  "mode": "freeform",
+  "controls": [
+    "throttle"
+  ],
+  "held": true,
+  "retrying": true,
+  "label": "Freeform",
+  "allowed": {
+    "start": false,
+    "pause": true,
+    "resume": false,
+    "complete": true,
+    "skip": true,
+    "stop": true,
+    "retry": false
+  }
+}

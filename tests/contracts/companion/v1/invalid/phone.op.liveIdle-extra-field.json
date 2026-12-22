@@ -1,0 +1,7 @@
+{
+  "type": "op",
+  "id": "o1",
+  "kind": "liveIdle",
+  "on": true,
+  "hz": 60
+}
