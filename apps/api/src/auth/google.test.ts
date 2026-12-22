@@ -145,3 +145,71 @@ describe('GET /api/auth/google/callback', () => {
     expect((await get('/api/auth/google/start', '', { ...base, ACCOUNTS_MODE: 'off' } as Env)).status).toBe(404);
   });
 });
+
+describe('google-confirm (non-authoritative email)', () => {
+  const tokenFrom = (m: Mailed) => /#t=([A-Za-z0-9_-]{43})/.exec(m.text)?.[1] ?? '';
+  const finish = (token: string, cookie: string) =>
+    handle(
+      new Request(`${ORIGIN}/api/auth/email/finish`, {
+        method: 'POST',
+        headers: { Origin: ORIGIN, 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) },
+        body: JSON.stringify({ token }),
+      }),
+      base,
+      routes,
+    );
+  const corp = { sub: 'g-corp', email: 'me@corp.test' };
+
+  it('mails a confirm link instead of signing in', async () => {
+    const r = await signIn(corp);
+    expect(r.headers.get('location')).toBe('/account?google=check-email');
+    expect(isSignedIn(r)).toBe(false);
+    expect(chalCookie(r)).not.toBe('');
+    expect(mails).toHaveLength(1);
+    expect(mails[0].to).toBe('me@corp.test');
+    expect(mails[0].subject).toBe('Confirm your Google sign-in');
+    expect(await count('SELECT count(*) AS n FROM users')).toBe(0);
+  });
+
+  it('confirming in the starting browser links the sub and signs in', async () => {
+    const r = await signIn(corp);
+    const f = await finish(tokenFrom(mails[0]), chalCookie(r));
+    expect(f.status).toBe(200);
+    expect(f.headers.getSetCookie().some((c) => c.startsWith('__Host-tbt_session='))).toBe(true);
+    expect(await t.db.prepare('SELECT email, google_sub FROM users').first()).toEqual({ email: 'me@corp.test', google_sub: 'g-corp' });
+    expect(await count('SELECT count(*) AS n FROM auth_challenges')).toBe(0);
+  });
+
+  it('links to an existing account with that email', async () => {
+    await t.db.prepare('INSERT INTO users (id, email, created_at, last_active_at) VALUES (?, ?, ?, ?)').bind('u1', 'me@corp.test', 0, 0).run();
+    const r = await signIn(corp);
+    expect((await finish(tokenFrom(mails[0]), chalCookie(r))).status).toBe(200);
+    expect(await t.db.prepare('SELECT google_sub FROM users WHERE id = ?').bind('u1').first()).toEqual({ google_sub: 'g-corp' });
+  });
+
+  it('the link opened in another browser (no or wrong challenge cookie) links nothing', async () => {
+    const r = await signIn(corp);
+    const token = tokenFrom(mails[0]);
+    expect((await finish(token, '')).status).toBe(404);
+    expect((await finish(token, `${CHAL_COOKIE}=${'w'.repeat(43)}`)).status).toBe(404);
+    expect(await count('SELECT count(*) AS n FROM users')).toBe(0);
+    expect(await count('SELECT count(*) AS n FROM email_links')).toBe(1);
+    expect((await finish(token, chalCookie(r))).status).toBe(200);
+  });
+
+  it('after confirming, the next Google sign-in uses the sub directly', async () => {
+    const r = await signIn(corp);
+    await finish(tokenFrom(mails[0]), chalCookie(r));
+    const again = await signIn(corp);
+    expect(again.headers.get('location')).toBe('/account');
+    expect(isSignedIn(again)).toBe(true);
+    expect(mails).toHaveLength(1);
+  });
+
+  it('refuses to move a sub that another account already holds', async () => {
+    const r = await signIn(corp);
+    await t.db.prepare('INSERT INTO users (id, email, google_sub, created_at, last_active_at) VALUES (?, ?, ?, ?, ?)').bind('u9', 'other@x.test', 'g-corp', 0, 0).run();
+    expect((await finish(tokenFrom(mails[0]), chalCookie(r))).status).toBe(409);
+    expect(await count("SELECT count(*) AS n FROM users WHERE email = 'me@corp.test'")).toBe(0);
+  });
+});

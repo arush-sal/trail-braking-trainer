@@ -1,47 +1,15 @@
 // Email-link sign-in (ADR 0024): POST /api/auth/email/{start,peek,finish}. The link carries a single-use
 // token in the URL fragment, so it never reaches a server log or a link prefetcher.
 import { apiJson } from '../http';
-import { MailError, mailConfig, sendMail, type MailConfig } from '../mail/mailgun';
-import { randomSecret, sha256 } from './crypto';
+import { MailError, mailConfig } from '../mail/mailgun';
+import { sha256 } from './crypto';
 import type { AccountEnv } from './gate';
+import { finishGoogleConfirm } from './google';
 import { emailAllowed } from './limits';
+import { sendSignInLink, type LinkPurpose } from './links';
 import { readAuthPost } from './request';
 import { startSession } from './session';
 import { findOrCreateUser, normalizeEmail } from './users';
-
-export const EMAIL_LINK_TTL_MS = 15 * 60_000;
-export type LinkPurpose = 'signin' | 'google-confirm';
-
-const MAILS: Record<LinkPurpose, { subject: string; intro: string; outro: string }> = {
-  signin: {
-    subject: 'Sign in to Trail Braking Trainer',
-    intro: 'Sign in to Trail Braking Trainer with this link:',
-    outro: "If you didn't ask for this, ignore this email.",
-  },
-  'google-confirm': {
-    subject: 'Confirm your Google sign-in',
-    intro: 'Confirm signing in to Trail Braking Trainer with Google. Open this link in the browser where you chose Google:',
-    outro: "If you didn't try to sign in with Google, ignore this email.",
-  },
-};
-
-/** Stores a single-use link and mails it. Throws MailError when Mailgun refuses. */
-export async function sendSignInLink(
-  env: AccountEnv,
-  cfg: MailConfig,
-  email: string,
-  purpose: LinkPurpose,
-  challengeId: string | null,
-  now: number,
-): Promise<void> {
-  const token = randomSecret();
-  await env.DB.prepare('INSERT INTO email_links (token_hash, email, purpose, challenge_id, expires_at) VALUES (?, ?, ?, ?, ?)')
-    .bind(await sha256(token), email, purpose, challengeId, now + EMAIL_LINK_TTL_MS)
-    .run();
-  const m = MAILS[purpose];
-  const link = `${env.SITE_ORIGIN}/account/email#t=${token}`;
-  await sendMail(cfg, { to: email, subject: m.subject, text: `${m.intro}\n\n${link}\n\nThe link expires in 15 minutes and works once.\n${m.outro}\n` });
-}
 
 /** Same 202 for every valid address, sent or not (no account enumeration). */
 export async function handleEmailStart(req: Request, env: AccountEnv): Promise<Response> {
@@ -85,7 +53,7 @@ export async function handleEmailPeek(req: Request, env: AccountEnv): Promise<Re
 
 /**
  * Consumes a link and signs this browser in. A google-confirm link only works in the browser
- * holding its challenge cookie (Task 3.4); until then it is refused without being consumed.
+ * holding its challenge cookie; anywhere else it is refused without being consumed.
  */
 export async function handleEmailFinish(req: Request, env: AccountEnv): Promise<Response> {
   const post = await readAuthPost(req, env);
@@ -95,10 +63,11 @@ export async function handleEmailFinish(req: Request, env: AccountEnv): Promise<
   const now = Date.now();
   const hash = await sha256(token);
   const notFound = apiJson({ error: 'not_found' }, 404);
-  const peeked = await env.DB.prepare('SELECT purpose FROM email_links WHERE token_hash = ? AND expires_at > ?')
+  const peeked = await env.DB.prepare('SELECT purpose, challenge_id FROM email_links WHERE token_hash = ? AND expires_at > ?')
     .bind(hash, now)
-    .first<{ purpose: LinkPurpose }>();
-  if (!peeked || peeked.purpose !== 'signin') return notFound;
+    .first<{ purpose: LinkPurpose; challenge_id: string | null }>();
+  if (!peeked) return notFound;
+  if (peeked.purpose === 'google-confirm') return finishGoogleConfirm(req, env, hash, peeked.challenge_id, now);
   const link = await env.DB.prepare("DELETE FROM email_links WHERE token_hash = ? AND purpose = 'signin' AND expires_at > ? RETURNING email")
     .bind(hash, now)
     .first<{ email: string }>();
