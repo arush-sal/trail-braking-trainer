@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { navigate, toPath, usePath } from './route';
+import { NAV_ROUTES, navigate, toPath, usePath, useSearch } from './route';
 
 afterEach(() => history.replaceState(null, '', '/'));
 
@@ -11,6 +11,7 @@ describe('toPath', () => {
     expect(toPath('/train/')).toBe('/train');
     expect(toPath('/history')).toBe('/history');
     expect(toPath('/guide')).toBe('/guide');
+    expect(toPath('/feedback')).toBe('/feedback');
     expect(toPath('/nope')).toBe('/');
     expect(toPath('/device/extra')).toBe('/');
   });
@@ -46,5 +47,20 @@ describe('usePath', () => {
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
     expect(result.current).toBe('/history');
+  });
+});
+
+describe('feedback route', () => {
+  it('is not in the header nav, which keeps its five views in order', () => {
+    expect(NAV_ROUTES.map((r) => r.path)).toEqual(['/', '/device', '/train', '/history', '/guide']);
+  });
+
+  it('navigate carries a search string, and useSearch follows it', () => {
+    const { result } = renderHook(() => useSearch());
+    act(() => navigate('/feedback', '?kind=hardware'));
+    expect(location.pathname).toBe('/feedback');
+    expect(result.current).toBe('?kind=hardware');
+    act(() => navigate('/feedback'));
+    expect(result.current).toBe('');
   });
 });

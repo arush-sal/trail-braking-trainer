@@ -8,8 +8,11 @@ export const ROUTES = [
   { path: '/train', label: 'Train' },
   { path: '/history', label: 'History' },
   { path: '/guide', label: 'Guide' },
+  { path: '/feedback', label: 'Feedback', nav: false }, // footer and Device links, not the header nav
 ] as const;
 export type Path = (typeof ROUTES)[number]['path'];
+/** The header/menu views, in order (also the L1/R1 page order). */
+export const NAV_ROUTES = ROUTES.filter((r) => !('nav' in r));
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -23,9 +26,9 @@ export function toPath(pathname: string, base = BASE): Path {
 
 export const href = (p: Path) => BASE.replace(/\/$/, '') + p;
 
-export function navigate(p: Path) {
-  if (location.pathname === href(p)) return; // no duplicate history entry for the current view
-  history.pushState(null, '', href(p));
+export function navigate(p: Path, search = '') {
+  if (location.pathname === href(p) && location.search === search) return; // no duplicate history entry
+  history.pushState(null, '', href(p) + search);
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
@@ -35,3 +38,6 @@ const subscribe = (cb: () => void) => {
 };
 
 export const usePath = () => useSyncExternalStore(subscribe, () => toPath(location.pathname));
+
+/** The current location.search (e.g. "?kind=hardware"), following navigation. */
+export const useSearch = () => useSyncExternalStore(subscribe, () => location.search);

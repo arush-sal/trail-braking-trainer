@@ -55,6 +55,8 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
 .view > h1:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
 
 /* ---------- footer ---------- */
+.foot__links { display: flex; gap: var(--s4); flex-wrap: wrap; }
+.foot__links a { color: inherit; }
 .foot { display: flex; justify-content: space-between; gap: var(--s4); flex-wrap: wrap; padding-block: var(--s6) var(--s10); border-top: 1px solid var(--divider); font-size: 13px; color: var(--muted); }
 
 /* ---------- 390 command bar (only rendered while a session runs) ---------- */
