@@ -57,9 +57,9 @@ describe('accountRoute gate', () => {
   it('leaves other api routes and static paths alone when off', async () => {
     const env = envWith({ ACCOUNTS_MODE: 'off' });
     expect((await get('https://tbt.test/api/other', env)).status).toBe(200);
-    for (const path of ['/', '/train', '/account', '/assets/a.js']) {
+    for (const path of ['/', '/train', '/account', '/account/email', '/pair', '/privacy']) {
       const r = await get(`https://tbt.test${path}`, env);
-      expect(await r.text()).toBe(`asset:${path}`);
+      expect(await r.text(), path).toBe('asset:/'); // pages get index.html
     }
   });
 });
