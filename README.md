@@ -133,6 +133,7 @@ make test-wasm  # contract fixtures through built core.wasm
 make test-e2e   # Playwright e2e (incl. CSP + error-recovery specs) against built bundles
 make package VERSION=0.1.0  # SBOMs (syft) + reproducible tarball + checksums -> dist-release/
 make verify-dist VERSION=0.1.0
+make android     # Android companion: debug APK, unit tests, lint (JDK 21, ANDROID_HOME)
 ```
 
 `make dev` serves the app at <http://localhost:5173>. Use a desktop Chrome or Edge for

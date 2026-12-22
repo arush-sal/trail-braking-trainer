@@ -18,7 +18,7 @@ SYFT_SKIP := $(foreach d,.git .worktrees node_modules **/node_modules apps/web/d
 export SYFT_CHECK_FOR_APP_UPDATE := false
 
 .PHONY: help setup dev test lint build security clean \
-	test-e2e test-wasm perf sbom verify-dist package test-release test-dist scan-dist voice
+	test-e2e test-wasm perf sbom verify-dist package test-release test-dist scan-dist voice android
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -65,6 +65,10 @@ security: ## govulncheck, OSV-Scanner, Trivy fs, zizmor (tools must be on PATH)
 	osv-scanner scan source --recursive .
 	trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1 .
 	zizmor --persona=regular .github/workflows
+
+android: ## Companion debug APK, unit tests and lint (JDK 21, ANDROID_HOME; ADR 0022) -> apps/companion/android/app/build/outputs/apk/debug
+	npm run sync -w apps/companion
+	cd apps/companion/android && ./gradlew assembleDebug testDebugUnitTest lintDebug
 
 clean: ## Remove build outputs
 	rm -rf apps/web/dist apps/web/dist-e2e $(WASM_OUT) $(RELEASE_DIR) deploy/.cloudflare deploy/relay/.cloudflare
