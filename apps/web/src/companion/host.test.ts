@@ -1,0 +1,606 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CHECK_MS, LEASE_MS, LOCK, POLL_MS, RELAY_BACKOFF_MS, WAKE_MS, createCompanionHost, type HostDeps, type HostRunner } from './host';
+import type { Link, LinkOptions, LinkState, UnknownOp } from './link';
+import type { BrowserMessage, PhoneMessage } from './protocol';
+import type { Command, DispatchResult } from '../controls/dispatcher';
+import type { RunnerSnapshot } from '../features/session/sessionRunner';
+
+/** WebSocket stand-in: records what the host sends; the test plays the relay. */
+class FakeWS {
+  static all: FakeWS[] = [];
+  sent: Record<string, unknown>[] = [];
+  closed: number | null = null;
+  onopen: (() => void) | null = null;
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  onclose: ((e: { code: number }) => void) | null = null;
+  constructor(readonly url: string, readonly protocols: string[]) {
+    FakeWS.all.push(this);
+  }
+  send(d: string) {
+    this.sent.push(JSON.parse(d));
+  }
+  close(code = 1000) {
+    this.closed = code;
+  }
+  push(m: unknown) {
+    this.onmessage?.({ data: JSON.stringify(m) });
+  }
+  drop(code: number) {
+    this.onclose?.({ code });
+  }
+}
+const sockets = () => FakeWS.all;
+const relay = () => FakeWS.all.at(-1)!;
+
+/** One Web Locks manager shared by every host in a test (= tabs of one browser). */
+function fakeLocks() {
+  let held = false;
+  const queue: { cb: () => Promise<void>; done: () => void; fail: (e: unknown) => void; signal: AbortSignal }[] = [];
+  const grant = () => {
+    if (held || !queue.length) return;
+    const w = queue.shift()!;
+    held = true;
+    void w.cb().then(() => {
+      held = false;
+      w.done();
+      grant();
+    });
+  };
+  return {
+    get held() {
+      return held;
+    },
+    request(_name: string, opts: { signal: AbortSignal }, cb: () => Promise<void>) {
+      return new Promise<void>((done, fail) => {
+        const w = { cb, done, fail, signal: opts.signal };
+        opts.signal.addEventListener('abort', () => {
+          const i = queue.indexOf(w);
+          if (i < 0) return;
+          queue.splice(i, 1);
+          fail(new DOMException('aborted', 'AbortError'));
+        });
+        queue.push(w);
+        grant();
+      });
+    },
+    query: async () => ({ held: held ? [{ name: LOCK }] : [], pending: queue.map(() => ({ name: LOCK })) }),
+  };
+}
+
+type FakeLink = Link<'browser'> & {
+  opts: LinkOptions<'browser'>;
+  sent: BrowserMessage[];
+  signals: unknown[];
+  closed: boolean;
+  setState(s: LinkState): void;
+  recv(m: PhoneMessage | UnknownOp): void;
+  lan: boolean;
+};
+let links: FakeLink[] = [];
+function fakeCreateLink(opts: LinkOptions<'browser'>): Link<'browser'> {
+  let state: LinkState = 'idle';
+  const msgs = new Set<(m: PhoneMessage | UnknownOp) => void>();
+  const states = new Set<(s: LinkState) => void>();
+  const l: FakeLink = {
+    opts, sent: [], signals: [], closed: false, lan: false,
+    get state() { return state; },
+    get lanVerified() { return l.lan; },
+    incompatible: null,
+    send: (m) => state === 'open' && (l.sent.push(m as BrowserMessage), true),
+    onMessage: (cb) => (msgs.add(cb as never), () => void msgs.delete(cb as never)),
+    onState: (cb) => (states.add(cb), () => void states.delete(cb)),
+    close: () => {
+      l.closed = true;
+      l.setState('closed');
+    },
+    setState: (s) => {
+      if (s === state) return;
+      state = s;
+      states.forEach((f) => f(s));
+    },
+    recv: (m) => msgs.forEach((f) => f(m)),
+  };
+  opts.signal.onMessage((m) => l.signals.push(m));
+  links.push(l);
+  return l;
+}
+const live = () => links.filter((l) => l.state !== 'closed');
+
+const json = (status: number, body: unknown) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const ACTIVE = [{ deviceId: 'd1', status: 'active' }];
+
+function env(o: { reply?: () => Promise<Response> | Response; locks?: ReturnType<typeof fakeLocks> } = {}) {
+  let reply = o.reply ?? (() => json(200, ACTIVE));
+  const fetch = vi.fn(async () => reply());
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState });
+  const win = new EventTarget();
+  let snap: RunnerSnapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
+  let allowed = new Set<Command>(['start']);
+  const runner: HostRunner = { getSnapshot: () => snap, allowed: (c) => allowed.has(c), setup: { name: 'Brake hold 40%' }, active: null };
+  const dispatch = vi.fn<(c: Command, s: 'phone') => DispatchResult>(() => ({ ok: true }));
+  const navigate = vi.fn();
+  let audio: 'on' | 'locked' = 'on';
+  let view = 'train';
+  const locks = o.locks ?? fakeLocks();
+  const deps: HostDeps = {
+    fetch, WebSocket: FakeWS, locks, createLink: fakeCreateLink, doc, win, relayUrl: 'wss://tbt.test/api/relay',
+    runner: () => runner, dispatch, audio: () => audio, view: () => view, navigate, appVersion: 'v1.2.3',
+  };
+  const host = createCompanionHost(deps);
+  return {
+    host, fetch, doc, win, dispatch, navigate, locks, deps,
+    setReply: (r: () => Promise<Response> | Response) => void (reply = r),
+    setSnap: (s: Partial<RunnerSnapshot>) => void (snap = { ...snap, ...s }),
+    setAllowed: (c: Command[]) => void (allowed = new Set(c)),
+    setAudio: (a: 'on' | 'locked') => void (audio = a),
+    setView: (v: string) => void (view = v),
+    setVisible: (v: boolean) => {
+      doc.visibilityState = v ? 'visible' : 'hidden';
+      doc.dispatchEvent(new Event('visibilitychange'));
+    },
+  };
+}
+const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+/** A running host whose relay reported phone d1 online and whose link to it is open. */
+async function connected(o: Parameters<typeof env>[0] = {}) {
+  const e = env(o);
+  await e.host.start();
+  await tick();
+  relay().onopen?.();
+  relay().push({ type: 'peer', deviceId: 'd1', state: 'online' });
+  const link = live()[0]!;
+  link.setState('open');
+  return { ...e, link };
+}
+const results = (l: FakeLink) => l.sent.filter((m) => m.type === 'result');
+const of = <T extends BrowserMessage['type']>(l: FakeLink, t: T) => l.sent.filter((m): m is Extract<BrowserMessage, { type: T }> => m.type === t);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  FakeWS.all = [];
+  links = [];
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('start', () => {
+  it.each([
+    ['accounts off (404)', () => json(404, { error: 'not_found' })],
+    ['signed out (401)', () => json(401, { error: 'signed_out' })],
+    ['no device paired', () => json(200, [])],
+    ['only pending or denied devices', () => json(200, [{ deviceId: 'd1', status: 'pending' }, { deviceId: 'd2', status: 'denied' }])],
+    ['an HTML page (SPA fallback)', () => new Response('<!doctype html>', { status: 200 })],
+    ['a server error', () => json(500, { error: 'x' })],
+    ['a network error', () => Promise.reject(new TypeError('offline'))],
+  ])('stays idle on %s: no lock, no relay socket, no WebRTC', async (_name, reply) => {
+    const e = env({ reply });
+    await e.host.start();
+    await tick(60_000);
+    expect(e.fetch).toHaveBeenCalledTimes(1);
+    expect(e.fetch).toHaveBeenCalledWith('/api/devices', expect.objectContaining({ credentials: 'same-origin', cache: 'no-store' }));
+    expect(e.locks.held).toBe(false);
+    expect(sockets()).toEqual([]);
+    expect(links).toEqual([]);
+    expect(e.host.status).toEqual({ state: 'idle', peers: [] });
+  });
+
+  it('with an active device takes the host lock and opens the relay socket with the protocol', async () => {
+    const e = env();
+    await e.host.start();
+    await tick();
+    expect(e.locks.held).toBe(true);
+    expect(sockets()).toHaveLength(1);
+    expect(relay().url).toBe('wss://tbt.test/api/relay');
+    expect(relay().protocols).toEqual(['tbt.companion.v1']);
+    expect(e.host.status.state).toBe('waiting');
+  });
+
+  it('refresh() re-checks while idle (after sign-in or pairing) and starts once a device is active', async () => {
+    const e = env({ reply: () => json(200, []) });
+    await e.host.start();
+    expect(e.host.status.state).toBe('idle');
+    e.setReply(() => json(200, ACTIVE));
+    e.host.refresh();
+    await tick();
+    expect(e.fetch).toHaveBeenCalledTimes(2);
+    expect(sockets()).toHaveLength(1);
+  });
+
+  it('start() twice and a stop during the first check never run two hosts', async () => {
+    const e = env();
+    const a = e.host.start();
+    e.host.stop();
+    const b = e.host.start();
+    void e.host.start();
+    await Promise.all([a, b]);
+    await tick();
+    expect(sockets()).toHaveLength(1);
+  });
+});
+
+describe('one host tab', () => {
+  it('only the tab holding the lock runs; the other shows other-tab and takes over when it stops', async () => {
+    const locks = fakeLocks();
+    const a = env({ locks });
+    const b = env({ locks });
+    await a.host.start();
+    await tick();
+    await b.host.start();
+    await tick();
+    expect(sockets()).toHaveLength(1);
+    expect(a.host.status.state).toBe('waiting');
+    expect(b.host.status.state).toBe('other-tab');
+
+    a.host.stop();
+    await tick();
+    expect(sockets()[0]!.closed).toBe(1000);
+    expect(a.host.status.state).toBe('idle');
+    expect(sockets()).toHaveLength(2);
+    expect(b.host.status.state).toBe('waiting');
+  });
+
+  it('pagehide stops and releases the lock; a back-forward cache restore starts again', async () => {
+    const e = env();
+    await e.host.start();
+    await tick();
+    e.win.dispatchEvent(new Event('pagehide'));
+    await tick();
+    expect(e.locks.held).toBe(false);
+    expect(relay().closed).toBe(1000);
+    expect(e.host.status.state).toBe('idle');
+    e.win.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    await tick();
+    expect(sockets()).toHaveLength(2);
+  });
+
+  it('a waiting tab that stops gives up its place in the queue', async () => {
+    const locks = fakeLocks();
+    const a = env({ locks });
+    const b = env({ locks });
+    await a.host.start();
+    await tick();
+    await b.host.start();
+    await tick();
+    b.host.stop();
+    a.host.stop();
+    await tick();
+    expect(sockets()).toHaveLength(1);
+    expect(locks.held).toBe(false);
+  });
+});
+
+describe('relay socket', () => {
+  it('reconnects with backoff after an unexpected close, re-checking the devices first', async () => {
+    const e = env();
+    await e.host.start();
+    await tick();
+    relay().drop(1006);
+    await tick(RELAY_BACKOFF_MS[0]! - 1);
+    expect(sockets()).toHaveLength(1);
+    await tick(1);
+    expect(e.fetch).toHaveBeenCalledTimes(2);
+    expect(sockets()).toHaveLength(2);
+    relay().drop(1006);
+    await tick(RELAY_BACKOFF_MS[1]!);
+    expect(sockets()).toHaveLength(3);
+  });
+
+  it('never reconnects after 4001 replaced', async () => {
+    const e = env();
+    await e.host.start();
+    await tick();
+    relay().drop(4001);
+    await tick(10 * 60_000);
+    expect(sockets()).toHaveLength(1);
+    expect(e.host.status.state).toBe('replaced');
+  });
+
+  it('stops when the re-check says signed out (a refused upgrade looks like a plain close)', async () => {
+    const e = env();
+    await e.host.start();
+    await tick();
+    e.setReply(() => json(401, { error: 'signed_out' }));
+    relay().drop(1006);
+    await tick(60_000);
+    expect(sockets()).toHaveLength(1);
+    expect(e.host.status.state).toBe('idle');
+    expect(e.locks.held).toBe(false);
+  });
+
+  it('stops on 4003 revoked', async () => {
+    const e = env();
+    await e.host.start();
+    await tick();
+    relay().drop(4003);
+    await tick(60_000);
+    expect(sockets()).toHaveLength(1);
+    expect(e.host.status.state).toBe('idle');
+  });
+});
+
+describe('peers', () => {
+  it('peer online for an active device creates one browser-role link; offline drops it', async () => {
+    const e = env();
+    await e.host.start();
+    await tick();
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'online' });
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'online' });
+    expect(links).toHaveLength(1);
+    expect(links[0]!.opts).toMatchObject({ role: 'browser', appVersion: 'v1.2.3' });
+    links[0]!.setState('open');
+    expect(e.host.status).toEqual({ state: 'connected', peers: [{ deviceId: 'd1', lanVerified: false }] });
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'offline' });
+    expect(links[0]!.closed).toBe(true);
+    expect(e.host.status).toEqual({ state: 'waiting', peers: [] });
+  });
+
+  it('a peer that is not active yet (just paired) is checked first and linked only once active', async () => {
+    const e = env();
+    await e.host.start();
+    await tick();
+    relay().push({ type: 'peer', deviceId: 'd2', state: 'online' });
+    expect(links).toEqual([]);
+    expect(e.fetch).toHaveBeenCalledTimes(2);
+    e.setReply(() => json(200, [...ACTIVE, { deviceId: 'd2', status: 'active' }]));
+    await tick();
+    expect(links).toEqual([]); // that check said pending (the old reply)
+    relay().push({ type: 'peer', deviceId: 'd2', state: 'offline' });
+    relay().push({ type: 'peer', deviceId: 'd2', state: 'online' });
+    await tick();
+    expect(links.map((l) => l.opts.role)).toEqual(['browser']);
+  });
+
+  it('a link that closes itself is dropped and the next peer online makes a new one', async () => {
+    const { link } = await connected();
+    link.setState('closed');
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'offline' });
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'online' });
+    expect(live()).toHaveLength(1);
+    expect(live()[0]).not.toBe(link);
+  });
+
+  it('translates relay signals to link signals (per-device offer epochs) and back', async () => {
+    const { link } = await connected();
+    relay().push({ type: 'signal', from: 'd1', sdp: { type: 'offer', sdp: 'o1' } });
+    relay().push({ type: 'signal', from: 'd1', candidate: { candidate: 'c1', sdpMid: '0', sdpMLineIndex: 0 } });
+    relay().push({ type: 'signal', from: 'd1', candidate: { candidate: 'c2' } });
+    relay().push({ type: 'signal', from: 'd9', sdp: { type: 'offer', sdp: 'x' } });
+    relay().push({ type: 'signal', from: 'd1', sdp: { type: 'offer', sdp: 'o2' } });
+    expect(link.signals).toEqual([
+      { kind: 'offer', epoch: 1, sdp: 'o1' },
+      { kind: 'candidate', epoch: 1, candidate: 'c1', sdpMid: '0', sdpMLineIndex: 0 },
+      { kind: 'candidate', epoch: 1, candidate: 'c2', sdpMid: null, sdpMLineIndex: null },
+      { kind: 'offer', epoch: 2, sdp: 'o2' },
+    ]);
+    link.opts.signal.send({ kind: 'answer', epoch: 2, sdp: 'a2' });
+    link.opts.signal.send({ kind: 'candidate', epoch: 2, candidate: 'c3', sdpMid: null, sdpMLineIndex: 0 });
+    expect(relay().sent).toEqual([
+      { type: 'signal', to: 'd1', sdp: { type: 'answer', sdp: 'a2' } },
+      { type: 'signal', to: 'd1', candidate: { candidate: 'c3', sdpMid: null, sdpMLineIndex: 0 } },
+    ]);
+  });
+
+  it('ignores malformed relay messages', async () => {
+    const { link } = await connected();
+    for (const junk of ['nope', 'null', '42', '{"type":"peer","state":"online"}', '{"type":"signal","from":7}']) relay().onmessage?.({ data: junk });
+    expect(live()).toEqual([link]);
+  });
+
+  it('disconnect() closes that link and ignores the device until reload', async () => {
+    const { host, link } = await connected();
+    host.disconnect('d1');
+    expect(link.closed).toBe(true);
+    expect(host.status.state).toBe('waiting');
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'offline' });
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'online' });
+    expect(live()).toEqual([]);
+  });
+});
+
+describe('lease (ADR 0021)', () => {
+  it('re-checks every 5 minutes while a phone is online', async () => {
+    const e = await connected();
+    expect(e.fetch).toHaveBeenCalledTimes(1);
+    await tick(CHECK_MS - POLL_MS);
+    expect(e.fetch).toHaveBeenCalledTimes(1);
+    await tick(POLL_MS);
+    expect(e.fetch).toHaveBeenCalledTimes(2);
+    await tick(CHECK_MS);
+    expect(e.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('drops a device that is no longer active at the next check', async () => {
+    const e = await connected();
+    e.setReply(() => json(200, [{ deviceId: 'd1', status: 'denied' }, { deviceId: 'd2', status: 'active' }]));
+    await tick(CHECK_MS);
+    expect(e.link.closed).toBe(true);
+    expect(e.host.status.state).toBe('waiting');
+  });
+
+  it('a revoked push drops that link at once and re-checks', async () => {
+    const e = await connected();
+    relay().push({ type: 'revoked', deviceId: 'd1' });
+    expect(e.link.closed).toBe(true);
+    expect(e.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('re-checks when the tab becomes visible, on online, and on wake from sleep', async () => {
+    const e = await connected();
+    e.setVisible(false);
+    expect(e.fetch).toHaveBeenCalledTimes(1);
+    e.setVisible(true);
+    await tick();
+    expect(e.fetch).toHaveBeenCalledTimes(2);
+    e.win.dispatchEvent(new Event('online'));
+    await tick();
+    expect(e.fetch).toHaveBeenCalledTimes(3);
+    // Sleep: the wall clock jumps while no timer runs; the next poll fires far later than scheduled.
+    vi.setSystemTime(Date.now() + WAKE_MS + 1000);
+    await tick(POLL_MS);
+    expect(e.fetch).toHaveBeenCalledTimes(4);
+  });
+
+  it('network errors never extend it: all links drop 10 minutes after the last successful check', async () => {
+    const e = await connected();
+    e.setReply(() => Promise.reject(new TypeError('offline')));
+    await tick(LEASE_MS - POLL_MS);
+    expect(e.fetch.mock.calls.length).toBeGreaterThan(1);
+    expect(e.link.closed).toBe(false);
+    await tick(POLL_MS);
+    expect(e.link.closed).toBe(true);
+    // No new link while the lease is out, until a check succeeds again.
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'offline' });
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'online' });
+    expect(live()).toEqual([]);
+    e.setReply(() => json(200, ACTIVE));
+    e.win.dispatchEvent(new Event('online'));
+    await tick();
+    expect(live()).toHaveLength(1);
+  });
+
+  it('a lease expired during sleep drops the links on wake, before any check answers', async () => {
+    const e = await connected();
+    e.setReply(() => new Promise<Response>(() => undefined)); // the check never answers
+    vi.setSystemTime(Date.now() + LEASE_MS);
+    await tick(POLL_MS);
+    expect(e.link.closed).toBe(true);
+  });
+
+  it.each([401, 403, 404])('a %i on a check drops every link and stops', async (status) => {
+    const e = await connected();
+    e.setReply(() => json(status, { error: 'x' }));
+    relay().push({ type: 'revoked', deviceId: 'd2' });
+    await tick();
+    expect(e.link.closed).toBe(true);
+    expect(relay().closed).toBe(1000);
+    expect(e.host.status.state).toBe('idle');
+    expect(e.locks.held).toBe(false);
+  });
+});
+
+describe('commands from the phone', () => {
+  it('dispatches as source phone and answers with the result', async () => {
+    const { link, dispatch } = await connected();
+    link.recv({ type: 'command', id: 'c1', cmd: 'pause' });
+    expect(dispatch).toHaveBeenCalledWith('pause', 'phone');
+    expect(results(link)).toEqual([{ type: 'result', id: 'c1', ok: true }]);
+  });
+
+  it.each(['not-allowed', 'duplicate', 'sink-error'] as const)('maps a %s rejection', async (reason) => {
+    const { link, dispatch } = await connected();
+    dispatch.mockReturnValue({ ok: false, reason });
+    link.recv({ type: 'command', id: 'c1', cmd: 'stop' });
+    expect(results(link)).toEqual([{ type: 'result', id: 'c1', ok: false, reason }]);
+  });
+
+  it('refuses Start and Resume while the tab is hidden; other commands still work', async () => {
+    const { link, dispatch, setVisible, navigate } = await connected();
+    setVisible(false);
+    link.recv({ type: 'command', id: 'c1', cmd: 'start' });
+    link.recv({ type: 'command', id: 'c2', cmd: 'resume' });
+    link.recv({ type: 'command', id: 'c3', cmd: 'pause' });
+    expect(results(link)).toEqual([
+      { type: 'result', id: 'c1', ok: false, reason: 'hidden' },
+      { type: 'result', id: 'c2', ok: false, reason: 'hidden' },
+      { type: 'result', id: 'c3', ok: true },
+    ]);
+    expect(dispatch.mock.calls).toEqual([['pause', 'phone']]);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('refuses Start and Resume while session audio is locked', async () => {
+    const { link, dispatch, setAudio } = await connected();
+    setAudio('locked');
+    link.recv({ type: 'command', id: 'c1', cmd: 'start' });
+    link.recv({ type: 'command', id: 'c2', cmd: 'resume' });
+    expect(results(link).map((r) => r.reason)).toEqual(['audio-locked', 'audio-locked']);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('a remote Start switches the PC to Train first', async () => {
+    const { link, dispatch, navigate } = await connected();
+    const order: string[] = [];
+    navigate.mockImplementation(() => order.push('navigate'));
+    dispatch.mockImplementation(() => (order.push('dispatch'), { ok: true }));
+    link.recv({ type: 'command', id: 'c1', cmd: 'start' });
+    expect(navigate).toHaveBeenCalledWith('/train');
+    expect(order).toEqual(['navigate', 'dispatch']);
+    expect(dispatch).toHaveBeenCalledWith('start', 'phone');
+  });
+
+  it('answers every op, and an unknown op with an id, as unsupported', async () => {
+    const { link, dispatch } = await connected();
+    link.recv({ type: 'op', id: 'o1', kind: 'volume', value: 0.5 });
+    link.recv({ type: 'op', id: 'o2', kind: 'historyList' });
+    link.recv({ type: 'unknown', id: 'o3' });
+    expect(results(link)).toEqual(['o1', 'o2', 'o3'].map((id) => ({ type: 'result', id, ok: false, reason: 'unsupported' })));
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe('ready and snapshot to the phone', () => {
+  it('sends ready and a snapshot when the link opens, then only on change', async () => {
+    const { link } = await connected();
+    expect(link.sent).toEqual([
+      { type: 'ready', audio: 'on', visible: true, view: 'train' },
+      {
+        type: 'snapshot', state: 'IDLE', round: 0, rounds: 0, roundsDone: 0, label: 'Brake hold 40%',
+        allowed: { start: true, pause: false, resume: false, complete: false, skip: false, stop: false, retry: false },
+      },
+    ]);
+    await tick(5000);
+    expect(link.sent).toHaveLength(2);
+  });
+
+  it('follows the runner: state, round, optional fields, allowed flags', async () => {
+    const e = await connected();
+    e.setSnap({ state: 'ACTIVE', round: 2, rounds: 5, roundsDone: 1, mode: 'guided', controls: ['brake'], primary: 'brake', selfPaced: false, elapsedMs: 123 });
+    e.setAllowed(['pause', 'stop', 'skip']);
+    await tick(POLL_MS);
+    expect(of(e.link, 'snapshot').at(-1)).toEqual({
+      type: 'snapshot', state: 'ACTIVE', round: 2, rounds: 5, roundsDone: 1, mode: 'guided', controls: ['brake'], primary: 'brake', selfPaced: false,
+      label: 'Brake hold 40%', allowed: { start: false, pause: true, resume: false, complete: false, skip: true, stop: true, retry: false },
+    });
+  });
+
+  it('sends ready again when visibility, audio or the view change', async () => {
+    const e = await connected();
+    e.setVisible(false);
+    await tick(POLL_MS);
+    e.setAudio('locked');
+    e.setView('device');
+    await tick(POLL_MS);
+    expect(of(e.link, 'ready').slice(1)).toEqual([
+      { type: 'ready', audio: 'on', visible: false, view: 'train' },
+      { type: 'ready', audio: 'locked', visible: false, view: 'device' },
+    ]);
+  });
+
+  it('throttles snapshots to at most 5 per second', async () => {
+    const e = await connected();
+    for (let i = 0; i < 100; i++) {
+      e.setSnap({ roundsDone: i % 2, round: i % 50 });
+      await tick(10);
+    }
+    expect(of(e.link, 'snapshot').length).toBeLessThanOrEqual(1 + 5);
+  });
+
+  it('a link that reopens (phone reconnected) gets ready and the snapshot again', async () => {
+    const { link } = await connected();
+    link.setState('idle');
+    link.setState('open');
+    expect(of(link, 'ready')).toHaveLength(2);
+    expect(of(link, 'snapshot')).toHaveLength(2);
+  });
+
+  it('with no core loaded yet sends an idle snapshot with every command disabled', async () => {
+    const host = createCompanionHost({ ...env().deps, runner: () => null });
+    await host.start();
+    await tick();
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'online' });
+    live().at(-1)!.setState('open');
+    expect(of(live().at(-1)!, 'snapshot')[0]).toMatchObject({ state: 'IDLE', label: '', allowed: { start: false, stop: false } });
+  });
+});
