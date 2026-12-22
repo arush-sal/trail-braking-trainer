@@ -3,6 +3,7 @@
 import { SESSION_COOKIE, readCookie } from './cookies';
 import { sha256 } from './crypto';
 import type { AccountEnv } from './gate';
+import { sameOrigin } from './origin';
 import { REFRESH_EVERY_MS, SESSION_TTL_MS } from './session';
 
 /** A phone's devices.last_seen_at is bumped at most this often. */
@@ -22,7 +23,7 @@ function isUpgrade(req: Request): boolean {
 export async function authBrowser(env: AccountEnv, req: Request, now = Date.now()): Promise<BrowserAuth | null> {
   const token = readCookie(req, SESSION_COOKIE);
   if (!token) return null;
-  if ((req.method !== 'GET' || isUpgrade(req)) && req.headers.get('Origin') !== env.SITE_ORIGIN) return null;
+  if ((req.method !== 'GET' || isUpgrade(req)) && !sameOrigin(req, env)) return null;
   const row = await env.DB.prepare(
     'SELECT id, user_id, browser_id, created_at, last_seen_at FROM web_sessions WHERE token_hash = ? AND expires_at > ?',
   )
