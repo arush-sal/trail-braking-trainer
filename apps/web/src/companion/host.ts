@@ -29,13 +29,7 @@ export type HostState = 'idle' | 'other-tab' | 'waiting' | 'connected' | 'replac
 /** peers: the open links (connected only). */
 export type HostStatus = { readonly state: HostState; readonly peers: readonly { deviceId: string; lanVerified: boolean }[] };
 
-type Socket = {
-  send(d: string): void;
-  close(code?: number): void;
-  onopen: (() => void) | null;
-  onmessage: ((e: { data: unknown }) => void) | null;
-  onclose: ((e: { code: number }) => void) | null;
-};
+type Socket = Pick<WebSocket, 'send' | 'close' | 'onopen' | 'onmessage' | 'onclose'>;
 export type HostRunner = Pick<SessionRunner, 'getSnapshot' | 'allowed'> & { readonly setup: { name: string } | null; readonly active: { name: string } | null };
 
 export type HostDeps = {

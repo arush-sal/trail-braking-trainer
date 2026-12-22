@@ -23,6 +23,7 @@ import type { TestDriver } from '../testing/driver';
 import { DEFAULT_GAIN } from '../audio/synth/mapping';
 import { TOGGLEABLE } from '../audio/speech/announcer';
 import { DEFAULT_SETUP, browserStorage, createSetupStore, type Setup, type SpeechSetup, type StorageLike } from './setupStore';
+import { createCompanionHost, type CompanionHost, type HostDeps } from '../companion/host';
 
 const HOOK_MAX = 1000;
 export type HookAlert = AudioAlert & { latencyMs: number; scheduled: boolean };
@@ -54,6 +55,8 @@ export type ServicesOptions = AnnouncerOptions & {
   storage?: StorageLike | null;
   /** Training history (ADR 0023); default the browser's IndexedDB, null = none. */
   idb?: IDBFactory | null;
+  /** Companion host overrides (tests); the host exists only where Web Locks do. */
+  companion?: Partial<HostDeps>;
 };
 
 /**
@@ -297,8 +300,27 @@ export function createServices(o: ServicesOptions = {}) {
     (globalThis as unknown as { __tbtTest?: TestHook }).__tbtTest = h;
   }
 
+  // Companion host (ADR 0021), made on first use. Without Web Locks (old browsers, jsdom) there is none.
+  let host: CompanionHost | null | undefined;
+  const companion = (): CompanionHost | null => {
+    if (host !== undefined) return host;
+    const locks = o.companion?.locks ?? globalThis.navigator?.locks;
+    if (!locks) return (host = null);
+    const relayUrl = new URL('/api/relay', location.href);
+    relayUrl.protocol = relayUrl.protocol === 'https:' ? 'wss:' : 'ws:';
+    return (host = createCompanionHost({
+      fetch: (u, i) => fetch(u, i), WebSocket, locks, doc: document, win: window, relayUrl: relayUrl.href,
+      runner: () => runnerRef.current, dispatch, navigate,
+      // Locked like the Train view's sound lamp: the AudioContext is not running, or sound is disabled.
+      audio: () => (sonify.state === 'running' && !sonify.muted ? 'on' : 'locked'),
+      view: () => toPath(location.pathname).slice(1) || 'main',
+      appVersion: import.meta.env.VITE_APP_VERSION ?? 'dev',
+      ...o.companion,
+    }));
+  };
+
   return {
-    sonify, keepAlive, announcer, runnerRef, bindings, voice, hook, trace, setup,
+    sonify, keepAlive, announcer, runnerRef, bindings, voice, hook, trace, setup, companion,
     history: createHistoryStore({ idb: o.idb }),
     pushFrame: (f: InputFrame) => runnerRef.current?.pushFrame(f),
     setTrainingMappings: (m: Mappings) => { trainingMaps = m; },

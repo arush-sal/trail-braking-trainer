@@ -161,6 +161,12 @@ export function App() {
   useEffect(() => svc.bindings.attach(window), [svc]);
   useEffect(() => svc.watchPads(), [svc]);
   useEffect(() => svc.setup.watch(window), [svc]);
+  // Companion host (ADR 0021): it self-idles signed out, with accounts off or nothing paired (R-001).
+  const [phone] = useState(() => svc.companion());
+  useEffect(() => {
+    void phone?.start();
+    return () => phone?.stop();
+  }, [phone]);
 
   const coreReady = useSyncExternalStore(coreBridge.subscribe, () => coreBridge.getState().status === 'ready');
   useEffect(() => {
@@ -306,6 +312,7 @@ export function App() {
             setup={svc.setup} g={g} hz={view ? view.hz : null}
             sound={sound} sonify={svc.sonify} audioState={audioState} getLatestFrame={getLatestFrame} onForgotten={() => selectSource('gamepad')}
             history={svc.history}
+            phone={phone}
           />
         )}
       </WithGamepad>

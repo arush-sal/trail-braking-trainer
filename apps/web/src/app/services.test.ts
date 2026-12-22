@@ -601,3 +601,41 @@ describe('controller navigation (L1/R1 pages, D-pad/stick scroll)', () => {
     expect(b.setup.padNav).toBe(true);
   });
 });
+
+describe('companion host (ADR 0021)', () => {
+  const base = { audioCtx: () => fakeCtx().ctx as never, synth: null, storage: null };
+
+  it('is never created without Web Locks (jsdom, old browsers): no devices check, no relay socket', () => {
+    const svc = createServices(base);
+    expect(svc.companion()).toBeNull();
+  });
+
+  it('is created once, on first use; idle when accounts are off', async () => {
+    const fetch = vi.fn(async () => new Response('{"error":"not_found"}', { status: 404 }));
+    const locks = { request: vi.fn(async () => undefined), query: vi.fn(async () => ({})) };
+    const svc = createServices({ ...base, companion: { fetch, locks } });
+    const host = svc.companion()!;
+    expect(svc.companion()).toBe(host);
+    await host.start();
+    expect(fetch).toHaveBeenCalledWith('/api/devices', expect.objectContaining({ credentials: 'same-origin' }));
+    expect(locks.request).not.toHaveBeenCalled();
+    expect(host.status.state).toBe('idle');
+  });
+
+  it('opens the relay on this origin with the subprotocol once paired and holding the lock', async () => {
+    const fetch = vi.fn(async () => new Response('[{"deviceId":"d1","status":"active"}]', { status: 200 }));
+    const locks = { request: vi.fn((_n: string, _o: unknown, cb: () => Promise<void>) => cb()), query: vi.fn(async () => ({})) };
+    const opened: [string, string[]][] = [];
+    class WS {
+      onopen = null; onmessage = null; onclose = null;
+      constructor(url: string, protocols: string[]) { opened.push([url, protocols]); }
+      send() {} close() {}
+    }
+    const svc = createServices({ ...base, companion: { fetch, locks, WebSocket: WS } });
+    const host = svc.companion()!;
+    await host.start();
+    expect(opened).toEqual([[`ws://${location.host}/api/relay`, ['tbt.companion.v1']]]);
+    expect(host.status.state).toBe('waiting');
+    host.stop();
+  });
+});

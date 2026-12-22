@@ -1,8 +1,9 @@
 // Settings (opened from the header gear, available on every view): the Sound, Keys, Voice and Speech
-// rows, then Diagnostics, Forget saved setup and the honesty notes. Each row opens its existing
+// rows (and Phone once a paired phone can connect), then Diagnostics, Forget saved setup and the honesty notes. Each row opens its existing
 // sheet on top (a nested modal dialog). Lives in App so a running session is never disturbed.
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import type { CompanionHost, HostState } from '../../companion/host';
 import type { HistoryStore } from '../../history/store';
-import { useEffect, useReducer, useRef, useState } from 'react';
 import type { Bindings } from '../../controls/bindings';
 import type { Voice } from '../../controls/voice';
 import { TOGGLEABLE, type Announcer } from '../../audio/speech/announcer';
@@ -38,6 +39,8 @@ export type SettingsProps = {
   getLatestFrame: () => InputFrame | null;
   /** After a confirmed Forget: back to the default source (and a fresh volume read). */
   onForgotten: () => void;
+  /** Companion host (ADR 0021); null where there is none. */
+  phone?: CompanionHost | null;
 };
 
 /** Callback-ref helper: focus `el` once when `flag` was raised (after the render that shows it). */
@@ -63,7 +66,28 @@ function HistorySwitch({ history }: { history: HistoryStore }) {
   );
 }
 
-export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup, g, hz, onForgotten, sound, sonify, audioState, getLatestFrame, history }: SettingsProps) {
+const PHONE_TEXT: Record<Exclude<HostState, 'idle'>, string> = {
+  connected: 'Connected', 'other-tab': 'Connected in another tab', waiting: 'Waiting for your phone', replaced: 'Replaced by another tab', error: 'Unavailable',
+};
+
+/** Companion phone (ADR 0021). Idle (signed out, accounts off, nothing paired) shows nothing. */
+export function PhoneRow({ host }: { host: CompanionHost }) {
+  const s = useSyncExternalStore(host.subscribe, () => host.status);
+  const text = useRef<HTMLSpanElement>(null);
+  if (s.state === 'idle') return null;
+  const disconnect = () => {
+    s.peers.forEach((p) => host.disconnect(p.deviceId));
+    text.current?.focus(); // the button goes away: keep focus on the row, which now says so
+  };
+  return (
+    <div className="setline">
+      <span className="setline__text"><strong>Phone</strong> <span ref={text} role="status" tabIndex={-1}>{PHONE_TEXT[s.state]}</span></span>
+      {s.state === 'connected' && <Button variant="outline" onClick={disconnect}>Disconnect</Button>}
+    </div>
+  );
+}
+
+export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup, g, hz, onForgotten, sound, sonify, audioState, getLatestFrame, history, phone }: SettingsProps) {
   const [sheet, setSheet] = useState<SheetId>(null);
   const [askForget, setAskForget] = useState(false);
   const [, bump] = useReducer((n: number) => n + 1, 0);
@@ -96,6 +120,7 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
           {row('Voice', voiceSummary(voice.status, voice.supported), 'voice', 'Set up voice')}
           {row('Speech', speechSummary({ supported: announcer.supported, mode: announcer.voiceMode, style: announcer.style, enabled }), 'speech', 'Change speech')}
           {history && <HistorySwitch history={history} />}
+          {phone && <PhoneRow host={phone} />}
         </section>
         <p className="dvfoot"><Button variant="link" onClick={() => setSheet('diag')}>Diagnostics</Button>
           {setup.available && !askForget && <Button ref={(el) => focusOnce(el, focusForget)} variant="link" className="dvfoot__quiet" onClick={() => { setAskForget(true); focusCancel.current = true; }}>Forget saved setup</Button>}
