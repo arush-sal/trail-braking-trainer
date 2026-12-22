@@ -32,7 +32,7 @@ const S1 = 'session-token-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; // u1 on b1
 const S9 = 'session-token-zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz'; // u9 on b9
 async function seed(signedInAt = Date.now()) {
   revokes.length = 0;
-  for (const table of ['users', 'email_links']) await t.db.prepare(`DELETE FROM ${table}`).run();
+  for (const table of ['users', 'email_links', 'auth_challenges']) await t.db.prepare(`DELETE FROM ${table}`).run();
   const now = Date.now();
   const ins = (sql: string, ...v: unknown[]) => t.db.prepare(sql).bind(...v);
   const user = (id: string, email: string) => ins('INSERT INTO users (id, email, created_at, last_active_at) VALUES (?, ?, ?, ?)', id, email, 0, now);
@@ -51,6 +51,12 @@ async function seed(signedInAt = Date.now()) {
     dev('d1', 'u1', 'b1'), dev('d2', 'u1', 'b2'), dev('d9', 'u9', 'b9'),
     ins('INSERT INTO email_links (token_hash, email, purpose, expires_at) VALUES (?, ?, ?, ?)', 'l1', 'me@x.test', 'signin', now + 60_000),
     ins('INSERT INTO email_links (token_hash, email, purpose, expires_at) VALUES (?, ?, ?, ?)', 'l9', 'other@x.test', 'signin', now + 60_000),
+    // google-confirm challenges name the account only by email, so they never cascade.
+    ins("INSERT INTO auth_challenges (id, kind, value, extra, expires_at) VALUES (?, 'google-confirm', ?, ?, ?)", 'g1', 'sub-1', '{"email":"me@x.test"}', now + 60_000),
+    ins("INSERT INTO auth_challenges (id, kind, value, extra, expires_at) VALUES (?, 'google-confirm', ?, ?, ?)", 'g9', 'sub-9', '{"email":"other@x.test"}', now + 60_000),
+    ins("INSERT INTO auth_challenges (id, kind, value, user_id, browser_id, expires_at) VALUES (?, 'webauthn-reg', 'v', 'u1', 'b1', ?)", 'w1', now + 60_000),
+    ins("INSERT INTO passkeys (credential_id, user_id, public_key, created_at) VALUES ('pk1', 'u1', 'k', 0), ('pk9', 'u9', 'k', 0)"),
+    ins("INSERT INTO pairing_codes (id, code_hash, user_id, browser_id, state, expires_at) VALUES ('p1', 'c1', 'u1', 'b1', 'open', ?), ('p9', 'c9', 'u9', 'b9', 'open', ?)", now + 60_000, now + 60_000),
   ]);
 }
 beforeEach(() => seed());
@@ -114,7 +120,8 @@ describe('POST /api/account/delete', () => {
     expect(r.status).toBe(204);
     expect(cleared(r)).toEqual(['__Host-tbt_browser', '__Host-tbt_chal', '__Host-tbt_gconf', '__Host-tbt_session']);
     expect(await ids('users')).toEqual(['u9']);
-    for (const [table, left] of [['browsers', ['b9']], ['web_sessions', ['s9']], ['devices', ['d9']]] as const) expect(await ids(table), table).toEqual(left);
+    for (const [table, left] of [['browsers', ['b9']], ['web_sessions', ['s9']], ['devices', ['d9']], ['pairing_codes', ['p9']], ['auth_challenges', ['g9']]] as const) expect(await ids(table), table).toEqual(left);
+    expect((await t.db.prepare('SELECT credential_id FROM passkeys').all()).results).toEqual([{ credential_id: 'pk9' }]);
     expect((await t.db.prepare('SELECT token_hash FROM email_links').all()).results).toEqual([{ token_hash: 'l9' }]);
     expect(revokes).toEqual([{ user: 'u1', body: { all: true } }]);
   });

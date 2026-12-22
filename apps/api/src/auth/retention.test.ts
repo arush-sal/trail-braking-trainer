@@ -35,7 +35,11 @@ describe('runRetention', () => {
     await user('active', NOW);
     await link('l-idle', 'idle366@x.test', NOW + HOUR);
     await link('l-keep', 'idle364@x.test', NOW + HOUR);
+    for (const id of ['idle366', 'idle364']) {
+      await run("INSERT INTO auth_challenges (id, kind, value, extra, expires_at) VALUES (?, 'google-confirm', 'sub', ?, ?)", id, JSON.stringify({ email: `${id}@x.test` }), NOW + HOUR);
+    }
     await runRetention(env, NOW);
+    expect(await col('SELECT id AS v FROM auth_challenges')).toEqual(['idle364']);
     expect(await col('SELECT id AS v FROM users ORDER BY id')).toEqual(['active', 'idle364']);
     expect(await col('SELECT token_hash AS v FROM email_links')).toEqual(['l-keep']);
   });

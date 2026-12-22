@@ -84,6 +84,19 @@ contract: claim with `{code, deviceName, tokenHash}`, and status via
   - `scheduled` calls `ctx.waitUntil` with the run
 - [ ] Implement, pass, commit `feat(api): daily retention and pruning job (R-043)`.
 
+> **Phase 5 review (Codex, 2026-12-22):** two must-fix items, both applied with tests.
+> - Allow/Deny now changes the phone and the code in one D1 transaction (a trigger-based test makes
+>   either write fail).
+> - Account deletion and retention also remove `google-confirm` challenges, which name the account
+>   only by email and never cascade.
+>
+> Also added after an android-app request: an idempotent, atomic claim. Tests now check
+> `authPhone` in each pairing state and seed every table an account owns.
+>
+> The workerd-level `/api/relay` test lives in android-app's branch
+> (`apps/relay/test/integration.test.ts`). A workerd smoke test of the sign-in libraries is still
+> due in phase 6. Phase 6 should also list `vite` (a vitest peer) in `apps/api`.
+
 ### Task 5.4: ship
 - [ ] Docs: requirement statuses, security status line. Tell android-app the exact status codes
   and bodies.

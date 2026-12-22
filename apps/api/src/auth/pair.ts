@@ -112,20 +112,23 @@ export async function handlePairPoll(req: Request, env: AccountEnv): Promise<Res
   );
 }
 
-/** Allow or Deny from the starting browser: one conditional UPDATE, then the phone's status. */
+/** Allow or Deny from the starting browser. */
 async function decide(req: Request, env: AccountEnv, state: 'approved' | 'denied'): Promise<Response> {
   const sp = await readSessionPost(req, env);
   if (!sp.ok) return sp.res;
   if (typeof sp.body.codeId !== 'string') return apiJson({ error: 'bad_request' }, 400);
-  const row = await env.DB.prepare(
-    "UPDATE pairing_codes SET state = ? WHERE id = ? AND browser_id = ? AND state = 'claimed' AND expires_at > ? RETURNING device_id",
-  )
-    .bind(state, sp.body.codeId, sp.auth.browserId, Date.now())
-    .first<{ device_id: string | null }>();
-  if (!row?.device_id) return notFound();
-  await env.DB.prepare("UPDATE devices SET status = ? WHERE id = ? AND status = 'pending'")
-    .bind(state === 'approved' ? 'active' : 'denied', row.device_id)
-    .run();
+  const now = Date.now();
+  // One transaction, phone first while the code still reads `claimed`: both change or neither.
+  const mine = "id = ? AND browser_id = ? AND state = 'claimed' AND expires_at > ?";
+  const key = [sp.body.codeId, sp.auth.browserId, now];
+  const [, decided] = await env.DB.batch([
+    env.DB.prepare(`UPDATE devices SET status = ? WHERE status = 'pending' AND id = (SELECT device_id FROM pairing_codes WHERE ${mine})`).bind(
+      state === 'approved' ? 'active' : 'denied',
+      ...key,
+    ),
+    env.DB.prepare(`UPDATE pairing_codes SET state = ? WHERE ${mine} AND device_id IS NOT NULL RETURNING id`).bind(state, ...key),
+  ]);
+  if (decided.results.length === 0) return notFound();
   return apiEmpty(204);
 }
 

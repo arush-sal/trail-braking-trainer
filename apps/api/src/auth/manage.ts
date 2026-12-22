@@ -46,6 +46,8 @@ export async function handleAccountDelete(req: Request, env: AccountEnv): Promis
   if (!typed || typed !== user?.email) return apiJson({ error: 'email' }, 400);
   await env.DB.batch([
     env.DB.prepare('DELETE FROM email_links WHERE email = ?').bind(typed),
+    // Names the account only by email, so it does not cascade.
+    env.DB.prepare("DELETE FROM auth_challenges WHERE kind = 'google-confirm' AND json_extract(extra, '$.email') = ?").bind(typed),
     env.DB.prepare('DELETE FROM users WHERE id = ?').bind(sp.auth.userId),
   ]);
   await revoke(env, sp.auth.userId, { all: true });

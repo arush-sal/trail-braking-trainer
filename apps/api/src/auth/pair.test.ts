@@ -5,7 +5,9 @@ import { routes } from '../routes';
 import { startD1, type TestD1 } from '../test/d1';
 import { SESSION_COOKIE } from './cookies';
 import { randomSecret, sha256 } from './crypto';
+import type { AccountEnv } from './gate';
 import { SESSION_TTL_MS } from './session';
+import { authPhone } from './verify';
 
 const ORIGIN = 'https://tbt.test';
 let t: TestD1;
@@ -163,7 +165,9 @@ describe('pairing', () => {
     const { codeId, code } = await startCode();
     const { token } = await claim(code);
     expect(await (await status(token)).json()).toEqual({ state: 'pending' });
+    expect(await authPhone(base as AccountEnv, token)).toBeNull();
     expect((await browser('/api/pair/approve', { codeId })).status).toBe(204);
+    expect(await authPhone(base as AccountEnv, token)).toMatchObject({ userId: 'u1', browserId: 'b1' });
     expect(await (await status(token)).json()).toEqual({ state: 'active' });
     expect(await (await poll(codeId)).json()).toMatchObject({ state: 'approved' });
     expect((await browser('/api/pair/approve', { codeId })).status).toBe(404);
@@ -174,7 +178,42 @@ describe('pairing', () => {
     const { token } = await claim(code);
     expect((await browser('/api/pair/deny', { codeId })).status).toBe(204);
     expect(await (await status(token)).json()).toEqual({ state: 'denied' });
+    expect(await authPhone(base as AccountEnv, token)).toBeNull();
     expect((await browser('/api/pair/approve', { codeId })).status).toBe(404);
+  });
+
+  it.each(['approve', 'deny'])('%s is all or nothing: a failed code write leaves the phone pending and can be retried', async (action) => {
+    const { codeId, code } = await startCode();
+    const { token } = await claim(code);
+    for (const [table, column] of [['pairing_codes', 'state'], ['devices', 'status']]) {
+      await t.db.prepare(`CREATE TRIGGER fail_write BEFORE UPDATE OF ${column} ON ${table} BEGIN SELECT RAISE(ABORT, 'boom'); END`).run();
+      try {
+        expect((await browser(`/api/pair/${action}`, { codeId })).status).toBe(500);
+      } finally {
+        await t.db.prepare('DROP TRIGGER fail_write').run();
+      }
+      expect(await (await status(token)).json()).toEqual({ state: 'pending' });
+      expect(await (await poll(codeId)).json()).toMatchObject({ state: 'claimed' });
+    }
+    expect((await browser(`/api/pair/${action}`, { codeId })).status).toBe(204);
+  });
+
+  it('approve racing deny: one wins and code and phone agree', async () => {
+    const { codeId, code } = await startCode();
+    const { token } = await claim(code);
+    const [a, d] = await Promise.all([browser('/api/pair/approve', { codeId }), browser('/api/pair/deny', { codeId })]);
+    expect([a.status, d.status].sort()).toEqual([204, 404]);
+    const approved = a.status === 204;
+    expect(await (await status(token)).json()).toEqual({ state: approved ? 'active' : 'denied' });
+    expect(await (await poll(codeId)).json()).toMatchObject({ state: approved ? 'approved' : 'denied' });
+  });
+
+  it('cannot approve a phone that was removed meanwhile', async () => {
+    const { codeId, code } = await startCode();
+    await claim(code);
+    await t.db.prepare('DELETE FROM devices').run();
+    expect((await browser('/api/pair/approve', { codeId })).status).toBe(404);
+    expect(await (await poll(codeId)).json()).toMatchObject({ state: 'claimed' });
   });
 
   it('refuses approval from another browser and after the code expired', async () => {
