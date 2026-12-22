@@ -36,6 +36,17 @@ export function PrivacyContent({ accounts }: { accounts: boolean }) {
           <p>We delete an account after a year without use. Delete it yourself any time on <Link to="/account">Account</Link>.</p>
         </section>
       )}
+      {accounts && (
+        <section>
+          <h2>If you pair a phone</h2>
+          <p>We keep its name, the browser it belongs to, when it was added and last used, and a hash of its key. Unpairing deletes them.</p>
+          <p>Training data goes straight between the phone and your PC, over your own network. It never passes through us.</p>
+          <p>To find each other, the two exchange a few setup messages through Cloudflare. These can contain their local network addresses, and we don't store them.</p>
+          <p>After you unpair a phone or sign out, we remember that for about ten minutes, so the old connection can't come back.</p>
+          <p>A pairing code works for two minutes. What's left of it is deleted within about a day.</p>
+          <p>The app uses the camera only to read the code. It keeps its key on the phone, encrypted.</p>
+        </section>
+      )}
       <section>
         <h2>Feedback</h2>
         <p>What you send goes to the developer's inbox through Mailgun. The site keeps no copy.</p>

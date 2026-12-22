@@ -1,6 +1,6 @@
 # 0021. Companion pairing link: LAN-only WebRTC with relay-Worker signaling
 
-- Status: accepted; relay, link and browser host implemented (Phase 3), not deployed and no phone app yet. Phase 1 spike passed on an emulated Android, physical-phone run pending
+- Status: accepted; relay, link and browser host implemented (Phase 3), relay deployed on 2026-12-23, no phone app yet. Phase 1 spike passed on an emulated Android, physical-phone run pending
 - Date: 2026-12-22
 - Requirements: R-044, R-045, R-046
 
@@ -212,12 +212,12 @@ companion's.
   the first connection may show a permission prompt; the Guide and the error
   copy must cover it.
 - **Deploy.** The relay deploys before the main Worker in the
-  approval-gated job, wired by deployment-engg into `scripts/deploy.sh` and
-  `release.yml`.   The `cf` CLI (1.1.0, `@cloudflare/config`) models this as
+  approval-gated job, through `scripts/deploy.sh` and `release.yml`. The `cf` CLI (1.1.0, `@cloudflare/config`) models this as
   `exports.durableObject({ storage: 'sqlite' })` on the relay and
   `bindings.durableObject({ worker, exportName })` on the main Worker.
-  deployment-engg's throwaway `tbt-dev-*` spike confirms it live. First deploy is a one-time, owner-approved dark
-  bootstrap. While `ACCOUNTS_MODE` is `off` (or unset), `/api/relay` and `/api/pair/*` return 404; `hidden` is the owner's dark-launch test on prod.
+  Throwaway `tbt-dev-*` Workers confirmed it live. While the relay does not exist,
+  Cloudflare refuses every upload bound to it (error 10061), so it had a one-time,
+  owner-approved first deployment of its own (2026-12-23, `docs/validation-log.md`). While `ACCOUNTS_MODE` is `off` (or unset), `/api/relay` and `/api/pair/*` return 404; `hidden` is the owner's dark-launch test on prod.
 
 ## Evidence / validation
 

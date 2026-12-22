@@ -165,9 +165,9 @@ route (ADR 0021). The browser stays the single authority:
 
 Training history is browser-local IndexedDB (ADR 0023, implemented); the paired phone will read it over the link.
 
-**Implemented so far (not verified on devices, not deployed, and nothing starts it yet):**
+**Implemented so far (not verified on devices; the relay is deployed, but no released site uses it yet):**
 the signaling relay (`apps/relay`, built by `cf build` in `deploy/relay/`;
-tested in local workerd, not deployed, not verified on Cloudflare) and the
+tested in local workerd and on Cloudflare) and the
 protocol and link modules in `apps/web/src/companion/`. `protocol.ts`
 holds the `tbt.companion.v1` messages and strict validators (fixtures and
 schema in `tests/contracts/companion/v1/`). `framing.ts` caps frames at

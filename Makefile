@@ -10,6 +10,7 @@ WASM_OUT := apps/web/public/wasm
 E2E_PROJECT ?= chromium
 RELEASE_DIR := dist-release
 BUILD_OUTPUT := deploy/.cloudflare/output/v1
+RELAY_OUTPUT := deploy/relay/.cloudflare/output/v1
 REL_VERSION = $(patsubst v%,%,$(VERSION))
 REL_NAME = trail-braking-trainer_$(REL_VERSION)
 SYFT_SKIP := $(foreach d,.git .worktrees node_modules **/node_modules apps/web/dist apps/web/dist-e2e \
@@ -49,12 +50,15 @@ lint: ## go vet (native + js/wasm), golangci-lint, eslint, typecheck
 wasm:
 	scripts/build-wasm.sh $(WASM_OUT)
 
-build: wasm ## Site in apps/web/dist (Go WASM + Vite) + Worker Build Output in deploy/.cloudflare (ADR 0020); fails on test-only code
+build: wasm ## Site in apps/web/dist (Go WASM + Vite) + Worker Build Output in deploy/.cloudflare (ADR 0020) + the relay's in deploy/relay/.cloudflare (ADR 0021); fails on test-only code
 	VITE_APP_VERSION=$(VERSION) npm run build
 	scripts/check-dist.sh apps/web/dist
 	rm -rf deploy/.cloudflare
 	cd deploy && TBT_APP_VERSION=$(REL_VERSION) CF_SEND_TELEMETRY=false DO_NOT_TRACK=1 npx --no-install cf build
 	scripts/check-build-output.sh $(BUILD_OUTPUT)
+	rm -rf deploy/relay/.cloudflare
+	cd deploy/relay && CF_SEND_TELEMETRY=false DO_NOT_TRACK=1 npx --no-install cf build
+	scripts/check-build-output.sh --relay $(RELAY_OUTPUT)
 
 security: ## govulncheck, OSV-Scanner, Trivy fs, zizmor (tools must be on PATH)
 	cd core && govulncheck ./...
@@ -63,7 +67,7 @@ security: ## govulncheck, OSV-Scanner, Trivy fs, zizmor (tools must be on PATH)
 	zizmor --persona=regular .github/workflows
 
 clean: ## Remove build outputs
-	rm -rf apps/web/dist apps/web/dist-e2e $(WASM_OUT) $(RELEASE_DIR) deploy/.cloudflare
+	rm -rf apps/web/dist apps/web/dist-e2e $(WASM_OUT) $(RELEASE_DIR) deploy/.cloudflare deploy/relay/.cloudflare
 
 test-wasm: wasm ## Shared frame fixtures + TS mock frames through the built core.wasm (Node)
 	npm run test:wasm -w apps/web
