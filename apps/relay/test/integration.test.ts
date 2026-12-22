@@ -3,23 +3,18 @@
 // production uses. Browsers and phones are real WebSocket clients on GET /api/relay; revokes go
 // through the accounts revoke helper. A test-only Relay subclass records the headers each upgrade
 // reached the DO with.
-import { readFileSync, readdirSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import type { D1Database, DurableObjectNamespace } from '@cloudflare/workers-types';
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { transformWithOxc } from 'vite';
+import type { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { SESSION_COOKIE } from '../../api/src/auth/cookies.ts';
 import { sha256 } from '../../api/src/auth/crypto.ts';
 import { revoke } from '../../api/src/auth/revoke.ts';
 import type { Env } from '../../api/src/env.ts';
-import { migrate } from '../../api/src/test/d1.ts';
+import { startStack } from './stack.ts';
 
 const ORIGIN = 'https://tbt.test';
 const PROTOCOL = 'tbt.companion.v1';
-const API_SRC = new URL('../../api/src/', import.meta.url);
-const RELAY_SRC = new URL('../src/index.ts', import.meta.url);
 
 // Test-only, never shipped: every upgrade's headers as the DO received them, read via /__seen.
 const RECORDER = `
@@ -40,49 +35,7 @@ let db: D1Database;
 let relayNs: DurableObjectNamespace;
 
 beforeAll(async () => {
-  // The api's TS modules under extensionless names, so its `./x` imports resolve. Compiled with
-  // vite's oxc: the api has a parameter property, which plain type stripping refuses.
-  const files = readdirSync(API_SRC, { recursive: true, encoding: 'utf8' }).filter(
-    (f) => f.endsWith('.ts') && !f.endsWith('.test.ts') && !f.startsWith('test/') && f !== 'index.ts',
-  );
-  const apiModules = await Promise.all(
-    ['index.ts', ...files].map(async (f) => ({
-      type: 'ESModule' as const,
-      path: `src/${f.slice(0, -3)}`,
-      contents: (
-        await transformWithOxc(readFileSync(new URL(f, API_SRC), 'utf8'), f, { typescript: { onlyRemoveTypeImports: true } })
-      ).code,
-    })),
-  );
-  mf = new Miniflare(
-    convertV4MiniflareOptions({
-      upstream: ORIGIN, // request.url carries SITE_ORIGIN, as behind the real route
-      workers: [
-        {
-          name: 'trail-braking-trainer',
-          compatibilityDate: '2026-11-01',
-          modules: apiModules,
-          bindings: { SITE_ORIGIN: ORIGIN, ACCOUNTS_MODE: 'on' },
-          d1Databases: ['DB'],
-          durableObjects: { RELAY: { className: 'Relay', scriptName: 'trail-braking-trainer-relay' } },
-        },
-        {
-          name: 'trail-braking-trainer-relay',
-          compatibilityDate: '2026-11-01',
-          modules: [
-            { type: 'ESModule', path: 'recorder.js', contents: RECORDER },
-            { type: 'ESModule', path: 'index.ts', contents: stripTypeScriptTypes(readFileSync(RELAY_SRC, 'utf8')) },
-          ],
-          durableObjects: { RELAY: { className: 'Relay', useSQLite: true } },
-        },
-      ],
-    }),
-  );
-  base = await mf.ready;
-  db = (await mf.getD1Database('DB')) as unknown as D1Database;
-  await migrate(db);
-  // The main Worker's own RELAY binding, proxied into Node, for the revoke helper and /__seen.
-  relayNs = (await mf.getDurableObjectNamespace('RELAY')) as unknown as DurableObjectNamespace;
+  ({ mf, base, db, relayNs } = await startStack(ORIGIN, RECORDER));
 });
 
 afterAll(() => mf?.dispose());
