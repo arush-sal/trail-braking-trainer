@@ -5,11 +5,18 @@ import './account.css';
 const RELEASES = 'https://github.com/arush-sal/trail-braking-trainer/releases';
 export const PRIVACY_EMAIL = 'tbt-admin@aru.sh';
 
+/** The app of the same release as this site; development builds have none, so they get the list. */
+export function apkUrl(version: string): string {
+  const v = /^v?(\d+\.\d+\.\d+)$/.exec(version)?.[1];
+  return v ? `${RELEASES}/download/v${v}/trail-braking-trainer_${v}_android.apk` : RELEASES;
+}
+
 export function PairNotice() {
   return (
     <div className="acct__signin">
       <p className="lede">Scan the code with the Trail Braking Trainer app, not your camera.</p>
-      <div><a className="btn btn--primary btn--lg" href={RELEASES} rel="noopener noreferrer">Get the Android app</a></div>
+      <div><a className="btn btn--primary btn--lg" href={apkUrl(import.meta.env.VITE_APP_VERSION ?? 'dev')} rel="noopener noreferrer">Get the Android app</a></div>
+      <p className="hint">Beta: not tried on a real phone yet. Needs Android 8 or newer. Your phone will ask before it installs an app from the browser.</p>
     </div>
   );
 }

@@ -96,6 +96,7 @@ function Pairing({ account, onPaired, onClose }: { account: AccountApi; onPaired
         <p>Scan this with the Trail Braking Trainer app.</p>
         <Qr text={`${location.origin}/pair#c=${step.code.code}`} />
         <Countdown until={step.code.expiresAt} />
+        <p className="hint">No app yet? Scan it with your phone's camera to get it (Android, beta).</p>
       </div>
     );
   }

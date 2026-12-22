@@ -47,6 +47,11 @@ jobs:
           app="$(jq -r .version apps/web/package.json)"
           [[ $app == "$version" ]] \
             || { echo "::error::apps/web/package.json version $app != $version"; exit 1; }
+          phone="$(jq -r .version apps/companion/package.json)"
+          [[ $phone == "$version" ]] \
+            || { echo "::error::apps/companion/package.json version $phone != $version"; exit 1; }
+          grep -qE '^([0-9A-F]{2}:){31}[0-9A-F]{2}$' apps/companion/android/release-cert.sha256 \
+            || { echo "::error::no signing certificate fingerprint is committed (ADR 0022)"; exit 1; }
           echo "version=$version" >>"$GITHUB_OUTPUT"
 
   gates:
@@ -214,9 +219,151 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The phone app (ADR 0022), in two jobs: this one runs npm and Gradle code and never sees the key.
+  android:
+    name: Build, gate, scan the Android app
+    needs: [verify-tag, gates]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      # The Android SDK is preinstalled; Gradle fetches any missing platform or build tools.
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Syft
+        run: go install -ldflags "-X main.version=1.57.1" github.com/anchore/syft/cmd/syft@v1.57.1
+
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+          cache: false
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build, unit test, lint, signing checks (throwaway keys)
+        run: make android
+
+      - name: SBOM and Trivy scan (blocking)
+        run: make android-sbom
+
+      - name: Collect the unsigned app
+        run: |
+          mkdir unsigned
+          cp apps/companion/android/app/build/outputs/apk/release/app-release-unsigned.apk unsigned/app.apk
+          cp "dist-release/trail-braking-trainer_${VERSION}_android.spdx.json" unsigned/sbom.json
+
+      - name: Upload the unsigned app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-unsigned
+          path: unsigned/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Holds the signing key: only this repository's own scripts and the SDK's tools run next to it.
+  android-sign:
+    name: Sign, attest the Android app
+    needs: [verify-tag, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: android-signing # tags v* only
+    permissions:
+      contents: read
+      id-token: write # Cosign keyless + attestation signing (OIDC)
+      attestations: write # actions/attest-* store attestations
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.4
+
+      - name: Download the unsigned app
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-unsigned
+          path: unsigned
+
+      - name: Sign the APK and check its certificate
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: scripts/sign-apk.sh unsigned/app.apk unsigned/sbom.json "$VERSION" dist-android
+
+      - name: Sign with Cosign (keyless)
+        working-directory: dist-android
+        run: |
+          for f in "trail-braking-trainer_${VERSION}_android.apk" \
+                   "trail-braking-trainer_${VERSION}_android.spdx.json" \
+                   checksums_android.txt; do
+            cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
+          done
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist-android/checksums_android.txt
+
+      - name: Attest SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-path: dist-android/trail-braking-trainer_${{ needs.verify-tag.outputs.version }}_android.apk
+          sbom-path: dist-android/trail-braking-trainer_${{ needs.verify-tag.outputs.version }}_android.spdx.json
+
+      - name: Verify signatures and attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/verify-release.sh --android "$VERSION" dist-android
+
+      - name: Upload release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-android
+          path: dist-android/
+          if-no-files-found: error
+          retention-days: 7
+
   release:
     name: Publish GitHub Release
-    needs: [verify-tag, build]
+    needs: [verify-tag, build, android-sign] # all files are published together, or none
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -228,13 +375,19 @@ jobs:
           name: release
           path: dist-release
 
+      - name: Download the Android files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-android
+          path: dist-release
+
       - name: Create release
         working-directory: dist-release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          sha256sum --strict -c checksums.txt
+          sha256sum --strict -c checksums.txt checksums_android.txt
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$TAG" --notes "Verify before use: see README.md#verifying-a-release" \
             ./*
