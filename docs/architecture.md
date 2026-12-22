@@ -213,6 +213,27 @@ an account makes no companion request (R-001). Until that UI exists, nothing run
 - Settings shows a Phone row (Connected with Disconnect, In use by another tab, Waiting for your
   phone, Disconnected, Replaced by another tab) only when the host is not idle.
 
+**Phone app, web side (automated tests only, not verified on a phone).** `apps/companion/src`, React in a
+Capacitor WebView. It imports the site's protocol, link, relay mapping, `StageChip`, `Button`, `Sheet` and
+tokens through `@web`:
+
+- `pairing.ts`: accepts only `${SITE_ORIGIN}/pair#c=<43 characters>`; makes the token on the phone and sends its
+  hash. A repeated claim is identical; a 404 after a lost answer asks `/api/pair/status` first. It polls once a
+  second. Unpair, and Cancel during pairing, also call `/api/pair/unpair`; when Unpair gets no confirmation, the
+  phone still forgets the token and says to remove it from the account on the PC.
+- `storage.ts`: the token and the device name, in the Keystore-backed plugin only.
+- `relay.ts`: the phone's relay socket (token as a subprotocol, ping, backoff). 4001 stops it, 4003 means
+  unpaired, and any other loss checks the token first (401 means unpaired).
+- `session.ts`: one state for the screens (unpaired, pairing, permission, connecting, connected, replaced,
+  incompatible, unpairing). It asks for Android's local-network permission before the first link, makes a link
+  when the relay says the PC is online, and keeps an open link through a relay outage. When the app returns to
+  the front, or the PC comes back, it checks the relay and the link at once; a link without an answer in 3 s is
+  replaced. The screen stays awake while a session runs and the app is in front.
+- `App.tsx`, `Remote.tsx`: Pair, Connecting, Remote and the Settings sheet. The snapshot has no countdown or
+  rest seconds, so the Remote shows the stage without them.
+- `index.html` has a CSP whose only connection is the site's relay; the pairing API uses native HTTP. The site
+  is fixed at build time (`VITE_SITE_ORIGIN`). `?demo=<state>` shows any screen on the dev server only.
+
 ## Optional accounts API (ADR 0024)
 
 `apps/api` is the Worker for `/api/*` (shared with the feedback endpoint, ADR 0020). Account
