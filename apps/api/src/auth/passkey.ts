@@ -132,6 +132,9 @@ export async function handlePasskeyLoginVerify(req: Request, env: AccountEnv): P
     .bind(response.id)
     .first<{ credential_id: string; user_id: string; public_key: string; counter: number; transports: string }>();
   if (!row) return refused;
+  // The library only type-checks userHandle; require it to name this credential's account.
+  const handle = isObject(response.response) ? response.response.userHandle : undefined;
+  if (handle !== base64url(new TextEncoder().encode(row.user_id))) return refused;
   let newCounter: number;
   try {
     const result = await verifyAuthenticationResponse({
@@ -152,7 +155,14 @@ export async function handlePasskeyLoginVerify(req: Request, env: AccountEnv): P
   } catch {
     return refused;
   }
-  await env.DB.prepare('UPDATE passkeys SET counter = ?, last_used_at = ? WHERE credential_id = ?').bind(newCounter, now, row.credential_id).run();
+  // Conditional on the counter we verified against: a concurrent sign-in or a removal during
+  // verification makes this miss, and then no session starts.
+  const updated = await env.DB.prepare(
+    'UPDATE passkeys SET counter = ?, last_used_at = ? WHERE credential_id = ? AND counter = ? RETURNING credential_id',
+  )
+    .bind(newCounter, now, row.credential_id, row.counter)
+    .first();
+  if (!updated) return refused;
   const session = await startSession(env, req, row.user_id, now);
   return apiJson({ ok: true }, 200, withCookies([...session.setCookies, clearChallengeCookie()]));
 }

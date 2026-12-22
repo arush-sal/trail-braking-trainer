@@ -165,6 +165,29 @@ describe('passkey sign-in', () => {
     expect(await count("SELECT count(*) AS n FROM web_sessions WHERE user_id = 'u1'")).toBe(2);
   });
 
+  it('of two assertions verified at once, only one signs in (conditional counter update)', async () => {
+    const { auth } = await register();
+    const pairs = [];
+    for (let i = 0; i < 2; i++) {
+      const o = await post('/api/auth/passkey/login/options', {});
+      pairs.push({ response: await auth.login((await o.json()) as PublicKeyCredentialRequestOptionsJSON), chal: cookieOf(o, CHAL_COOKIE) });
+    }
+    const results = await Promise.all(pairs.map((p) => post('/api/auth/passkey/login/verify', { response: p.response }, p.chal)));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 401]);
+    expect(await count("SELECT count(*) AS n FROM web_sessions WHERE user_id = 'u1'")).toBe(2);
+  });
+
+  it('requires the user handle and it must match the account', async () => {
+    const { auth } = await register();
+    for (const userHandle of [undefined, Buffer.from('u2').toString('base64url')]) {
+      const o = await post('/api/auth/passkey/login/options', {});
+      const response = await auth.login((await o.json()) as PublicKeyCredentialRequestOptionsJSON);
+      const tampered = { ...response, response: { ...response.response, userHandle } };
+      const r = await post('/api/auth/passkey/login/verify', { response: tampered }, cookieOf(o, CHAL_COOKIE));
+      expect(r.status, String(userHandle)).toBe(401);
+    }
+  });
+
   it('options and verify need the exact Origin', async () => {
     expect((await post('/api/auth/passkey/login/options', {}, '', { Origin: 'https://evil.test' })).status).toBe(403);
     expect((await post('/api/auth/passkey/login/verify', { response: {} }, '', { Origin: 'https://evil.test' })).status).toBe(403);
