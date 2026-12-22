@@ -1,10 +1,14 @@
 // Secrets for sessions, email links, pairing codes and device tokens (ADR 0024): 32 random
 // bytes, base64url without padding. Only their SHA-256 is ever stored.
 
-function base64url(bytes: Uint8Array): string {
+export function base64url(bytes: Uint8Array): string {
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+export function fromBase64url(s: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 }
 
 /** 32 random bytes as 43 base64url characters. */
