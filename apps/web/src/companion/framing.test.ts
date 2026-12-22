@@ -69,6 +69,24 @@ describe('sender', () => {
     expect(s.send(JSON.stringify({ p: 'a'.repeat(MESSAGE_MAX_BYTES - 8) }))).toBe(true);
   });
 
+  it('small messages overtake a bulk transfer that is still queued; bulk messages keep their own order', () => {
+    const ch = new FakeChannel();
+    const s = createSender(ch, () => {});
+    const bulk = (n: string) => JSON.stringify({ n, p: n.repeat(2 * 1024 * 1024) });
+    s.send(bulk('1'), true);
+    s.send(bulk('2'), true);
+    s.send(msg('first'));
+    s.send(msg('second'));
+    const waiting = ch.sent.length;
+    ch.drain();
+    expect(ch.sent.slice(waiting, waiting + 2)).toEqual([msg('first'), msg('second')]);
+    while (ch.bufferedAmount > 0) ch.drain();
+    const rx: string[] = [];
+    const r = createReassembler({ onMessage: (t) => rx.push(t) });
+    ch.sent.forEach((f) => r.push(f));
+    expect(rx).toEqual([msg('first'), msg('second'), bulk('1'), bulk('2')]);
+  });
+
   it('refuses to send unless the channel is open', () => {
     const ch = new FakeChannel();
     ch.readyState = 'closing';

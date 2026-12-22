@@ -508,6 +508,22 @@ describe('framing over the link', () => {
     expect(fromBrowser).toEqual(msgs);
   });
 
+  it('a control message overtakes traces that are still queued', async () => {
+    const { browser, fromBrowser } = await pair();
+    const { bdc } = await connect();
+    bdc.hold = true;
+    const msgs = Array.from({ length: 20 }, (_, k) => ({ ...big(), index: k }));
+    for (const m of msgs) browser.send(m);
+    const answer = { type: 'result', id: 'c1', ok: true } as const;
+    browser.send(answer);
+    while (bdc.held.length > 0) {
+      bdc.drain();
+      await tick();
+    }
+    expect(fromBrowser.indexOf(fromBrowser.find((m) => m.type === 'result')!)).toBeLessThan(msgs.length);
+    expect(fromBrowser.filter((m) => m.type === 'roundTraces')).toEqual(msgs);
+  });
+
   it('refuses a message over 8 MB', async () => {
     const { browser } = await pair();
     await connect();

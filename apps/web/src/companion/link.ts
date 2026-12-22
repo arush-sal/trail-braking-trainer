@@ -88,6 +88,9 @@ function parseSignal(m: unknown): SignalMsg | null {
   return o.kind === 'candidate' && n === 5 && typeof o.candidate === 'string' && o.candidate.length <= 1024 && mid && line ? (o as SignalMsg) : null;
 }
 
+/** Large and not urgent. Results come before their traces, so both are in the same lane. */
+const BULK: ReadonlySet<string> = new Set(['sessionResults', 'historyItem', 'roundTraces']);
+
 export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
   const rtc = o.rtc ?? (() => new RTCPeerConnection({ iceServers: [] }));
   const parse = (o.role === 'browser' ? parsePhoneMessage : parseBrowserMessage) as (m: unknown) => In<R> | Hello | Incompatible | Unknown | null;
@@ -399,7 +402,7 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
     get lanVerified() {
       return lanVerified;
     },
-    send: (m) => state === 'open' && sender !== null && sender.send(JSON.stringify(m)),
+    send: (m) => state === 'open' && sender !== null && sender.send(JSON.stringify(m), BULK.has(m.type)),
     onMessage(cb) {
       msgSubs.add(cb);
       return () => void msgSubs.delete(cb);

@@ -58,23 +58,27 @@ export type ChannelLike = {
 };
 
 /**
- * Queues frames and sends them while the channel buffers at most HIGH_WATER bytes. send() is false
+ * Queues frames and sends them while the channel buffers at most HIGH_WATER bytes. Bulk messages wait
+ * behind all others, so a results transfer never holds up a snapshot or an answer. send() is false
  * (nothing queued) for a message over MESSAGE_MAX_BYTES or a channel that is not open. A throwing
  * channel send (closed, or an oversize message on desktop Chrome) or a queue over QUEUE_MAX_BYTES
  * clears the queue and calls onFail.
  */
 export function createSender(ch: ChannelLike, onFail: (err: unknown) => void) {
-  // ponytail: one FIFO, so a long results transfer delays later small messages (snapshot, live);
-  // add a priority lane for small messages if the phone UI lags behind in Phase 5.
-  const q: string[] = [];
+  const first: string[] = [];
+  const bulk: string[] = [];
   let next = 0;
   let queued = 0; // UTF-16 units: close enough to bytes for a memory cap
+  const empty = () => {
+    first.length = bulk.length = queued = 0;
+  };
   const fail = (e: unknown) => {
-    q.length = queued = 0;
+    empty();
     onFail(e);
   };
   const pump = () => {
-    while (q.length > 0 && ch.readyState === 'open' && ch.bufferedAmount <= HIGH_WATER) {
+    while (queued > 0 && ch.readyState === 'open' && ch.bufferedAmount <= HIGH_WATER) {
+      const q = first.length ? first : bulk;
       try {
         ch.send(q[0]!);
       } catch (e) {
@@ -86,14 +90,14 @@ export function createSender(ch: ChannelLike, onFail: (err: unknown) => void) {
   ch.bufferedAmountLowThreshold = LOW_WATER;
   ch.onbufferedamountlow = pump;
   return {
-    send(text: string): boolean {
+    send(text: string, isBulk = false): boolean {
       if (ch.readyState !== 'open' || !fits(text, MESSAGE_MAX_BYTES)) return false;
       if (queued + text.length > QUEUE_MAX_BYTES) {
         fail(new Error('send queue full'));
         return false;
       }
       for (const f of frames(text, next)) {
-        q.push(f);
+        (isBulk ? bulk : first).push(f);
         queued += f.length;
       }
       next = (next + 1) % 1e9;
@@ -102,7 +106,7 @@ export function createSender(ch: ChannelLike, onFail: (err: unknown) => void) {
     },
     /** Drop anything queued and detach from the channel. */
     clear() {
-      q.length = queued = 0;
+      empty();
       ch.onbufferedamountlow = null;
     },
   };
