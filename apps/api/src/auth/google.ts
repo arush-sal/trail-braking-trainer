@@ -2,10 +2,14 @@
 // verified with jose. A known google_sub signs in. An email Google is authoritative for (Gmail
 // or a Workspace hd domain) links by email. Anything else must be confirmed by email first.
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
-import { apiEmpty } from '../http';
-import { consumeChallenge, clearChallengeCookie, createChallenge } from './challenge';
+import { apiEmpty, apiJson } from '../http';
+import { MailError, mailConfig } from '../mail/mailgun';
+import { CHAL_COOKIE, consumeChallenge, clearChallengeCookie, createChallenge } from './challenge';
+import { readCookie } from './cookies';
 import { randomSecret, sha256, timingSafeEqual } from './crypto';
 import type { AccountEnv } from './gate';
+import { emailAllowed } from './limits';
+import { EMAIL_LINK_TTL_MS, sendSignInLink } from './links';
 import { startSession } from './session';
 import { findOrCreateUser, normalizeEmail } from './users';
 
@@ -109,7 +113,55 @@ export async function handleGoogleCallback(req: Request, env: AccountEnv): Promi
       .first<{ id: string }>();
     if (linked) userId = linked.id;
   }
-  if (!userId) return failure();
+  if (!userId) return googleAuthoritative(email, claims.hd) ? failure() : confirmByEmail(env, claims.sub, email, now);
   const session = await startSession(env, req, userId, now);
   return redirect('/account', [...session.setCookies, clearChallengeCookie()]);
+}
+
+/**
+ * Google is not authoritative for this address: mail a google-confirm link that only works in
+ * this browser (its __Host-tbt_chal names the challenge holding the sub).
+ */
+async function confirmByEmail(env: AccountEnv, sub: string, email: string, now: number): Promise<Response> {
+  const cfg = mailConfig(env);
+  if (!cfg) return failure();
+  const chal = await createChallenge(env, 'google-confirm', sub, { email }, EMAIL_LINK_TTL_MS, now);
+  if (await emailAllowed(env, email, now)) {
+    try {
+      await sendSignInLink(env, cfg, email, 'google-confirm', chal.id, now);
+    } catch (err) {
+      if (err instanceof MailError) return failure();
+      throw err;
+    }
+  }
+  return redirect('/account?google=check-email', [chal.setCookie]);
+}
+
+/**
+ * Finishes a google-confirm link: requires this browser's challenge cookie to name the link's
+ * challenge, consumes both, links the Google sub to the account with that email and signs in.
+ * Refuses (409) if another account already holds the sub or this account holds another one.
+ */
+export async function finishGoogleConfirm(req: Request, env: AccountEnv, tokenHash: string, challengeId: string | null, now: number): Promise<Response> {
+  const notFound = apiJson({ error: 'not_found' }, 404);
+  const cookie = readCookie(req, CHAL_COOKIE);
+  if (!challengeId || !cookie || !timingSafeEqual(cookie, challengeId)) return notFound;
+  const link = await env.DB.prepare(
+    "DELETE FROM email_links WHERE token_hash = ? AND purpose = 'google-confirm' AND challenge_id = ? AND expires_at > ? RETURNING email",
+  )
+    .bind(tokenHash, challengeId, now)
+    .first<{ email: string }>();
+  if (!link) return notFound;
+  const chal = await consumeChallenge(env, req, 'google-confirm', now, challengeId);
+  if (!chal || chal.extra.email !== link.email) return notFound;
+  const conflict = apiJson({ error: 'conflict' }, 409, [['Set-Cookie', clearChallengeCookie()]]);
+  const holder = await env.DB.prepare('SELECT id, email FROM users WHERE google_sub = ?').bind(chal.value).first<{ id: string; email: string }>();
+  if (holder && holder.email !== link.email) return conflict;
+  const userId = holder?.id ?? (await findOrCreateUser(env, link.email, now));
+  const linked = await env.DB.prepare('UPDATE users SET google_sub = ?1 WHERE id = ?2 AND (google_sub IS NULL OR google_sub = ?1) RETURNING id')
+    .bind(chal.value, userId)
+    .first<{ id: string }>();
+  if (!linked) return conflict;
+  const session = await startSession(env, req, userId, now);
+  return apiJson({ ok: true }, 200, [...session.setCookies, clearChallengeCookie()].map((c): [string, string] => ['Set-Cookie', c]));
 }
