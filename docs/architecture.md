@@ -222,8 +222,8 @@ tokens through `@web`:
   second. Unpair, and Cancel during pairing, also call `/api/pair/unpair`; when Unpair gets no confirmation, the
   phone still forgets the token and says to remove it from the account on the PC. If it can't forget the token
   either, it stays paired, says so, and offers another try.
-- `storage.ts`: the token and the device name, in the Keystore-backed plugin only. The plugin hides Keystore
-  errors, so writes are read back; a token that can't be deleted is overwritten with a value start-up ignores.
+- `storage.ts`: the token and the device name, in the app's own `TokenStore` plugin only (Android Keystore, ADR
+  0022). It rejects on every failure. At start-up an unreadable token shows Pair with Retry, not "unpaired".
 - `relay.ts`: the phone's relay socket (token as a subprotocol, ping, backoff). 4001 stops it, 4003 means
   unpaired, and any other loss checks the token first (401 means unpaired).
 - `session.ts`: one state for the screens (unpaired, pairing, permission, connecting, connected, replaced,

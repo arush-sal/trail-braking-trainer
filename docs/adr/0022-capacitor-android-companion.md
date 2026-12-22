@@ -1,6 +1,6 @@
 # 0022. Android companion app built with Capacitor
 
-- Status: accepted; Android project, local-network permission plugin and CI build in place (Phase 4). Not released, not tried on a physical phone
+- Status: accepted; Android project, native plugins, pairing and Remote in place (Phase 4), run on an Android 17 emulator. Not released, not tried on a physical phone
 - Date: 2026-12-22
 - Requirements: R-044, R-046, R-047, R-048, R-050
 
@@ -70,14 +70,48 @@ the site's.
 - Settings: device name, Unpair.
 
 **Native pieces.**
-- `@capacitor/barcode-scanner` (official).
-- The device token in a maintained Android Keystore-backed storage plugin,
-  never plain Preferences.
+- `@capacitor/barcode-scanner` (official), in ZXing mode (below).
+- `TokenStore`, a small plugin in the app itself, for the device token and the
+  device name (below).
 - `android:allowBackup="false"`.
 - The screen stays awake during a session (WebView Wake Lock, else
   `@capacitor-community/keep-awake`).
 - `CapacitorHttp` for claim and status, so no CORS.
 - `LocalNetwork`, a small plugin in the app itself, for the permission below.
+  It also opens the app's page in Android's settings.
+
+**Token store.** `capacitor-secure-storage-plugin` was dropped: when the
+Keystore did not start it stored the token unencrypted, and it reported
+success for writes that failed. `TokenStore` replaces it.
+
+- AES-256-GCM. The keys are made in the Android Keystore and cannot be
+  exported; there is no user authentication, and StrongBox is not required.
+- The IV and ciphertext go to the app's private preferences with `commit()`,
+  so "saved" means on disk.
+- Every failure rejects. There is no fallback.
+- One key per entry. If a key stops working, saving that entry again replaces
+  only that key. So the app can always pair again, and a problem with the
+  device name's key can't cost the token.
+- An entry that can never be decrypted (its key is gone, or the data is
+  damaged) is deleted and reads as "nothing stored", so the app shows Pair.
+  That was simpler than a separate answer the app would treat the same way.
+  When the Keystore only fails to answer, the read rejects: the app says it
+  couldn't read its pairing and offers Retry. It does not say "unpaired".
+- In a browser (dev server and `--mode e2e` only) it uses `localStorage`.
+  `make android` fails if the app contains that code or the e2e scan hook.
+
+**Scanner without Google ML Kit** (privacy decision). The scanner plugin ships
+two engines. The app uses ZXing, and Gradle leaves out ML Kit and the Google
+services that come with it. ML Kit collects device, app and usage data for
+diagnostics (<https://developers.google.com/ml-kit/android-data-disclosure>).
+
+- The minified release goes from 26.0 MB to 4.4 MB (unsigned APK), the debug
+  APK from 41.9 MB to 19.8 MB.
+- Asking the plugin for its ML Kit mode would crash the app. `scanQr` always
+  asks for ZXing, and a test pins that.
+- The R8 rules list the missing ML Kit classes one by one, so a plugin update
+  that needs more of them fails the build. `make android` builds the minified
+  release for that reason.
 
 **Local network permission.** The link (ADR 0021) needs a runtime permission
 on Android 17 and later, because the app targets SDK 37.
@@ -141,8 +175,9 @@ microphone.
   itself.
 
 **CI and builds.**
-- CI builds a debug APK and runs Gradle lint on ubuntu-latest (preinstalled
-  SDK plus `actions/setup-java`; no new third-party actions).
+- CI builds a debug APK and an unsigned minified release, and runs the unit
+  tests and Gradle lint on ubuntu-latest (preinstalled SDK plus
+  `actions/setup-java`; no new third-party actions).
 - Dependabot gets a `gradle` entry. Library versions that only Capacitor and
   its plugins use are not pinned here; they move with the npm packages.
 - Local Android builds run on kronos.
@@ -170,8 +205,13 @@ microphone.
   permission, so a test must use the phone's own subnet.
 - Phase 4, Waydroid (Android 13, WebView 111, exactly the minimum): the app
   starts, loads the bundled page, and the plugin answers `granted`.
-- Both are emulated; full rows in `docs/validation-log.md`. Still open: a
-  physical phone, real Wi-Fi, scanning a real code.
+- Phase 4, the real app on the Android 17 emulator against the real API,
+  database and relay in workerd, with Chrome as the PC: camera scan, number,
+  Allow, both permission prompts, Start, Pause, Resume, Stop, restart, network
+  loss, Back and Unpair. `TokenStore` was checked there with a deleted key, a
+  damaged key and a failing disk write.
+- All of this is emulated; full rows in `docs/validation-log.md`. Still open:
+  a physical phone with its camera and Keystore hardware, and real Wi-Fi.
 - Planned:
   - Vitest screen tests with faked Capacitor scanner, HTTP and storage
     plugins.
