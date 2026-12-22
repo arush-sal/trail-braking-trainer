@@ -1,0 +1,334 @@
+// The one controller behind the screens (R-044, R-046, ADR 0021): pairing, the relay socket, the LAN link and
+// commands, exposed as a single state. The LAN link carries everything once open; the relay is only needed to
+// (re)build it, so an open link outlives a relay outage. A link is made when the relay says the PC is online.
+import type { Command } from '@web/controls/dispatcher';
+import { createLink, type Link, type LinkOptions } from '@web/companion/link';
+import { PROTOCOL_VERSION, type BrowserMessage, type SnapshotMsg } from '@web/companion/protocol';
+import type { LocalNetworkPlugin } from './native/localNetwork';
+import { SITE_ORIGIN, newAttempt, pairStatus, parseQr, runPairing, validName, type Attempt, type Http, type PairFail } from './pairing';
+import { createRelay, type Presence, type Relay, type SocketClass } from './relay';
+import type { Storage } from './storage';
+
+/** A command or a link check without a result by then has failed. */
+export const ANSWER_MS = 3000;
+/** The PC must be gone this long before the screen says so: reloading its page is a short gap. */
+export const OFFLINE_GRACE_MS = 3000;
+
+export type Ready = Extract<BrowserMessage, { type: 'ready' }>;
+/** What the scanner returned; null: the user closed it. */
+export type Scan = { text: string } | { problem: 'camera' | 'scanner' } | null;
+/** Why there is no pairing (or none any more). network, busy and server can be retried with the same code. */
+export type Problem = PairFail | 'foreign' | 'camera' | 'scanner' | 'storage' | 'unpaired' | 'removed';
+export const RETRYABLE: readonly (Problem | undefined)[] = ['network', 'busy', 'server'];
+
+export type State =
+  | { view: 'loading' }
+  | { view: 'unpaired'; problem?: Problem }
+  | { view: 'pairing'; step: 'scan' | 'claim' }
+  | { view: 'pairing'; step: 'waiting'; confirm: string; offline: boolean }
+  /** Android's local-network permission is missing. */
+  | { view: 'permission' }
+  /** offline: this phone can't reach the site. pc-offline: the PC isn't there. unreachable: no LAN route. All keep trying. */
+  | { view: 'connecting'; why: 'searching' | 'offline' | 'pc-offline' | 'unreachable' }
+  | { view: 'connected'; ready: Ready; snapshot: SnapshotMsg }
+  /** Another copy of this phone took over; Retry takes it back. */
+  | { view: 'replaced' }
+  | { view: 'incompatible'; update: 'app' | 'site' };
+
+export type SessionDeps = {
+  http: Http;
+  storage: Storage;
+  scan: () => Promise<Scan>;
+  localNetwork: LocalNetworkPlugin;
+  keepAwake: (on: boolean) => void;
+  WebSocket: SocketClass;
+  createLink?: (o: LinkOptions<'phone'>) => Link<'phone'>;
+  appVersion: string;
+  /** Device name until the user sets one. */
+  defaultName: string;
+};
+
+type Result = { ok: boolean; reason?: string };
+const REFUSED: Record<string, string> = {
+  hidden: 'Bring the trainer tab to the front on your PC.',
+  'audio-locked': 'Click Enable sound on your PC.',
+  'not-allowed': 'Not available right now.',
+  unsupported: 'Update the trainer site.',
+};
+const RUNNING: readonly SnapshotMsg['state'][] = ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'REST', 'PAUSED', 'SOURCE_LOST'];
+
+export function createSession(d: SessionDeps) {
+  const makeLink = d.createLink ?? createLink;
+  const subs = new Set<() => void>();
+  let state: State = { view: 'loading' };
+  let name = d.defaultName;
+  let token: string | null = null;
+  let front = true;
+  let awake = false;
+  let run = 0; // bumped by every teardown: a stale async step sees another run and quits
+  let pairing: AbortController | null = null;
+  let attempt: Attempt | null = null;
+  let relay: Relay | null = null;
+  let pcGone = false;
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  let link: Link<'phone'> | null = null;
+  let toLink: ((m: unknown) => void) | null = null;
+  let ready: Ready | null = null;
+  let snapshot: SnapshotMsg | null = null;
+  let seq = 0;
+  const waiting = new Map<string, (r: Result | null) => void>();
+
+  function set(s: State) {
+    state = s;
+    const on = front && s.view === 'connected' && RUNNING.includes(s.snapshot.state);
+    if (on !== awake) d.keepAwake((awake = on));
+    subs.forEach((f) => f());
+  }
+
+  // ---- pairing ----
+
+  async function scan() {
+    if (state.view !== 'unpaired') return;
+    set({ view: 'pairing', step: 'scan' });
+    const r = await d.scan();
+    if (!r) return set({ view: 'unpaired' });
+    if ('problem' in r) return set({ view: 'unpaired', problem: r.problem });
+    const code = parseQr(r.text);
+    if (!code) return set({ view: 'unpaired', problem: 'foreign' });
+    attempt = newAttempt(code, name);
+    await pair();
+  }
+
+  async function pair() {
+    const a = attempt!;
+    const { signal } = (pairing = new AbortController());
+    if (!a.confirm) set({ view: 'pairing', step: 'claim' });
+    const r = await runPairing(a, { http: d.http, signal, onWaiting: (confirm, offline) => set({ view: 'pairing', step: 'waiting', confirm, offline }) });
+    if (!r) return; // cancelled
+    if ('fail' in r) return set({ view: 'unpaired', problem: r.fail });
+    attempt = null;
+    try {
+      await d.storage.setToken(r.token);
+    } catch {
+      return set({ view: 'unpaired', problem: 'storage' });
+    }
+    token = r.token;
+    await connect();
+  }
+
+  // ---- connection ----
+
+  /** Local-network permission first, then the relay; the link follows once the PC is online. */
+  async function connect(ask = true) {
+    teardown();
+    const r = run;
+    if (ask) set({ view: 'connecting', why: 'searching' });
+    // Unreadable counts as granted: a missing permission then only shows as "can't reach".
+    const allowed = await d.localNetwork.check().then((g) => (g.state === 'granted' || !ask ? g : d.localNetwork.request())).then((g) => g.state === 'granted', () => true);
+    if (r !== run) return;
+    if (!allowed) return set({ view: 'permission' });
+    relay = createRelay({
+      url: `${SITE_ORIGIN.replace(/^http/, 'ws')}/api/relay`, token: token!, WebSocket: d.WebSocket,
+      check: () => pairStatus(d.http, token!),
+      onSignal: (m) => toLink?.(m),
+      onChange: presence,
+      onEnd: (why) => {
+        if (why === 'unpaired') return void unpaired('unpaired');
+        teardown();
+        set({ view: 'replaced' });
+      },
+    });
+    refresh();
+  }
+
+  function presence(said?: Presence) {
+    if (said) {
+      clearTimeout(grace);
+      pcGone = false;
+      if (said === 'offline') grace = setTimeout(() => ((pcGone = true), refresh()), OFFLINE_GRACE_MS);
+      else void checkLink();
+    }
+    refresh();
+  }
+
+  /** A fresh link offers at once, without waiting for the old one's retry timer. */
+  function startLink() {
+    dropLink();
+    // Every link numbers its attempts from 1: an offset of its own keeps late signals of an earlier link out.
+    const base = Math.floor(Math.random() * 9e8);
+    const l = (link = makeLink({
+      role: 'phone', appVersion: d.appVersion,
+      signal: {
+        up: () => relay?.browser === 'online',
+        send: (m) => relay?.send({ ...m, epoch: m.epoch + base }),
+        onMessage: (cb) => {
+          const sink = (m: unknown) => {
+            const s = m as { epoch?: unknown };
+            if (typeof s.epoch === 'number') cb({ ...s, epoch: s.epoch - base });
+          };
+          toLink = sink;
+          return () => {
+            if (toLink === sink) toLink = null;
+          };
+        },
+      },
+    }));
+    l.onMessage((m) => {
+      if (m.type === 'ready') ready = m;
+      else if (m.type === 'snapshot') snapshot = m;
+      else return m.type === 'result' ? waiting.get(m.id)?.(m) : undefined; // the rest: Phase 5
+      refresh();
+    });
+    l.onState((s) => {
+      if (link !== l) return;
+      if (s !== 'open') forget();
+      refresh();
+    });
+  }
+
+  /** What the PC said is stale once its link is gone. */
+  function forget() {
+    ready = snapshot = null;
+    waiting.forEach((settle) => settle(null));
+  }
+  function dropLink() {
+    const l = link;
+    link = null;
+    l?.close();
+    forget();
+  }
+  function teardown() {
+    run++;
+    clearTimeout(grace);
+    pcGone = false;
+    relay?.close();
+    relay = null;
+    dropLink();
+  }
+
+  function refresh() {
+    if (!relay) return;
+    if (link?.state === 'open' && ready && snapshot) return set({ view: 'connected', ready, snapshot });
+    if (link && link.incompatible !== null) return set({ view: 'incompatible', update: link.incompatible > PROTOCOL_VERSION ? 'app' : 'site' });
+    set({ view: 'connecting', why: relay.failed ? 'offline' : pcGone ? 'pc-offline' : link?.state === 'failed' ? 'unreachable' : 'searching' });
+  }
+
+  /** Try everything again now. */
+  function kick() {
+    relay?.wake();
+    if (relay?.browser === 'online') startLink();
+    refresh();
+  }
+
+  async function unpaired(problem: Problem) {
+    teardown();
+    token = null;
+    set({ view: 'unpaired', problem });
+    await d.storage.clearToken().catch(() => undefined); // still there: the next start gets the same 401
+  }
+
+  // ---- messages ----
+
+  /** The PC's result for this id; null when none comes. */
+  const answer = (id: string) =>
+    new Promise<Result | null>((done) => {
+      const settle = (r: Result | null) => {
+        clearTimeout(t);
+        waiting.delete(id);
+        done(r);
+      };
+      const t = setTimeout(settle, ANSWER_MS, null);
+      waiting.set(id, settle);
+    });
+
+  /** An open link must still answer (a reloaded PC page, a phone back from sleep); the PC answers any op by id, so this one changes nothing. */
+  async function checkLink() {
+    const l = link;
+    if (l?.state !== 'open') return startLink();
+    const id = `p${++seq}`;
+    l.send({ type: 'op', id, kind: 'liveIdle', on: false });
+    if ((await answer(id)) || link !== l || l.state !== 'open') return;
+    dropLink();
+    kick();
+  }
+
+  return {
+    get state() {
+      return state;
+    },
+    get name() {
+      return name;
+    },
+    subscribe(cb: () => void) {
+      subs.add(cb);
+      return () => void subs.delete(cb);
+    },
+
+    async start() {
+      name = (await d.storage.name()) ?? name;
+      token = await d.storage.token();
+      if (token) await connect();
+      else set({ view: 'unpaired' });
+    },
+
+    scan: () => void scan(),
+    /** Leave the confirm number: nothing is kept, and the code runs out by itself. */
+    cancel() {
+      pairing?.abort();
+      attempt = null;
+      set({ view: 'unpaired' });
+    },
+    retry() {
+      if (state.view === 'unpaired' && attempt) void pair();
+      else if (state.view === 'permission' || state.view === 'replaced') void connect();
+      else kick();
+    },
+
+    /** Resolves once the PC answered: null when it did it, otherwise why not, in plain words. */
+    async command(cmd: Command): Promise<string | null> {
+      const id = `c${++seq}`;
+      const r = link?.send({ type: 'command', id, cmd }) ? await answer(id) : null;
+      if (!r) {
+        if (link?.state === 'open') void checkLink();
+        return 'No answer from your PC.';
+      }
+      if (r.ok || r.reason === 'duplicate') return null; // duplicate: the same command was just taken
+      return (Object.hasOwn(REFUSED, r.reason ?? '') && REFUSED[r.reason!]) || "That didn't work on your PC.";
+    },
+
+    /** False when the token could not be deleted; the phone then stays paired. */
+    async unpair(): Promise<boolean> {
+      try {
+        await d.storage.clearToken();
+      } catch {
+        return false;
+      }
+      await unpaired('removed');
+      return true;
+    },
+    /** Sent at the next pairing. False when the name is not valid or could not be saved. */
+    async rename(v: string): Promise<boolean> {
+      const n = validName(v);
+      if (!n) return false;
+      try {
+        await d.storage.setName(n);
+      } catch {
+        return false;
+      }
+      name = n;
+      set({ ...state });
+      return true;
+    },
+
+    /** The app came to the front or left it. In front: check everything now, without waiting for a timer. */
+    setActive(on: boolean) {
+      front = on;
+      set(state); // screen on or off
+      if (!on) return;
+      if (state.view === 'permission') return void connect(false); // maybe allowed in Android settings
+      relay?.wake();
+      if (relay?.browser === 'online' || link?.state === 'open') void checkLink();
+    },
+  };
+}
+export type Session = ReturnType<typeof createSession>;

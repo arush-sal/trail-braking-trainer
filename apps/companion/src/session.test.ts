@@ -1,0 +1,526 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Link, LinkOptions, LinkState } from '@web/companion/link';
+import type { BrowserMessage, PhoneMessage, SnapshotMsg } from '@web/companion/protocol';
+import type { Grant } from './native/localNetwork';
+import { SITE_ORIGIN } from './pairing';
+import { ANSWER_MS, OFFLINE_GRACE_MS, createSession, type Scan, type SessionDeps } from './session';
+import { FakeWS } from './test/fakeWebSocket';
+
+const CODE = 'c'.repeat(43);
+const QR = `${SITE_ORIGIN}/pair#c=${CODE}`;
+const TOKEN = 't'.repeat(43);
+const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+class FakeLink {
+  static all: FakeLink[] = [];
+  static last = () => FakeLink.all.at(-1)!;
+  state: LinkState = 'connecting';
+  incompatible: number | null = null;
+  lanVerified = false;
+  sent: PhoneMessage[] = [];
+  answers = true; // the PC replies to every command and op
+  reply: { ok: boolean; reason?: string } = { ok: true };
+  private msg = new Set<(m: BrowserMessage) => void>();
+  private st = new Set<(s: LinkState) => void>();
+  constructor(readonly o: LinkOptions<'phone'>) {
+    FakeLink.all.push(this);
+  }
+  send(m: PhoneMessage) {
+    if (this.state !== 'open') return false;
+    this.sent.push(m);
+    if (this.answers && 'id' in m) queueMicrotask(() => this.push({ type: 'result', id: m.id, ...this.reply }));
+    return true;
+  }
+  onMessage(cb: (m: BrowserMessage) => void) {
+    this.msg.add(cb);
+    return () => void this.msg.delete(cb);
+  }
+  onState(cb: (s: LinkState) => void) {
+    this.st.add(cb);
+    return () => void this.st.delete(cb);
+  }
+  close() {
+    this.set('closed');
+  }
+  set(s: LinkState) {
+    if (s === this.state) return;
+    this.state = s;
+    this.st.forEach((f) => f(s));
+  }
+  push(m: BrowserMessage) {
+    this.msg.forEach((f) => f(m));
+  }
+  /** The PC answered: open, then ready and snapshot, as the browser host sends them. */
+  open(over: Partial<SnapshotMsg> = {}) {
+    this.set('open');
+    this.push({ type: 'ready', audio: 'on', visible: true, view: 'train' });
+    this.push(snapshot(over));
+  }
+}
+const snapshot = (over: Partial<SnapshotMsg> = {}): SnapshotMsg => ({ type: 'snapshot', state: 'IDLE', round: 0, rounds: 0, roundsDone: 0, label: 'Brake hold', allowed: { start: true }, ...over });
+
+function setup(over: { token?: string | null; grant?: Grant; scan?: Scan; http?: SessionDeps['http'] } = {}) {
+  const saved = { token: over.token === undefined ? TOKEN : over.token, name: null as string | null };
+  let status = 200;
+  let state = 'active';
+  const http = vi.fn<SessionDeps['http']>(over.http ?? (async (o) => (o.url.endsWith('/claim') ? { status: 200, data: { confirm: '0427' } } : { status, data: { state } })));
+  const lan = { check: vi.fn(async () => ({ state: over.grant ?? ('granted' as Grant) })), request: vi.fn(async () => ({ state: over.grant ?? ('granted' as Grant) })) };
+  const store = {
+    token: vi.fn(async () => saved.token),
+    setToken: vi.fn(async (t: string) => void (saved.token = t)),
+    clearToken: vi.fn(async () => void (saved.token = null)),
+    name: vi.fn(async () => saved.name),
+    setName: vi.fn(async (n: string) => void (saved.name = n)),
+  };
+  const deps = {
+    http, storage: store, scan: vi.fn(async (): Promise<Scan> => (over.scan === undefined ? { text: QR } : over.scan)), localNetwork: lan, keepAwake: vi.fn(),
+    WebSocket: FakeWS, createLink: (o: LinkOptions<'phone'>) => new FakeLink(o) as unknown as Link<'phone'>, appVersion: '1.2.3', defaultName: 'Pixel 7',
+  } satisfies SessionDeps;
+  const s = createSession(deps);
+  return { s, saved, deps, store, lan, http, server: (st: number, v = state) => ((status = st), (state = v)) };
+}
+async function connected(over: Partial<SnapshotMsg> = {}, opts: Parameters<typeof setup>[0] = {}) {
+  const t = setup(opts);
+  await t.s.start();
+  FakeWS.last().accept();
+  FakeLink.last().open(over);
+  expect(t.s.state.view).toBe('connected');
+  return t;
+}
+
+beforeEach(() => {
+  FakeWS.all = [];
+  FakeLink.all = [];
+  vi.useFakeTimers();
+  vi.spyOn(crypto.subtle, 'digest').mockResolvedValue(new ArrayBuffer(32));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('pairing', () => {
+  it('scan, confirm number, allowed: the token is saved and the phone connects', async () => {
+    const t = setup({ token: null });
+    await t.s.start();
+    expect(t.s.state).toEqual({ view: 'unpaired' });
+    t.server(200, 'pending');
+    const seen: unknown[] = [];
+    t.s.subscribe(() => seen.push(t.s.state));
+    t.s.scan();
+    await tick();
+    expect(seen).toContainEqual({ view: 'pairing', step: 'scan' });
+    expect(seen).toContainEqual({ view: 'pairing', step: 'claim' });
+    expect(t.s.state).toEqual({ view: 'pairing', step: 'waiting', confirm: '0427', offline: false });
+    expect(t.http.mock.calls[0]![0].data).toMatchObject({ code: CODE, deviceName: 'Pixel 7' });
+    expect(t.saved.token).toBeNull(); // nothing is stored before Allow
+    t.server(200, 'active');
+    await tick(1000);
+    expect(t.saved.token).toMatch(/^[\w-]{43}$/);
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+    expect(FakeWS.last().protocols[1]).toBe(`bearer.${t.saved.token}`);
+  });
+
+  it.each<[string, Scan, unknown]>([
+    ['a cancelled scan', null, { view: 'unpaired' }],
+    ['a foreign code', { text: 'https://example.com' }, { view: 'unpaired', problem: 'foreign' }],
+    ['no camera permission', { problem: 'camera' }, { view: 'unpaired', problem: 'camera' }],
+    ['a scanner error', { problem: 'scanner' }, { view: 'unpaired', problem: 'scanner' }],
+  ])('%s sends nothing', async (_n, scan, want) => {
+    const t = setup({ token: null, scan });
+    await t.s.start();
+    t.s.scan();
+    await tick();
+    expect(t.s.state).toEqual(want);
+    expect(t.http).not.toHaveBeenCalled();
+  });
+
+  it('shows why pairing ended', async () => {
+    const t = setup({ token: null });
+    await t.s.start();
+    t.server(200, 'denied');
+    t.s.scan();
+    await tick(1000);
+    expect(t.s.state).toEqual({ view: 'unpaired', problem: 'denied' });
+    expect(t.store.setToken).not.toHaveBeenCalled();
+  });
+
+  it('without a network, Retry continues with the same code and token', async () => {
+    const lost: SessionDeps['http'] = async () => Promise.reject(new Error('offline'));
+    const t = setup({ token: null, http: lost });
+    await t.s.start();
+    t.s.scan();
+    await tick(10_000);
+    expect(t.s.state).toEqual({ view: 'unpaired', problem: 'network' });
+    const first = t.http.mock.calls[0]![0].data;
+    t.http.mockClear();
+    t.s.retry();
+    await tick();
+    expect(t.http.mock.calls[0]![0].data).toEqual(first);
+    expect(t.deps.scan).toHaveBeenCalledTimes(1);
+  });
+
+  it('can be cancelled while waiting', async () => {
+    const t = setup({ token: null });
+    await t.s.start();
+    t.server(200, 'pending');
+    t.s.scan();
+    await tick(2000);
+    t.s.cancel();
+    expect(t.s.state).toEqual({ view: 'unpaired' });
+    t.server(200, 'active');
+    await tick(5000);
+    expect(t.s.state).toEqual({ view: 'unpaired' });
+    expect(t.saved.token).toBeNull();
+  });
+
+  it('says so when the token cannot be stored', async () => {
+    const t = setup({ token: null });
+    t.store.setToken.mockRejectedValue(new Error('keystore'));
+    await t.s.start();
+    t.s.scan();
+    await tick(1000);
+    expect(t.s.state).toEqual({ view: 'unpaired', problem: 'storage' });
+    expect(FakeWS.all).toHaveLength(0);
+  });
+
+  it('the device name is trimmed, kept, and sent at the next pairing', async () => {
+    const t = setup({ token: null });
+    await t.s.start();
+    expect(t.s.name).toBe('Pixel 7');
+    expect(await t.s.rename('\n')).toBe(false);
+    const changed = vi.fn();
+    t.s.subscribe(changed);
+    expect(await t.s.rename('  Rig phone ')).toBe(true);
+    expect(changed).toHaveBeenCalled();
+    expect(t.saved.name).toBe('Rig phone');
+    t.s.scan();
+    await tick();
+    expect(t.http.mock.calls[0]![0].data).toMatchObject({ deviceName: 'Rig phone' });
+  });
+});
+
+describe('local network permission', () => {
+  it('is asked before any connection', async () => {
+    const t = setup({ grant: 'denied' });
+    await t.s.start();
+    expect(t.lan.request).toHaveBeenCalled();
+    expect(t.s.state).toEqual({ view: 'permission' });
+    expect(FakeWS.all).toHaveLength(0);
+  });
+  it('a granted permission is not asked again', async () => {
+    const t = setup();
+    await t.s.start();
+    expect(t.lan.check).toHaveBeenCalled();
+    expect(t.lan.request).not.toHaveBeenCalled();
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+  });
+  it('continues by itself after it was allowed in Android settings, without a second prompt', async () => {
+    const t = setup({ grant: 'denied' });
+    await t.s.start();
+    t.s.setActive(false);
+    t.s.setActive(true);
+    await tick();
+    expect(t.lan.request).toHaveBeenCalledTimes(1);
+    expect(t.s.state).toEqual({ view: 'permission' });
+    t.lan.check.mockResolvedValue({ state: 'granted' });
+    t.s.setActive(false);
+    t.s.setActive(true);
+    await tick();
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+  });
+  it('tries anyway when the permission cannot be read', async () => {
+    const t = setup();
+    t.lan.check.mockRejectedValue(new Error('not implemented'));
+    await t.s.start();
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+  });
+  it('Retry asks again', async () => {
+    const t = setup({ grant: 'denied' });
+    await t.s.start();
+    t.lan.request.mockResolvedValue({ state: 'granted' });
+    t.s.retry();
+    await tick();
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+  });
+});
+
+describe('connecting', () => {
+  it('starts the link once the PC is online, and is connected after ready and snapshot', async () => {
+    const t = setup();
+    await t.s.start();
+    expect(FakeLink.all).toHaveLength(0);
+    FakeWS.last().accept();
+    const l = FakeLink.last();
+    expect(l.o).toMatchObject({ role: 'phone', appVersion: '1.2.3' });
+    expect(l.o.signal.up!()).toBe(true);
+    l.set('open');
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+    l.push({ type: 'ready', audio: 'locked', visible: true, view: 'main' });
+    l.push(snapshot());
+    expect(t.s.state).toEqual({ view: 'connected', ready: { type: 'ready', audio: 'locked', visible: true, view: 'main' }, snapshot: snapshot() });
+  });
+
+  it('says the PC is offline only after a moment, and connects when it appears', async () => {
+    const t = setup();
+    await t.s.start();
+    FakeWS.last().accept('offline');
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' }); // a page reload is a short gap
+    await tick(OFFLINE_GRACE_MS);
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'pc-offline' });
+    expect(FakeLink.all).toHaveLength(0);
+    FakeWS.last().push({ type: 'browser', state: 'online' });
+    expect(FakeLink.all).toHaveLength(1);
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+  });
+
+  it('unreachable: keeps trying, and Retry starts over at once', async () => {
+    const t = setup();
+    await t.s.start();
+    FakeWS.last().accept();
+    FakeLink.last().set('failed');
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'unreachable' });
+    expect(FakeLink.last().state).toBe('failed'); // the link itself retries
+    t.s.retry();
+    expect(FakeLink.all).toHaveLength(2);
+    expect(FakeLink.all[0]!.state).toBe('closed');
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+  });
+
+  it('says when the site is out of reach', async () => {
+    const t = setup({ http: async () => Promise.reject(new Error('offline')) });
+    await t.s.start();
+    FakeWS.last().drop();
+    await tick();
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'offline' });
+    const n = FakeWS.all.length;
+    t.s.retry();
+    expect(FakeWS.all).toHaveLength(n + 1);
+  });
+
+  it('gives each link its own epochs, so late signals of a replaced link are ignored', async () => {
+    const t = setup();
+    vi.spyOn(Math, 'random').mockReturnValueOnce(0.1).mockReturnValueOnce(0.2);
+    await t.s.start();
+    const ws = FakeWS.last();
+    ws.accept();
+    const a = FakeLink.last();
+    a.o.signal.send({ kind: 'offer', epoch: 1, sdp: 'a' });
+    t.s.retry();
+    const b = FakeLink.last();
+    const got = vi.fn();
+    b.o.signal.onMessage(got);
+    b.o.signal.send({ kind: 'offer', epoch: 1, sdp: 'b' });
+    const [ea, eb] = ws.sent.map((m) => m.epoch as number);
+    expect(ea).not.toBe(eb);
+    expect(Math.max(ea!, eb!)).toBeLessThan(1e9);
+    ws.push({ type: 'signal', epoch: ea, sdp: { type: 'answer', sdp: 'late' } });
+    ws.push({ type: 'signal', epoch: eb, sdp: { type: 'answer', sdp: 'x' } });
+    expect(got.mock.calls.map(([m]) => m.epoch === 1)).toEqual([false, true]);
+  });
+});
+
+describe('connected', () => {
+  it('an open LAN link survives a relay outage and the PC leaving the relay', async () => {
+    const t = await connected();
+    FakeWS.last().push({ type: 'browser', state: 'offline' });
+    await tick(OFFLINE_GRACE_MS);
+    expect(t.s.state.view).toBe('connected');
+    FakeWS.last().drop();
+    await tick(120_000);
+    expect(t.s.state.view).toBe('connected');
+    FakeWS.last().accept();
+    expect(FakeLink.all).toHaveLength(1);
+    expect(t.s.state.view).toBe('connected');
+  });
+
+  it('checks an open link when the PC comes back: a reloaded page knows nothing of the old one', async () => {
+    const t = await connected();
+    FakeLink.last().answers = false;
+    FakeWS.last().push({ type: 'browser', state: 'offline' });
+    FakeWS.last().push({ type: 'browser', state: 'online' });
+    await tick(ANSWER_MS);
+    expect(FakeLink.all).toHaveLength(2);
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+  });
+
+  it('a lost link shows connecting again, without stale state', async () => {
+    const t = await connected();
+    FakeLink.last().set('connecting');
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+    FakeLink.last().set('open');
+    expect(t.s.state.view).toBe('connecting'); // until the PC says how things are now
+  });
+
+  it('commands carry an id and resolve on the result', async () => {
+    const t = await connected();
+    const a = t.s.command('start');
+    const b = t.s.command('pause');
+    expect(await a).toBeNull();
+    expect(await b).toBeNull();
+    const [x, y] = FakeLink.last().sent as { id: string; cmd: string }[];
+    expect([x!.cmd, y!.cmd]).toEqual(['start', 'pause']);
+    expect(x!.id).not.toBe(y!.id);
+  });
+
+  it.each([
+    ['hidden', 'Bring the trainer tab to the front on your PC.'],
+    ['audio-locked', 'Click Enable sound on your PC.'],
+    ['not-allowed', 'Not available right now.'],
+    ['unsupported', 'Update the trainer site.'],
+    ['sink-error', "That didn't work on your PC."],
+    ['something-new', "That didn't work on your PC."],
+    [undefined, "That didn't work on your PC."],
+    ['duplicate', null], // the same command was just taken
+  ])('refused as %s', async (reason, text) => {
+    const t = await connected();
+    FakeLink.last().reply = { ok: false, reason };
+    expect(await t.s.command('start')).toBe(text);
+  });
+
+  it('no answer within 3 s, or no link', async () => {
+    const t = await connected();
+    FakeLink.last().answers = false;
+    let r: unknown;
+    void t.s.command('start').then((x) => (r = x));
+    await tick(ANSWER_MS - 1);
+    expect(r).toBeUndefined();
+    FakeLink.last().answers = true;
+    await tick(1);
+    expect(r).toBe('No answer from your PC.');
+    await tick(ANSWER_MS);
+    expect(FakeLink.all).toHaveLength(1); // it answered the check that follows a silence
+    FakeLink.last().answers = false;
+    const lost = t.s.command('start');
+    FakeLink.last().set('connecting');
+    expect(await lost).toBe('No answer from your PC.');
+    expect(await t.s.command('start')).toBe('No answer from your PC.');
+  });
+
+  it('reconnects when the PC stays silent after a command', async () => {
+    const t = await connected();
+    FakeLink.last().answers = false;
+    void t.s.command('pause');
+    await tick(2 * ANSWER_MS);
+    expect(FakeLink.all).toHaveLength(2);
+  });
+
+  it('keeps the screen awake only during a session with the app in front', async () => {
+    const t = await connected();
+    const awake = t.deps.keepAwake;
+    expect(awake).not.toHaveBeenCalled();
+    const say = (state: SnapshotMsg['state']) => FakeLink.last().push(snapshot({ state }));
+    say('PREPARE');
+    say('ACTIVE');
+    say('PAUSED');
+    expect(awake.mock.calls).toEqual([[true]]);
+    t.s.setActive(false);
+    expect(awake).toHaveBeenLastCalledWith(false);
+    t.s.setActive(true);
+    expect(awake).toHaveBeenLastCalledWith(true);
+    say('COMPLETE');
+    expect(awake).toHaveBeenLastCalledWith(false);
+    say('ACTIVE');
+    FakeLink.last().set('connecting');
+    expect(awake).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe('back in front', () => {
+  it('checks an open link and the relay at once', async () => {
+    const t = await connected();
+    t.s.setActive(false);
+    const { pings } = FakeWS.last();
+    t.s.setActive(true);
+    expect(FakeWS.last().pings).toBe(pings + 1);
+    expect(FakeLink.last().sent.at(-1)).toMatchObject({ type: 'op', kind: 'liveIdle', on: false });
+    await tick(ANSWER_MS);
+    expect(FakeLink.all).toHaveLength(1);
+    expect(t.s.state.view).toBe('connected');
+  });
+  it('replaces a link that died in the background', async () => {
+    const t = await connected();
+    FakeLink.last().answers = false;
+    t.s.setActive(false);
+    t.s.setActive(true);
+    await tick(ANSWER_MS);
+    expect(FakeLink.all).toHaveLength(2);
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+  });
+  it('drops a dead link even while the relay is down', async () => {
+    const t = await connected();
+    FakeLink.last().answers = false;
+    FakeWS.last().drop();
+    await tick();
+    t.s.setActive(true);
+    await tick(ANSWER_MS);
+    expect(t.s.state.view).toBe('connecting');
+  });
+  it('retries a missing link at once', async () => {
+    const t = setup();
+    await t.s.start();
+    FakeWS.last().accept();
+    FakeLink.last().set('failed');
+    t.s.setActive(true);
+    expect(FakeLink.all).toHaveLength(2);
+  });
+});
+
+describe('endings', () => {
+  it('revoked: the token goes and the phone says so', async () => {
+    const t = await connected();
+    FakeWS.last().drop(4003);
+    await tick();
+    expect(t.s.state).toEqual({ view: 'unpaired', problem: 'unpaired' });
+    expect(t.saved.token).toBeNull();
+    expect(FakeLink.last().state).toBe('closed');
+  });
+  it('a refused connection with 401 means unpaired', async () => {
+    const t = setup();
+    t.server(401);
+    await t.s.start();
+    FakeWS.last().drop();
+    await tick();
+    expect(t.s.state).toEqual({ view: 'unpaired', problem: 'unpaired' });
+  });
+  it('replaced by another copy: stops until the user takes over', async () => {
+    const t = await connected();
+    FakeWS.last().drop(4001);
+    await tick(600_000);
+    expect(t.s.state).toEqual({ view: 'replaced' });
+    expect(FakeWS.all).toHaveLength(1);
+    expect(t.saved.token).toBe(TOKEN);
+    t.s.setActive(true);
+    expect(FakeWS.all).toHaveLength(1);
+    t.s.retry();
+    await tick();
+    expect(FakeWS.all).toHaveLength(2);
+  });
+  it.each([[2, 'app'], [0, 'site']])('protocol major %i on the PC: update the %s', async (theirs, update) => {
+    const t = setup();
+    await t.s.start();
+    FakeWS.last().accept();
+    const l = FakeLink.last();
+    l.incompatible = theirs;
+    l.set('closed');
+    expect(t.s.state).toEqual({ view: 'incompatible', update });
+    FakeWS.last().push({ type: 'browser', state: 'online' }); // the PC reloaded
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+  });
+  it('Unpair deletes the token and stops everything', async () => {
+    const t = await connected();
+    expect(await t.s.unpair()).toBe(true);
+    expect(t.s.state).toEqual({ view: 'unpaired', problem: 'removed' });
+    expect(t.saved.token).toBeNull();
+    expect(FakeLink.last().state).toBe('closed');
+    expect(FakeWS.last().closed).toBe(1000);
+    await tick(600_000);
+    expect(FakeWS.all).toHaveLength(1);
+  });
+  it('a failed delete keeps the pairing and reports it', async () => {
+    const t = await connected();
+    t.store.clearToken.mockRejectedValue(new Error('keystore'));
+    expect(await t.s.unpair()).toBe(false);
+    expect(t.s.state.view).toBe('connected');
+  });
+});
