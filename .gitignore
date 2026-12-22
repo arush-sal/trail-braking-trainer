@@ -12,6 +12,7 @@ test-results/
 playwright-report/
 dist-release/
 .cloudflare/
+.wrangler/
 tools/voice/.cache/
 __pycache__/
 .wrangler/
