@@ -10,7 +10,7 @@ export async function scanQr(): Promise<Scan> {
       cancelButtonAccessibilityLabel: 'Cancel',
       torchButtonOnAccessibilityLabel: 'Torch on',
       torchButtonOffAccessibilityLabel: 'Torch off',
-      vibrateOnScan: false, // the app has no VIBRATE permission, so true would crash it
+      vibrateOnScan: true, // needs the manifest's VIBRATE permission; without it this crashes
       android: { scanningLibrary: CapacitorBarcodeScannerAndroidScanningLibrary.ZXING }, // Google's ML Kit is left out of the app (ADR 0022)
     });
     return { text: ScanResult };

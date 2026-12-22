@@ -104,6 +104,8 @@ h1:focus-visible { outline: none; } /* focused by script for screen readers; not
   mask: repeating-linear-gradient(90deg, var(--shade) 0 calc((100% + 5px) / var(--n) - 5px), transparent 0 calc((100% + 5px) / var(--n))); }
 .laps[data-fine] { mask: none; }
 
+/* The shared chip also has its own hidden text; here the status line beside it already says the stage. */
+.remote__stage .stage .sr-only { display: none; }
 .remote__keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); }
 .remote__keys .notice { grid-column: 1 / -1; font-size: 19px; }
 .key { flex-direction: row; flex-wrap: wrap; gap: var(--s2); min-width: 0; padding-inline: var(--s2); }
@@ -113,13 +115,12 @@ h1:focus-visible { outline: none; } /* focused by script for screen readers; not
 .key--sm { flex-direction: column; min-height: 76px; font-size: 16px; padding-inline: var(--s1); }
 .key--stop { flex-direction: column; min-height: 124px; font-size: 21px; color: var(--led-r); }
 .key--stop .key__icon { width: 30px; height: 30px; }
-.key--main { grid-column: span 2; min-height: 124px; font-size: clamp(28px, 8.6vw, 34px); gap: var(--s3); }
+.key--main { order: 1; grid-column: span 2; min-height: 124px; font-size: clamp(28px, 8.6vw, 34px); gap: var(--s3); }
 .key--main:only-of-type { grid-column: 1 / -1; }
 .key--main .key__icon { width: 40px; height: 40px; }
 /* Android's text size is large (Remote.tsx measures it): one control per line, the main one first */
 .remote__keys[data-large] .key { grid-column: 1 / -1; grid-row: auto; flex-flow: row; min-height: 64px; }
-.remote__keys[data-large] .key--main { order: -1; }
-.remote__keys[data-large] .notice { order: -2; }
+.remote__keys[data-large] .key--main { order: 0; }
 /* sent, and no answer yet: only shows when the PC is slow */
 .key.is-sent { opacity: .6; transition: opacity 150ms 300ms; }
 

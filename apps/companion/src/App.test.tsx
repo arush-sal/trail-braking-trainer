@@ -138,6 +138,11 @@ describe('Remote', () => {
     expect(title()).toBe('Brake release into steering');
     expect(screen.getByText('Round 3 of 8')).toBeTruthy();
   });
+  it('gives a screen reader the main control first', () => {
+    show(connected());
+    const names = within(screen.getByRole('group', { name: 'Controls' })).getAllByRole('button').map((b) => b.textContent);
+    expect(names).toEqual(['Pause', 'Retry round', 'Complete', 'Skip', 'Stop']);
+  });
 
   it.each<[string, Partial<SnapshotMsg>, string]>([
     ['idle', idle(), 'Start'],

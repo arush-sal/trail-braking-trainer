@@ -89,9 +89,10 @@ export function Remote({ ready, snapshot: s, command }: { ready: Ready; snapshot
       </div>
       <div className="remote__keys" role="group" aria-label="Controls" ref={keys}>
         <p className="notice" id="why" role="status" aria-label="Notice" data-tone={stage === 'SOURCE_LOST' && !refused ? 'err' : undefined}>{why}</p>
+        {/* The main control comes first for screen readers and switch access; CSS puts it under the thumb. */}
+        {key(primary, 'key--main')}
         {!over && SECONDARY.map((c) => key(c, 'key--sm'))}
         {!over && key('stop', 'key--stop')}
-        {key(primary, 'key--main')}
       </div>
       <div className="question">
         <Sheet title="Stop the session?" open={asking} onClose={() => setAsking(false)} side="bottom">

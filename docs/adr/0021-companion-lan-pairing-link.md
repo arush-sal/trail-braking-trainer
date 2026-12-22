@@ -1,6 +1,6 @@
 # 0021. Companion pairing link: LAN-only WebRTC with relay-Worker signaling
 
-- Status: accepted; relay, link and browser host implemented (Phase 3), relay deployed on 2026-12-23, no phone app yet. Phase 1 spike passed on an emulated Android, physical-phone run pending
+- Status: accepted; implemented on both ends (Phases 3 and 4), not deployed. The whole flow ran on an Android 17 emulator; physical-phone and real Wi-Fi runs pending
 - Date: 2026-12-22
 - Requirements: R-044, R-045, R-046
 
@@ -160,6 +160,11 @@ companion's.
 4. Approval is one conditional update: the code is claimed, unexpired and
    belongs to this browser. It activates exactly the claimed token hash.
 5. The token never appears in a server response.
+
+The phone can end it itself: Unpair, and Cancel while pairing, call
+`POST /api/pair/unpair` with the token, which deletes that device and revokes
+it at the relay. Without an answer the phone forgets the token anyway and says
+to also remove it from the account page on the PC.
 
 **Safeguards.**
 - Claim and status are rate-limited.

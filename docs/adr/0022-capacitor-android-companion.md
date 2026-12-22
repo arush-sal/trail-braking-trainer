@@ -150,8 +150,8 @@ Sources:
 - No cleartext traffic.
 - Permissions: `INTERNET`, `ACCESS_LOCAL_NETWORK`, `CAMERA`, and
   `ACCESS_NETWORK_STATE`, without which the WebView gets no network-change
-  events. `VIBRATE`, which the scanner library adds, is removed, so
-  `vibrateOnScan` must stay off.
+  events. `VIBRATE` (never prompts) gives a short tick when a control is
+  pressed or a code is read; without it the scanner's vibration would crash.
 - WebView debugging is on in debug builds only. Capacitor's logging is off in
   every build (`loggingBehavior: 'none'`): it prints plugin call data, which
   includes the device token.

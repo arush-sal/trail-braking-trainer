@@ -165,7 +165,7 @@ route (ADR 0021). The browser stays the single authority:
 
 Training history is browser-local IndexedDB (ADR 0023, implemented); the paired phone will read it over the link.
 
-**Implemented so far (not verified on devices; the relay is deployed, but no released site uses it yet):**
+**Implemented so far (not deployed, not verified on a physical phone):**
 the signaling relay (`apps/relay`, built by `cf build` in `deploy/relay/`;
 tested in local workerd and on Cloudflare) and the
 protocol and link modules in `apps/web/src/companion/`. `protocol.ts`
@@ -180,15 +180,16 @@ whenever it sees a non-LAN address; the browser side enforces this (it holds the
 data and usually sees the phone's address), and `lanVerified` says whether a LAN
 address was actually seen. `relaySignal.ts` maps link signals to relay messages
 for both ends. Tests: units with a fake RTCPeerConnection, one Chromium e2e with
-two contexts over real WebRTC on loopback (`tests/e2e/companion.spec.ts`), and
+two contexts over real WebRTC on loopback (`tests/e2e/companion.spec.ts`), one
+Chromium e2e of the whole product, the phone app's own build against the site with
+the real API, database and relay (`tests/e2e/companion-app.spec.ts`), and
 the main Worker's `/api/relay` against the relay in workerd
 (`apps/relay/test/integration.test.ts`).
 
-**Browser host (unit-tested with fakes only, not verified with a phone or on devices).**
+**Browser host (automated tests, and an Android 17 emulator; not verified with a physical phone).**
 `companion/host.ts` (`createCompanionHost`, made on first use by `services.companion()`; none without
-Web Locks). `App` does not start it: the account UI (ADR 0024) calls `start()` once `/api/me` says
-someone is signed in, `refresh()` after a pairing change and `stop()` on sign-out, so a visitor without
-an account makes no companion request (R-001). Until that UI exists, nothing runs it:
+Web Locks). `App` runs it from the account state (ADR 0024): signed in starts it or re-checks the phones,
+signed out or accounts off stops it, so a visitor without an account makes no companion request (R-001):
 
 - Start: `GET /api/devices`. 404 (accounts off), 401 (signed out) or no active device leaves it idle:
   no lock, no relay socket, no WebRTC. No usable answer: idle, and it asks again with backoff.
