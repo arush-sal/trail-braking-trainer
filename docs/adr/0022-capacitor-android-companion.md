@@ -31,9 +31,11 @@ The owner chose Capacitor.
 already covers it.
 
 **Stack.**
-- Capacitor 8.x, the current GA line. Capacitor 9 is not GA. Exact versions
-  are pinned when the work starts.
-- minSdk 26, which the official barcode scanner needs. targetSdk 36.
+- Capacitor 9.x. 9.0.0 went GA on 2026-11-30, and npm `latest` was 9.2.0 on
+  2026-12-22. Exact versions are pinned when the work starts.
+  `@capacitor/barcode-scanner` 4.x requires core 9.
+- minSdk 26 and compileSdk/targetSdk 37: the defaults in a Capacitor 9.2.0
+  Android project, built on kronos for the Phase 1 spike. JDK 21.
 - Vite + React 19, with an alias to `apps/web/src`.
 
 **Reuse from `apps/web`.**
@@ -103,7 +105,9 @@ microphone.
 
 ## Evidence / validation
 
-- None yet. Planned:
+- A Capacitor 9.2.0 debug APK builds on kronos (Temurin JDK 21, Android SDK
+  platform 36/37, Gradle 9.8.2); this is the Phase 1 spike, nothing more.
+- Planned:
   - Vitest screen tests with faked Capacitor scanner, HTTP and storage
     plugins.
   - The Gradle debug build plus lint in CI.

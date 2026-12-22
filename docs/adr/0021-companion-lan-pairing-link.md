@@ -34,8 +34,11 @@ meeting point. Three options were considered:
 - The relay is a separate Worker, `trail-braking-trainer-relay` (workspace
   `apps/relay`), with one Durable Object class `Relay`.
 - It has no public route (`workers_dev: false`, no domains).
-- The main Worker binds it as
-  `RELAY {class_name: 'Relay', script_name: 'trail-braking-trainer-relay'}`.
+- In `cf` config notation (`@cloudflare/config`), the relay declares
+  `exports: { Relay: exports.durableObject({ storage: 'sqlite' }) }`, and the
+  main Worker binds it as
+  `RELAY: bindings.durableObject({ worker: 'trail-braking-trainer-relay', exportName: 'Relay' })`.
+  There is no Wrangler-style migration tag.
 
 Why separate: Cloudflare does not generate version preview URLs for a Worker
 that implements a Durable Object class
@@ -58,6 +61,9 @@ route (owned by user-management, next to `apps/api/src/auth/verify.ts`):
   `X-Tbt-Browser`, `X-Tbt-Device` (phone) and `X-Tbt-Session` (browser), and
   forwards to `RELAY.get(idFromName(userId))`.
 - The 101 response selects only `tbt.companion.v1`.
+- `Sec-WebSocket-Protocol` carries a bearer token, so Workers logs, Logpush
+  and observability must never record that header, and no code logs request
+  headers on `/api/relay`.
 - The relay needs no D1, secrets or vars.
 
 **DO behaviour.**
@@ -85,7 +91,10 @@ route (owned by user-management, next to `apps/api/src/auth/verify.ts`):
 - The phone creates the offer and the browser answers.
 - One ordered, reliable data channel carries protocol `tbt.companion.v1`.
 - DTLS fingerprints travel over authenticated signaling, so the channel is
-  authenticated end to end.
+  authenticated end to end only as far as the signaling path is trusted. The
+  main Worker or the relay could swap fingerprints. Cloudflare and this code
+  are inside the trust boundary for signaling, not for data at rest; nothing
+  is stored.
 
 **LAN enforcement:**
 1. Both sides drop remote candidates, whether trickled or `a=candidate` lines
@@ -94,13 +103,26 @@ route (owned by user-management, next to `apps/api/src/auth/verify.ts`):
 2. After connecting, the selected candidate pair is read from `getStats`. If
    the remote address is visible and outside those ranges, the connection is
    closed.
-3. Known limit: a VPN that routes RFC 1918 space passes these checks.
-   Tailscale's 100.64/10 does not.
+3. Known limits:
+   - A VPN that routes RFC 1918 space passes these checks. Tailscale's
+     100.64/10 does not.
+   - `getStats` hides remote mDNS and peer-reflexive addresses. A loopback
+     test between two Chromium contexts reported an empty address for both
+     ends, so the selected-pair check often sees nothing. The candidate filter
+     plus `iceServers: []` is the real control. Phase 1 records what is
+     visible between PC Chrome and the Android WebView.
 
-**Framing.** Messages over 16 KB are chunked and reassembled, with an 8 MB
-cap and a timeout. Senders honour `bufferedAmount`. Session results carry up
-to 1000 display points per axis per round (`core/metrics` `MaxDisplayPoints`),
-which exceeds Chrome's SCTP message limit of about 256 KB.
+**Framing.**
+- Messages over 16 KB are chunked and reassembled, with an 8 MB cap and a
+  timeout. Senders honour `bufferedAmount`.
+- Chrome's SCTP `maxMessageSize` is 262144 bytes: in the loopback test, a
+  single 300 KB `send` threw a `TypeError`.
+- Results never travel as one message. `sessionResults` carries metrics only.
+  Each round's traces go as their own `roundTraces` message. A round holds up
+  to 1000 display points per axis (`core/metrics` `MaxDisplayPoints`).
+- `results(false)` strips only the full-resolution `traces`. The self-paced
+  `shape` series stays at full resolution, so the browser downsamples it to
+  `MaxDisplayPoints` before sending or saving it.
 
 **Failure.** The phone retries with backoff while its relay socket is up.
 After 15 s it shows "Can't reach your PC on this network". There is never a
@@ -120,9 +142,9 @@ companion's.
    and lasts 2 minutes.
 2. The phone generates a 32-byte device token and claims the code with
    `SHA-256(token)`.
-3. The phone and the browser both show the same 4-digit confirm number,
-   derived from the token hash and the code. The user checks that they match
-   and clicks Allow.
+3. The server stores a random 4-digit confirm number with the claimed code
+   and returns it to the phone; the browser shows the same number. The user
+   checks that they match and clicks Allow.
 4. Approval is one conditional update: the code is claimed, unexpired and
    belongs to this browser. It activates exactly the claimed token hash.
 5. The token never appears in a server response.
@@ -169,10 +191,10 @@ companion's.
   copy must cover it.
 - **Deploy.** The relay deploys before the main Worker in the
   approval-gated job, wired by deployment-engg into `scripts/deploy.sh` and
-  `release.yml`. The migration is tag `v1`, `new_sqlite_classes: ['Relay']`.
-  The `cf` CLI (1.1.0) handles Durable Object bindings with `script_name` and
-  `new_sqlite_classes` migrations; the exact config shape is confirmed when
-  the relay is built. First deploy is a one-time, owner-approved dark
+  `release.yml`.   The `cf` CLI (1.1.0, `@cloudflare/config`) models this as
+  `exports.durableObject({ storage: 'sqlite' })` on the relay and
+  `bindings.durableObject({ worker, exportName })` on the main Worker.
+  deployment-engg's throwaway `tbt-dev-*` spike confirms it live. First deploy is a one-time, owner-approved dark
   bootstrap. While `ACCOUNTS_ENABLED=false`, `/api/relay` returns 404.
 
 ## Evidence / validation

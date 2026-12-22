@@ -29,8 +29,10 @@ database `tbt.history.v1`.
 **Stores.**
 - `summaries`: list rows of id, end time, mode, drill label, rounds and key
   metrics.
-- `sessions`: the full `results(false)` payload per id (display traces only,
-  `docs/results-contract.md`).
+- `sessions`: the `results(false)` payload per id (`docs/results-contract.md`).
+  This drops the full-resolution `traces`, keeps the display traces, and
+  downsamples the self-paced `shape` series to `MaxDisplayPoints`, which
+  `results(false)` leaves at full resolution.
 - `meta`: the `enabled` flag.
 
 The flag is deliberately not in `tbt.setup.v1`. `parseSetup` rejects unknown

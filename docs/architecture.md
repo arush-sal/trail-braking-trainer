@@ -138,7 +138,14 @@ route (ADR 0021). The browser stays the single authority:
 
 - Phone commands enter the existing `createDispatcher` as source `phone`.
 - Setup operations go through one shared controller.
-- Snapshots, live values and results stream to the phone.
+- Snapshots (runner state plus per-command `allowed` flags), live values
+  and results (metrics, then one message per round) stream to the phone.
+- Every phone command or op gets a `result` reply.
+- The browser announces `ready` (audio unlocked, tab visible, current view)
+  and refuses Start or Resume while hidden or while audio is locked. A remote
+  Start switches the PC to Train.
+- Live values also stream while idle when the phone's Calibrate screen asks
+  (`liveIdle`).
 
 Training history moves to browser-local IndexedDB (ADR 0023). The paragraph
 above ("no storage of session telemetry or results") holds until that ships.

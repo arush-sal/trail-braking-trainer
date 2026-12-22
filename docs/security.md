@@ -191,11 +191,12 @@ when each phase ships.
 | Cross-site WebSocket hijacking on `/api/relay` | Browser path requires the session cookie and the exact site Origin. Phone path uses a bearer token in the subprotocol, never in the URL |
 | Forged internal identity headers | The main Worker strips client `X-Tbt-*` headers and `bearer.*` subprotocols. The relay Worker has no public route, only the binding |
 | Hostile or oversized messages from a paired phone | Strict validators on both ends (unknown fields rejected, sizes bounded), 16 KB signaling cap, 8 MB chunk-reassembly cap. Consent settings (network voices, voice commands, microphone) are browser-only |
-| Training data leaving the LAN | No STUN/TURN. LAN candidate filter (trickled and in-SDP) plus a selected-pair check. No cloud fallback. Known limit: a VPN routing RFC 1918 space passes |
+| Training data leaving the LAN | No STUN/TURN. LAN candidate filter (trickled and in-SDP). Selected-pair check where `getStats` shows an address (it often hides mDNS and peer-reflexive ones). No cloud fallback. Known limit: a VPN routing RFC 1918 space passes |
 | Revoked phone keeps a live peer-to-peer channel | Revoke hook closes relay sockets and tells the browser. The browser re-checks `GET /api/devices` with a hard 10-minute lease |
 | Two tabs fighting over the relay | One host tab via `navigator.locks`. A replaced socket closes with 4001 and does not reconnect |
 | Past results readable on a shared computer | History is browser-local, has an on/off switch and delete one/all, and is never uploaded |
-| Device token theft on the phone | Android Keystore-backed storage, `allowBackup=false`. The token never appears in a server response, because the phone generates it and sends only its SHA-256 |
+| Device token theft on the phone | Android Keystore-backed storage, `allowBackup=false`. The token never appears in a server response: the phone generates it and sends only its SHA-256 at claim. Status polling and the relay upgrade then send the token itself, over HTTPS/WSS only, and Workers logs never record `Authorization` or `Sec-WebSocket-Protocol` |
+| Signaling path swaps DTLS fingerprints (main Worker or relay compromised) | Accepted: signaling runs on this site's own Workers inside the trust boundary. Data at rest is never stored. A compromise would allow a man-in-the-middle on the LAN link, so the deploy chain (signed releases, owner-approved production) is the control |
 
 ## Known gaps
 

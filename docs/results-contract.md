@@ -3,7 +3,10 @@
 JSON returned by `tbtCore.api.results(includeFull)` (bridge: `results(includeFull = false)`) and consumed
 by the results UI. Today results live in memory only; once ADR 0023 ships, the
 `results(false)` payload is also kept in browser-local history (IndexedDB, never
-uploaded) and sent to a paired phone over the LAN link (ADR 0021). Go (`core/metrics`, `core/api`) produces it; TypeScript
+uploaded) and sent to a paired phone over the LAN link (ADR 0021). Note:
+`results(false)` drops only the full-resolution `traces`. The self-paced `shape`
+series stays at full resolution, so history and the link downsample it to
+`MaxDisplayPoints`. Go (`core/metrics`, `core/api`) produces it; TypeScript
 mirrors it in `apps/web/src/wasm/sessionBridge.ts`. Changes require updating
 both sides and this file. Formulas, ids and units: `docs/metric-definitions.md`.
 Only finished attempts are included (an open attempt appears when it ends).
