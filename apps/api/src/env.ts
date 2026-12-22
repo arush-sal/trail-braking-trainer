@@ -1,4 +1,6 @@
-// Bindings and config of the trail-braking-trainer Worker (ADR 0020). Secrets arrive with each
+import type { D1Database, DurableObjectNamespace } from '@cloudflare/workers-types';
+
+// Bindings and config of the trail-braking-trainer Worker (ADR 0020, ADR 0024). Secrets arrive with each
 // version upload (`cf ... --secrets-file`); a missing one makes its route answer 503, never succeed.
 
 /** Workers Rate Limiting binding (approximate, per Cloudflare location). */
@@ -17,4 +19,14 @@ export interface Env {
   FEEDBACK_TO?: string;
   /** Release version the Worker was built from (build-time var). */
   APP_VERSION?: string;
+
+  // Optional accounts (ADR 0024). Account routes 404 unless ACCOUNTS_MODE is hidden/on
+  // and the request origin is exactly SITE_ORIGIN.
+  /** Accounts database. Absent until deploy wiring adds it; account routes 404 without it. */
+  DB?: D1Database;
+  /** Companion relay Durable Object namespace (android-app's Worker, ADR 0021). */
+  RELAY?: DurableObjectNamespace;
+  /** Production origin, e.g. https://trail-braking-trainer.aru.sh. */
+  SITE_ORIGIN?: string;
+  ACCOUNTS_MODE?: 'off' | 'hidden' | 'on';
 }
