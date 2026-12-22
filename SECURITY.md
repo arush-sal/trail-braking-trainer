@@ -13,20 +13,23 @@ follow-up through the advisory. Fixes ship in a new signed release (`docs/releas
 
 ## Supported versions
 
-Only the latest release is supported. There is no stable release yet (pre-`v0.1.0`).
+Only the latest release is supported.
 
 ## Scope
 
-In scope: this repository's static web bundle (React/TypeScript and the Go WASM core), the
-`_headers` security headers, and the CI/release workflows.
+In scope: this repository's web bundle (React/TypeScript and the Go WASM core), the site's
+`/api/*` Worker (`apps/api`), the `_headers` security headers, and the CI/release workflows.
 
 Out of scope: the GT7 telemetry collector (a separate repository, which needs its own
 report), browser vendors' speech services, and Cloudflare or GitHub themselves.
 
 ## Design summary
 
-The app is a static bundle with no backend. Session telemetry stays in tab memory and is
-never stored or uploaded. Voice commands are opt-in, and the app warns that the browser may
-process audio remotely. The only network traffic is same-origin assets and a
-user-initiated WebSocket to the GT7 collector. Threat model, privacy review and header
+Training runs entirely in the browser and needs no server. Session telemetry and results stay
+in tab memory and are never uploaded by the app; device setup is saved in the browser's
+`localStorage`. The one server endpoint is `POST /api/feedback`, used only when a visitor sends
+the feedback form: the Worker mails the report through Mailgun and stores nothing. Other network
+traffic is same-origin assets, a user-initiated WebSocket to the GT7 collector, and, on the
+production site, Cloudflare Web Analytics (page-load metrics). Voice commands and network voices
+are opt-in, and the app warns that the browser may process audio or text remotely. Threat model, privacy review and header
 rationale: `docs/security.md`. To verify a release: README, "Verifying a release".

@@ -94,10 +94,10 @@ macOS, Edge, Firefox, Safari, GT7 with a live PS5) is unverified until a row exi
 | Sessions | Freeform and guided (preset catalog, plus a parameter drill editor with core-validated preview), rounds/rest/countdown, source-loss handling. Sessions of every drill type complete in e2e with the synthetic test driver (e2e builds only, ADR 0013). |
 | Metrics, graphs | Separate accuracy / smoothness / timing / consistency metrics (no combined score; formulas in `docs/metric-definitions.md`), desired-vs-actual graphs per channel, suggestions applied only on confirm. Thresholds are PROPOSED. Results stay in memory only. |
 | GT7 collector WebSocket | Consumes `gt7.inputs.v1` from gt7-telemetry-collector v0.3.0+ (ADR 0011). Tested against the collector's contract fixtures and a test collector server only; **not yet verified with a live PS5 from this app**. **GT7 steering is unavailable.** |
-| Feedback (R-038) | `/feedback` page posts to the site's Worker (`apps/api`, `/api/*` only; ADR 0020), which mails the developer via Mailgun. Rate-limited, honeypot, nothing stored. |
+| Feedback (R-038) | `/feedback` page posts to the site's Worker (`apps/api`, `/api/*` only; ADR 0020), built to mail the developer via Mailgun. Rate-limited, honeypot, nothing stored on the site. Real inbox delivery is not yet verified; it is checked on the v0.2.0 preview before going live. |
 | Phones (R-039) | The full site, plus one dismissible line saying training works best on a desktop with a wheel and pedals. Checked in phone emulation only; not tested on a real phone. |
 | Security, privacy, errors | CSP and security headers (`apps/web/public/_headers`), threat model and privacy review (`docs/security.md`), and a recovery path for every spec 8 failure. The production site loads Cloudflare Web Analytics (cookieless page-load metrics, no session data; ADR 0009). |
-| Release, SBOM, signing, deploy | Tag-driven release workflow: reproducible tarball, Syft SBOMs, Cosign + GitHub attestations, GitHub Release (`docs/release-process.md`). Deploy: Cloudflare Workers via the `cf` CLI at `trail-braking-trainer.aru.sh` (ADR 0008); from v0.2.0 the Worker code ships inside the signed bundle as prebuilt Build Output, previewed behind Cloudflare Access before approval (ADRs 0010, 0020). Every release since v0.1.0 is deployed through this pipeline. |
+| Release, SBOM, signing, deploy | Tag-driven release workflow: reproducible tarball, Syft SBOMs, Cosign + GitHub attestations, GitHub Release (`docs/release-process.md`). Deploy: Cloudflare Workers via the `cf` CLI at `trail-braking-trainer.aru.sh` (ADR 0008); from v0.2.0 the Worker code ships inside the signed bundle as prebuilt Build Output, previewed behind Cloudflare Access before approval (ADRs 0010, 0020). v0.1.0-v0.1.2 were signed and deployed by an earlier, one-step version of this workflow; the preview-then-promote path is new in v0.2.0. |
 
 Per-requirement status: `docs/requirements.md`. Hardware evidence:
 `docs/validation-log.md`.
@@ -111,7 +111,7 @@ Per-requirement status: `docs/requirements.md`. Hardware evidence:
 | Separate pedal and wheel devices | Supported by per-control device mapping. Unverified. |
 | GT7 brake and throttle via the collector | Run `gt7-collector --ps5=<ps5-ip> --rtps=none --ws-listen=127.0.0.1:8765 --ws-origin=<page origin>` (v0.3.0+), then connect from the GT7 panel. Unverified with a live PS5 from this app. |
 | GT7 steering | **Unavailable.** Evidence is inconclusive (`docs/research/gt7-steering-evidence.md`). The trainer never substitutes wheel angle or yaw. |
-| Spoken output | **Built-in voice** by default: the countdown, Go, alerts and other fixed lines are pre-rendered clips of a natural UK English female voice (Piper Cori, public domain; ADR 0015), played from this site's own files. Lines with numbers (round and session summaries) use the browser's speech voices: local voices by default; network voices (which may send spoken text, including your results, to the browser vendor) only after you explicitly allow them in Settings, Change speech. The automatic browser voice is UK English female (en-GB, chosen by name), whatever the browser language. Settings, Change speech, Voice also offers **System voice** (browser speech for everything) and **Screen reader** (no speech audio; lines go to your screen reader). Clip quality and playback are unverified on real devices. |
+| Spoken output | **Built-in voice** by default: the countdown, Go, alerts and other fixed lines are pre-rendered clips of a natural UK English female voice (Piper Cori, public domain; ADR 0015), played from this site's own files. Lines with numbers (round and session summaries) use the browser's speech voices: local voices by default; network voices (which may send spoken text, including your results, to the browser vendor) only after you explicitly allow them in Settings, Change speech. The automatic browser voice is UK English female (en-GB, chosen by name), whatever the browser language. Settings, Change speech, Voice also offers **System voice** (browser speech for everything) and **Screen reader** (no speech audio; lines go to your screen reader). The owner heard the countdown cues every round on one setup (Bose QC45 over Bluetooth, Ubuntu 24.04 with Chrome 159); other clips, devices and browsers are unverified. |
 | Voice commands | Only where the browser has SpeechRecognition (not Firefox). The browser may process audio remotely. Keys and buttons always work. |
 | Hidden or background tab | Not supported. Input and audio may be throttled. Keep the tab visible. |
 | HTTPS page to `ws://` collector | Browser-dependent (Chrome/Edge show a local-network permission prompt; Firefox normally allows loopback; Safari likely blocks and needs `wss://`). Untested; see `docs/input-protocol.md`. |
@@ -169,12 +169,13 @@ happened and what to do. The full list is in `docs/security.md`, "Error recovery
 
 ## Known limitations
 
-- No hardware, listening or real-browser evidence yet. All sound mappings, thresholds and
-  presets are PROPOSED.
+- Real-hardware and listening evidence covers only the setups under "Try it" (all Ubuntu 24.04 with Chrome 159).
+  Sound mappings, thresholds and presets are starting values, not tuned recommendations.
 - GT7: steering unavailable. Brake/throttle via collector v0.3.0 are unverified with a live PS5, an HTTPS page, LAN/`wss://` and Safari.
 - Background tabs are unsupported, and there is no native adapter.
 - Voice recognition depends on the browser and may be remote. It is not available offline.
-- There is no history, export or saved settings. Mappings and bindings reset on reload.
+- There is no saved history or export: results are gone on reload. Device setup (mappings, calibration,
+  keys, speech and sound settings) is saved in the browser until you use Forget saved setup.
 - Slow-input warning threshold (20 Hz) and source-loss timeout (250 ms) are PROPOSED.
 - Headless Firefox on the dev host ran synthetic test input slowly (~18 Hz). Real Firefox is unmeasured.
 
@@ -184,8 +185,10 @@ happened and what to do. The full list is in `docs/security.md`, "Error recovery
 the GT7 collector. The simulated MOCK input was removed from the app
 (ADR 0013); synthetic input exists only in automated tests.
 
-**Does it store my data?** No. Results stay in memory only and are gone on
-reload. The production site loads Cloudflare Web Analytics (cookieless
+**Does it store my data?** Your inputs and results stay in memory only and are
+gone on reload. Device setup is saved in your browser; Settings, Forget saved
+setup clears it. A feedback report you send is emailed to the developer and not
+stored on the site. The production site loads Cloudflare Web Analytics (cookieless
 page-load metrics, no session data; ADR 0009).
 
 **Why is there no GT7 steering?** The evidence is inconclusive

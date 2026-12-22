@@ -18,7 +18,7 @@ Ownership (spec 8): Go core owns drill/session determinism and metrics;
 TypeScript adapters own Gamepad/WebSocket/speech/audio; React owns views.
 `sessionBridge.ts` is the **single bridge facade**: React, audio and the
 command dispatcher read state from its `Snapshot` and events and never run
-their own session state machine. No backend, no storage of session
+their own session state machine. Training uses no backend and stores no session
 telemetry or results. Device setup alone is saved in `localStorage`
 (`app/setupStore.ts`, key `tbt.setup.v1`, ADR 0014). Target layout: spec section 9.
 

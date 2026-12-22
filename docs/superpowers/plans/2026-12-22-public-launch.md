@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Ship master plus a feedback page (backed by an `apps/api` Worker that mails the owner via Mailgun), a phone shell, public copy and sharing basics as signed release v0.2.0.
+**Goal:** Ship master plus a feedback page (backed by an `apps/api` Worker that mails the owner via Mailgun), a desktop hint for phones, public copy and sharing basics as signed release v0.2.0.
 
-**Architecture:** The existing static React + Go WASM site stays as is. A new dependency-free TypeScript Worker (`apps/api`) becomes the script of the existing `trail-braking-trainer` Worker and handles `/api/*` only (`run_worker_first`). The Worker is built once in the release job, signed inside the release tarball, and deployed with `cf ... --prebuilt` plus `--secrets-file`. `main.tsx` picks a light phone shell before the app mounts.
+**Architecture:** The existing static React + Go WASM site stays as is. A new dependency-free TypeScript Worker (`apps/api`) becomes the script of the existing `trail-braking-trainer` Worker and handles `/api/*` only (`run_worker_first`). The Worker is built once in the release job, signed inside the release tarball, and deployed with `cf ... --prebuilt` plus `--secrets-file`. Phones get the full site plus one dismissible `PhoneHint`.
 
 **Tech Stack:** TypeScript 7, React 19, Vite 8, Vitest 5, Playwright 1.66, `cf` CLI 1.1.0, Cloudflare Workers (Static Assets, Rate Limiting binding), Mailgun HTTP API, GitHub Actions.
 
