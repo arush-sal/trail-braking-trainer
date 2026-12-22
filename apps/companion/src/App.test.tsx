@@ -338,19 +338,21 @@ describe('second screen (R-048)', () => {
 
   it('shows the inputs of the drill, live, with the target', () => {
     const s = show(connected({ controls: ['brake', 'steering'] }));
-    expect(screen.getAllByRole('meter')).toHaveLength(2);
     s.feed({ type: 'live', b: 0.412, s: -0.2, t: 0.9, target: { b: 0.5 } });
+    expect(screen.getAllByRole('meter')).toHaveLength(2);
     expect(bar('Brake').getAttribute('aria-valuetext')).toBe('41%, target 50%');
     expect(bar('Steering').getAttribute('aria-valuetext')).toBe('-20%');
     expect(bar('Brake').textContent).toContain('41');
   });
   it('a missing reading says n/a, never 0; without any news from the PC it says nothing', () => {
     const s = show(connected({ controls: ['brake'] }));
-    expect(bar('Brake').getAttribute('aria-valuetext')).toBe('no reading');
-    expect(bar('Brake').textContent).not.toContain('n/a');
+    const none = () => screen.getByRole('img', { name: 'Brake, no reading' }); // a meter needs a number
+    expect(none().textContent).not.toContain('n/a');
     s.feed({ type: 'live', b: null, s: null, t: null });
-    expect(bar('Brake').textContent).toContain('n/a');
-    expect(bar('Brake').textContent).not.toMatch(/\d/);
+    expect(none().textContent).toContain('n/a');
+    expect(none().outerHTML).not.toMatch(/aria-value/);
+    expect(none().textContent).not.toMatch(/\d/);
+    expect(screen.queryByRole('meter')).toBeNull();
   });
   it('has no bars before or after a session', () => {
     const s = show(connected(idle()));

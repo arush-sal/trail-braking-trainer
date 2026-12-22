@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FRAME_MAX_BYTES, HIGH_WATER, QUEUE_MAX_BYTES, LOW_WATER, MESSAGE_MAX_BYTES, REASSEMBLY_TIMEOUT_MS, createReassembler, createSender, frames, type ChannelLike, type DropReason } from './framing';
+import { FRAME_MAX_BYTES, HIGH_WATER, QUEUE_MAX_BYTES, LOW_WATER, MESSAGE_MAX_BYTES, createReassembler, createSender, frames, type ChannelLike, type DropReason } from './framing';
 import { parseBrowserMessage, type ResultsSummary, type RoundSummary } from './protocol';
 import type { Metric, Trace } from '../wasm/sessionBridge';
 
@@ -146,9 +146,8 @@ describe('reassembler', () => {
   const setup = () => {
     const rx: string[] = [];
     const drops: DropReason[] = [];
-    let t = 0;
-    const r = createReassembler({ onMessage: (m) => rx.push(m), onDrop: (d) => drops.push(d), now: () => t });
-    return { r, rx, drops, at: (ms: number) => (t = ms) };
+    const r = createReassembler({ onMessage: (m) => rx.push(m), onDrop: (d) => drops.push(d) });
+    return { r, rx, drops };
   };
   const big = JSON.stringify({ p: 'z'.repeat(40_000) });
 
@@ -184,18 +183,17 @@ describe('reassembler', () => {
     expect(rx).toEqual([]);
   });
 
-  it('drops a partial message after 10 s without a chunk', () => {
-    const { r, rx, drops, at } = setup();
+  it('a stall in the middle of a message loses nothing, also when another message comes first after it', () => {
+    vi.useFakeTimers({ toFake: ['performance', 'Date', 'setTimeout'] });
+    const { r, rx, drops } = setup();
     const fs = frames(big, 1);
     r.push(fs[0]);
-    at(REASSEMBLY_TIMEOUT_MS - 1);
-    r.push(fs[1]); // progress resets the timer
-    at(2 * REASSEMBLY_TIMEOUT_MS);
-    r.push(msg('later'));
-    expect(drops).toEqual(['timeout']);
-    r.push(fs[2]);
-    expect(drops).toEqual(['timeout', 'malformed']);
-    expect(rx).toEqual([msg('later')]);
+    vi.advanceTimersByTime(3_600_000); // Android froze the app
+    r.push(msg('live'));
+    fs.slice(1).forEach((f) => r.push(f));
+    vi.useRealTimers();
+    expect(drops).toEqual([]);
+    expect(rx).toEqual([msg('live'), big]);
   });
 
   it('bounds concurrent partial messages (oldest dropped)', () => {

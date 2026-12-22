@@ -72,6 +72,8 @@ export type HostDeps = {
   values: () => Values;
   /** Whole seconds left in a countdown or a rest, else null. */
   seconds: () => number | null;
+  /** A number that changes with every session state change, also while no phone is there to see it. */
+  stage: () => number;
   /** The core's results(false) at this moment. */
   results: () => SessionResults | null;
   now?: () => number;
@@ -119,7 +121,7 @@ export function createCompanionHost(d: HostDeps) {
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let poll: ReturnType<typeof setInterval> | undefined;
   let liveTimer: ReturnType<typeof setInterval> | undefined;
-  let endedKey: string | null = null;
+  let endedAt = -1;
   let ended: Ended | null = null;
   let ping: ReturnType<typeof setInterval> | undefined;
   let lastPoll = 0;
@@ -436,16 +438,16 @@ export function createCompanionHost(d: HostDeps) {
     for (const p of peers.values()) if (p.link.state === 'open') p.link.send(m);
   }
 
-  /** Read from the core as the state changes, so results always belong to the state the phone was told. */
+  /** Read from the core once per state change, so results always belong to the state the phone was told. */
   function finished(): Ended | null {
-    const s = d.runner()?.getSnapshot();
-    const whole = s?.state === 'COMPLETE' || s?.state === 'ABORTED';
-    const key = s && (whole || s.state === 'REST') ? `${s.state}:${s.roundsDone}` : null;
-    if (key === endedKey) return ended;
-    endedKey = key;
+    const at = d.stage();
+    if (at === endedAt) return ended;
+    endedAt = at;
     ended = null;
+    const state = d.runner()?.getSnapshot().state;
+    const whole = state === 'COMPLETE' || state === 'ABORTED';
     try {
-      const r = key ? d.results() : null;
+      const r = whole || state === 'REST' ? d.results() : null;
       if (r && !r.error && r.rounds.length) ended = { id: crypto.randomUUID(), whole, results: compactResults(r) };
     } catch {
       // the core failed: the PC says so itself

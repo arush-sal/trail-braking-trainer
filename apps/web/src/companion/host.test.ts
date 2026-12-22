@@ -129,17 +129,21 @@ function env(o: { reply?: () => Promise<Response> | Response; locks?: ReturnType
   let values: Values = { brake: null, steering: null, throttle: null };
   let seconds: number | null = null;
   let results: SessionResults | null = null;
+  let stage = 0;
   const locks = o.locks ?? fakeLocks();
   const deps: HostDeps = {
     fetch, WebSocket: FakeWS, locks, createLink: fakeCreateLink, doc, win, relayUrl: 'wss://tbt.test/api/relay',
     runner: () => runner, dispatch, audio: () => audio, view: () => view, navigate, appVersion: 'v1.2.3',
-    values: () => values, seconds: () => seconds, results: () => results,
+    values: () => values, seconds: () => seconds, results: () => results, stage: () => stage,
   };
   const host = createCompanionHost(deps);
   return {
     host, fetch, doc, win, dispatch, navigate, locks, deps,
     setReply: (r: () => Promise<Response> | Response) => void (reply = r),
-    setSnap: (s: Partial<RunnerSnapshot>) => void (snap = { ...snap, ...s }),
+    setSnap: (s: Partial<RunnerSnapshot>) => {
+      if (s.state && s.state !== snap.state) stage++;
+      snap = { ...snap, ...s };
+    },
     setAllowed: (c: Command[]) => void (allowed = new Set(c)),
     setAudio: (a: 'on' | 'locked') => void (audio = a),
     setView: (v: string) => void (view = v),
@@ -597,6 +601,20 @@ describe('second screen (R-048)', () => {
     l.setState('connecting');
     l.setState('open');
     expect(of(l, 'sessionResults')).toHaveLength(2);
+  });
+  it('a session that ran while the phone was away is not mistaken for the one before it', async () => {
+    const { link: l, ...e } = await connected();
+    e.setResults(results([round(1)]));
+    e.setSnap({ state: 'COMPLETE', roundsDone: 1 });
+    await tick(POLL_MS);
+    l.setState('connecting');
+    e.setSnap({ state: 'ACTIVE' });
+    e.setSnap({ state: 'COMPLETE' }); // the same state and round count, between two looks
+    e.setResults(results([round(1, { durationMs: 7000 })]));
+    l.setState('open');
+    const [first, second] = of(l, 'sessionResults');
+    expect(second!.id).not.toBe(first!.id);
+    expect(second!.results.rounds[0]!.durationMs).toBe(7000);
   });
   it('a new session stops the traces of the last one', async () => {
     const { link: l, ...e } = await connected();

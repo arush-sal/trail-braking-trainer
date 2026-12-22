@@ -217,8 +217,9 @@ export function createSession(d: SessionDeps) {
           if (m.state !== 'REST') round = null;
           if (!OVER.includes(m.state)) results = null;
           break;
-        case 'roundResult': round = m.result; break;
-        case 'sessionResults': results = { id: m.id, results: { ...m.results, rounds: m.results.rounds.map((r) => ({ ...r, display: {} })) }, charts: 0 }; break;
+        // Large results can arrive after the snapshot of the next session: then they are not wanted any more.
+        case 'roundResult': if (snapshot?.state === 'REST') round = m.result; break;
+        case 'sessionResults': if (snapshot && OVER.includes(snapshot.state)) results = { id: m.id, results: { ...m.results, rounds: m.results.rounds.map((r) => ({ ...r, display: {} })) }, charts: 0 }; break;
         case 'roundTraces': {
           if (results?.id !== m.id || m.index !== results.charts || !results.results.rounds[m.index]) return;
           const rounds = results.results.rounds.with(m.index, { ...results.results.rounds[m.index]!, display: m.display, shape: m.shape });

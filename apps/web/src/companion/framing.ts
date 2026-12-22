@@ -9,8 +9,6 @@
 
 export const FRAME_MAX_BYTES = 16 * 1024;
 export const MESSAGE_MAX_BYTES = 8 * 1024 * 1024;
-/** A partial message with no new chunk for this long is dropped. */
-export const REASSEMBLY_TIMEOUT_MS = 10_000;
 export const MAX_PARTIALS = 4;
 /** Pause sending above HIGH_WATER buffered bytes; resume at bufferedamountlow (LOW_WATER). */
 export const HIGH_WATER = 1024 * 1024;
@@ -113,17 +111,16 @@ export function createSender(ch: ChannelLike, onFail: (err: unknown) => void) {
 }
 export type Sender = ReturnType<typeof createSender>;
 
-export type DropReason = 'malformed' | 'too-big' | 'timeout' | 'overflow';
-type Partial = { n: number; parts: string[]; bytes: number; at: number };
+export type DropReason = 'malformed' | 'too-big' | 'overflow';
+type Partial = { n: number; parts: string[]; bytes: number };
 
 /**
  * Turns frames back into message texts. Drops (and reports) non-string or oversize frames, unknown
- * envelopes, out-of-sequence chunks, messages over maxBytes, partials idle for
- * REASSEMBLY_TIMEOUT_MS (checked as frames arrive) and, beyond MAX_PARTIALS, the oldest partial.
+ * envelopes, out-of-sequence chunks, messages over maxBytes and, beyond MAX_PARTIALS, the oldest partial.
+ * Partials never expire: the channel is reliable, so after a stall (a frozen phone) the rest still comes.
  */
-export function createReassembler(o: { onMessage: (text: string) => void; onDrop?: (r: DropReason) => void; now?: () => number; maxBytes?: number }) {
+export function createReassembler(o: { onMessage: (text: string) => void; onDrop?: (r: DropReason) => void; maxBytes?: number }) {
   const maxBytes = o.maxBytes ?? MESSAGE_MAX_BYTES;
-  const now = o.now ?? (() => performance.now());
   const partials = new Map<string, Partial>();
   const drop = (r: DropReason, id?: string) => {
     if (id !== undefined) partials.delete(id);
@@ -131,8 +128,6 @@ export function createReassembler(o: { onMessage: (text: string) => void; onDrop
   };
   return {
     push(frame: unknown) {
-      const t = now();
-      for (const [id, p] of partials) if (t - p.at > REASSEMBLY_TIMEOUT_MS) drop('timeout', id);
       if (typeof frame !== 'string') return drop('malformed');
       const w = walk(frame, 0, FRAME_MAX_BYTES);
       if (w.end !== frame.length) return drop('malformed');
@@ -144,12 +139,11 @@ export function createReassembler(o: { onMessage: (text: string) => void; onDrop
       if (count < 2 || count > MAX_CHUNKS || idx !== (p?.parts.length ?? 0) || (p && p.n !== count)) return drop('malformed', p ? id : undefined);
       if (!p) {
         if (partials.size >= MAX_PARTIALS) drop('overflow', partials.keys().next().value);
-        partials.set(id, (p = { n: count, parts: [], bytes: 0, at: t }));
+        partials.set(id, (p = { n: count, parts: [], bytes: 0 }));
       }
       p.bytes += w.bytes - h[0].length;
       if (p.bytes > maxBytes) return drop('too-big', id);
       p.parts.push(frame.slice(h[0].length));
-      p.at = t;
       if (p.parts.length === p.n) {
         partials.delete(id);
         o.onMessage(p.parts.join(''));

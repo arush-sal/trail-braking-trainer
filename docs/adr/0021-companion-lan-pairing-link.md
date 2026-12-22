@@ -123,7 +123,9 @@ route (owned by user-management, next to `apps/api/src/auth/verify.ts`):
 
 **Framing.**
 - Messages over 16 KB are chunked and reassembled, with an 8 MB cap (256 KB
-  from the phone, which only sends commands and edits) and a timeout. Senders
+  from the phone, which only sends commands and edits). A half-received
+  message never expires: the channel is reliable, so after a stall the rest
+  still comes. Senders
   honour `bufferedAmount`, and close the link when 32 MB waits unsent.
 - Chrome's SCTP `maxMessageSize` is 262144 bytes: in the loopback test, a
   single 300 KB `send` threw a `TypeError`.

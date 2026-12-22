@@ -20,6 +20,7 @@ import { MAX_FRAME_GAP_MS, type InputFrame } from '../input/types';
 import type { SessionBridge, SessionEvent } from '../wasm/sessionBridge';
 import type { RunnerOptions, SessionRunner } from '../features/session/sessionRunner';
 import { INITIAL_CLOCK, restLeft, restMsOf, stageClock } from '../features/train/live';
+import { value } from '../features/train/trace';
 import type { TestDriver } from '../testing/driver';
 import { DEFAULT_GAIN } from '../audio/synth/mapping';
 import { TOGGLEABLE } from '../audio/speech/announcer';
@@ -307,14 +308,15 @@ export function createServices(o: ServicesOptions = {}) {
   // What a paired phone's second screen shows (R-048).
   let frame: InputFrame | null = null;
   let clock = INITIAL_CLOCK;
+  let stage = 0;
   let core: Partial<Pick<SessionBridge, 'results'>> | null = null;
-  const phoneFeed: Pick<HostDeps, 'values' | 'seconds' | 'results'> = {
+  const phoneFeed: Pick<HostDeps, 'values' | 'seconds' | 'stage' | 'results'> = {
     values: () => {
       const f = frame && performance.now() - frame.receivedMonoMs <= MAX_FRAME_GAP_MS ? frame : null;
-      const v = (a: 'brake' | 'steering' | 'throttle') => (f?.[a].available ? f[a].normalized : null);
-      return { brake: v('brake'), steering: v('steering'), throttle: v('throttle') };
+      return { brake: value(f, 'brake'), steering: value(f, 'steering'), throttle: value(f, 'throttle') };
     },
     seconds: () => clock.countdown ?? restLeft(clock, performance.now()),
+    stage: () => stage,
     results: () => core?.results?.() ?? null,
   };
 
@@ -352,10 +354,13 @@ export function createServices(o: ServicesOptions = {}) {
       core = bridge;
       const off = bridge.subscribe(({ events, snapshot }) => {
         keepAlive.setSession(snapshot.state);
-        for (const e of events) clock = stageClock(clock, e, restMsOf(runnerRef.current?.active?.config));
+        for (const e of events) {
+          if (e.kind === 'stateChanged') stage++;
+          clock = stageClock(clock, e, restMsOf(runnerRef.current?.active?.config));
+        }
         if (snapshot.state !== 'COUNTDOWN') clock = { ...clock, countdown: null };
       });
-      return () => { off(); keepAlive.setSession('IDLE'); clock = INITIAL_CLOCK; core = null; };
+      return () => { off(); keepAlive.setSession('IDLE'); clock = INITIAL_CLOCK; core = null; stage++; };
     },
   };
 }

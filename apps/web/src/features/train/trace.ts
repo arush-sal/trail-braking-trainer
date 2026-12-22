@@ -12,7 +12,8 @@ type Series = Record<Axis, (number | null)[]>;
 const series = (): Series => ({ brake: [], steering: [], throttle: [] });
 export type TracePoint = { t: number; actual: Record<Axis, number | null>; target: Record<Axis, number | null> };
 
-const value = (f: InputFrame | null, a: Axis) => (f && !f.quality.gap && !f.quality.stale && f[a].available ? f[a].normalized : null);
+/** A reading to show: null for a gap, a stale frame or a missing channel. */
+export const value = (f: InputFrame | null, a: Axis) => (f && !f.quality.gap && !f.quality.stale && f[a].available ? f[a].normalized : null);
 
 export function createTrace({ cap = 4096 } = {}) {
   const tr = {

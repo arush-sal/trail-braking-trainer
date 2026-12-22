@@ -20,7 +20,7 @@ export function PrivacyContent({ accounts }: { accounts: boolean }) {
     <div className="acct privacy">
       <section>
         <h2>Training</h2>
-        <p>Your inputs and results are never uploaded. Up to 200 finished sessions are kept in this browser, under History, until you delete them or newer ones replace them. You can turn History off. Your device setup is saved in this browser only.</p>
+        <p>Your inputs and results are never uploaded. Up to 200 finished sessions are kept in this browser, under History, until you delete them or newer ones replace them. You can turn History off. A paired phone shows the session you just finished: it gets it directly over your own network and does not keep it. Your device setup is saved in this browser only.</p>
       </section>
       {accounts && (
         <section>

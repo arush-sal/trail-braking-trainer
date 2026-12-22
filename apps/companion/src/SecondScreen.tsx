@@ -24,8 +24,10 @@ export function LiveBars({ live, controls }: { live: Session['live']; controls: 
         const at = (n: number) => (a === 'steering' ? (n + 1) / 2 : n); // place on the track, 0..1
         const style = { '--lo': Math.min(from, at(now ?? 0)), '--hi': Math.max(from, at(now ?? 0)), '--goal': at(goal ?? 0) } as CSSProperties;
         return (
-          <div key={a} className="bar" data-ch={a} style={style} role="meter" aria-label={name} aria-valuemin={a === 'steering' ? -100 : 0} aria-valuemax={100}
-            aria-valuenow={Math.round((now ?? 0) * 100)} aria-valuetext={now === null ? 'no reading' : show(a, now) + (goal === undefined ? '' : `, target ${show(a, goal)}`)}>
+          <div key={a} className="bar" data-ch={a} style={style} {...(now === null
+            ? { role: 'img', 'aria-label': `${name}, no reading` } // a meter always has a value, and 0 would be a lie
+            : { role: 'meter', 'aria-label': name, 'aria-valuemin': a === 'steering' ? -100 : 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(now * 100),
+              'aria-valuetext': show(a, now) + (goal === undefined ? '' : `, target ${show(a, goal)}`) })}>
             <span className={`ch ch--${k} ch--lg`} aria-hidden="true">{k.toUpperCase()}</span>
             <span className="bar__track" aria-hidden="true"><span className="bar__fill" />{goal !== undefined && <span className="bar__goal" />}</span>
             <span className="bar__v num" aria-hidden="true">{v && show(a, now)}</span>

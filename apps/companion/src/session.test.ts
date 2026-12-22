@@ -550,6 +550,9 @@ describe('second screen (R-048)', () => {
     expect(view(s).results!.results.rounds[1]!.display.brake!.t).toEqual([0]);
     l.push(snapshot({ state: 'PREPARE' }));
     expect(view(s).results).toBeNull();
+    l.push(all('r1')); // was still on its way when the next session started
+    l.push({ type: 'roundResult', result: summary(2) } as unknown as BrowserMessage);
+    expect([view(s).results, view(s).round]).toEqual([null, null]);
   });
 });
 
