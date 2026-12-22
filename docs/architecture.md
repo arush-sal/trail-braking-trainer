@@ -170,4 +170,6 @@ unless `ACCOUNTS_MODE` is `hidden` or `on`, the D1 binding exists, and the reque
 exactly `SITE_ORIGIN`. Training never touches this code; the trainer works logged out.
 `verify.ts` holds the only session and device-token checks (`authBrowser`, `authPhone`), which
 `/api/relay` uses before forwarding to the companion relay (ADR 0021). Tests call
-`handle(req, env, routes)` in Node against a real D1 from Miniflare (`src/test/d1.ts`).
+`handle(req, env, routes)` in Node against a real D1 from Miniflare (`src/test/d1.ts`). Account
+code brings the Worker's runtime dependencies: `jose` (Google ID tokens) and
+`@simplewebauthn/server` (passkeys); feedback itself stays dependency-free.
