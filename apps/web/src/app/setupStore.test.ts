@@ -174,7 +174,7 @@ it('guard: no other source file uses browser storage', () => {
     }
   };
   walk(root);
-  expect(hits).toEqual(['app/setupStore.ts']);
+  expect(hits.sort()).toEqual(['app/setupStore.ts', 'features/account/client.ts']); // the second: one signed-in marker, ADR 0024
 });
 
 describe('keepAwake (optional key)', () => {

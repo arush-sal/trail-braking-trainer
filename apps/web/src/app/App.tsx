@@ -19,7 +19,7 @@ import { kindFrom } from '../features/feedback/client';
 import { AccountView } from '../features/account/AccountView';
 import { EmailView } from '../features/account/EmailView';
 import { PairNotice, PrivacyContent } from '../features/account/pages';
-import { createAccount, useAccount } from '../features/account/client';
+import { ACCOUNTS_PUBLIC, createAccount, headerLabel, useAccount } from '../features/account/client';
 import { PhoneHint } from '../phone/PhoneHint';
 import { GuideContent, HistoryEmpty, Link, MainContent } from './views';
 import { Button, Sheet } from '../ui/components';
@@ -119,7 +119,6 @@ export function App() {
   const [svc] = useState(() => createServices());
   const [account] = useState(() => createAccount());
   const acct = useAccount(account);
-  useEffect(() => { void account.refresh(); }, [account]);
   const [source, setSource] = useState<SourceKind>(svc.setup.source); // restored from the saved setup
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -127,6 +126,7 @@ export function App() {
   const [view, setView] = useState<View | null>(null);
   const [session, setSession] = useState<{ runner: SessionRunner; bridge: SessionBridge } | null>(null);
   const path = usePath();
+  useEffect(() => account.load(path.startsWith('/account')), [account, path]);
   const search = useSearch();
   // A cold load of e.g. /guide#privacy: the app mounts after a dynamic import, so scroll once it has.
   useEffect(() => { if (location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView()); }, []);
@@ -254,8 +254,7 @@ export function App() {
   const coreStatus = useMemo(() => <WasmStatus />, []);
   const closeMenu = () => setMenuOpen(false);
   const pill = <SourcePill source={source} live={view?.live ?? false} />;
-  // Nothing while accounts are off or not announced yet (ADR 0024).
-  const accountLabel = acct.status === 'signedIn' ? 'Account' : acct.status === 'signedOut' && !acct.hidden ? 'Sign in' : null;
+  const accountLabel = headerLabel(acct);
 
   return (
     <GamepadHost active={source === 'gamepad'} onFrame={onFrame} onPads={onPads} saved={svc.setup.saved?.mappings} onMappings={svc.setup.setMappings}>
@@ -366,7 +365,7 @@ export function App() {
         </View>
 
         <View at="/privacy" path={path} title="Privacy">
-          <PrivacyContent accounts={acct.status === 'signedIn' || acct.status === 'signedOut'} />
+          <PrivacyContent accounts={ACCOUNTS_PUBLIC || acct.status === 'signedIn' || acct.status === 'signedOut'} />
         </View>
       </main>
       <footer className="foot">

@@ -95,8 +95,10 @@ refuses an upload without them. The key is only ever sent to `api.mailgun.net` o
 Status: accepted 2026-12-22. The API core (sessions, gate, `/api/me`, sign-out, relay entry) and the
 email-link, Google and passkey sign-in, pairing, device and account management and the retention
 job are in `apps/api/src/auth/` but **not deployed**, and `ACCOUNTS_MODE` defaults to off. The web
-pages (`/account`, `/account/email`, `/pair`, `/privacy`) are built too. Every page load asks
-`GET /api/me` whether accounts are on; it sends no training data. `main.tsx` removes a sign-in
+pages (`/account`, `/account/email`, `/pair`, `/privacy`) are built too. The site calls
+`GET /api/me` only on `/account*`, or when the `localStorage` marker `tbt.account.v1` (value `1`,
+set at sign-in, cleared at sign-out) says someone signed in here before, so an ordinary visit makes
+no Worker request. `main.tsx` removes a sign-in
 token or pairing code from the address before the app renders. Everything above describes the deployed site. This section is the threat model that the accounts work (R-040..R-043,
 `docs/superpowers/specs/2026-12-22-user-accounts-design.md`) is built and tested against. Each
 part moves into the main tables as it ships.

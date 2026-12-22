@@ -45,10 +45,9 @@ test('email link: sign in, stay signed in after a reload, sign out; no CSP or sc
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) errors.push(m.text()); });
-  await page.goto(stack.origin);
-  await page.getByRole('link', { name: 'Sign in' }).click();
   await signIn(page);
-  await page.reload();
+  await page.goto(stack.origin); // signed in here before, so any page knows the account
+  await page.getByRole('banner').getByRole('link', { name: 'Account' }).click();
   await expect(page.getByText('driver@example.com', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('link', { name: 'Continue with Google' })).toBeVisible();

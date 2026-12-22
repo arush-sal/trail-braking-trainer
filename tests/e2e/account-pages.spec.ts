@@ -15,15 +15,29 @@ test('accounts off: no Sign in link, training works, /account says so', async ({
   await expect(page.getByText("Accounts aren't available yet.")).toBeVisible();
 });
 
-test('hidden mode serves /account but the header does not announce it; public mode does', async ({ page }) => {
+test('hidden mode serves /account, but nothing announces it', async ({ page }) => {
   await me(page, 401, { error: 'signed_out', mode: 'hidden' });
   await page.goto('/account');
   await expect(page.getByRole('link', { name: 'Continue with Google' })).toBeVisible();
   await expect(header(page).getByRole('link', { name: 'Sign in' })).toHaveCount(0);
-  await page.unroute('**/api/me');
-  await me(page, 401, { error: 'signed_out', mode: 'on' });
+});
+
+test('an ordinary visit makes no /api request; a browser that signed in before asks once', async ({ page }) => {
+  const calls: string[] = [];
+  page.on('request', (r) => { const p = new URL(r.url()).pathname; if (p.startsWith('/api')) calls.push(p); });
+  await me(page, 200, { email: 'driver@example.com', passkeys: [], browsers: [] });
+  for (const path of ['/', '/device', '/train', '/history', '/guide', '/feedback', '/pair', '/privacy']) {
+    await page.goto(path);
+    await expect(page.locator('main > .view:not([hidden]) > h1')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+  }
+  expect(calls).toEqual([]);
+  await page.goto('/account');
+  await expect(page.getByText('driver@example.com', { exact: true })).toBeVisible();
+  calls.length = 0;
   await page.goto('/');
-  await expect(header(page).getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByTestId('brand-mark')).toBeVisible();
+  await expect.poll(() => calls).toEqual(['/api/me']);
 });
 
 test('a pairing QR opened by a camera shows the app link and drops the code from the address', async ({ page }) => {
@@ -33,22 +47,22 @@ test('a pairing QR opened by a camera shows the app link and drops the code from
 });
 
 test('the footer opens Privacy; no account page scrolls sideways on a phone', async ({ page }) => {
-  await me(page, 401, { error: 'signed_out', mode: 'on' });
+  await me(page, 200, { email: 'a-rather-long-address@example-racing-team.com', passkeys: [], browsers: [] });
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Menu' }).click();
-  await expect(page.getByRole('navigation', { name: 'Views (menu)' }).getByRole('link', { name: 'Sign in' })).toBeVisible();
-  await page.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'Privacy' }).click();
   await expect(page).toHaveURL(/\/privacy$/);
-  await expect(page.getByRole('heading', { name: 'If you make an account' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Training' })).toBeVisible();
+  await page.goto('/account');
+  await expect(page.getByText(/a-rather-long/).first()).toBeVisible();
   for (const path of ['/account', '/account/email', '/pair', '/privacy']) {
-    const loaded = page.waitForResponse('**/api/me');
     await page.goto(path);
-    await loaded;
-    // The Menu sheet carries Sign in here; in the header it would push Menu off the screen.
+    // Signed in, the Menu sheet carries Account; in the header it would push Menu off the screen.
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await expect(page.getByRole('navigation', { name: 'Views (menu)' }).getByRole('link', { name: 'Account' })).toBeVisible();
+    await page.getByRole('button', { name: 'Close' }).click();
     await expect(header(page).getByRole('button', { name: 'Menu' })).toBeInViewport({ ratio: 1 });
-    await expect(header(page).getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+    await expect(header(page).getByRole('link', { name: 'Account' })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), path).toBeLessThanOrEqual(0);
   }
 });
