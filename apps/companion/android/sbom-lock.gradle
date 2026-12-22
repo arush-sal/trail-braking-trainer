@@ -1,0 +1,7 @@
+// Init script for `make android-sbom` only: lists every library in the release app as a lock file, which
+// Syft can read. The build itself uses no lock file.
+allprojects {
+    configurations.configureEach {
+        if (name == 'releaseRuntimeClasspath') resolutionStrategy.activateDependencyLocking()
+    }
+}

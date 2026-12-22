@@ -11,6 +11,7 @@ E2E_PROJECT ?= chromium
 RELEASE_DIR := dist-release
 BUILD_OUTPUT := deploy/.cloudflare/output/v1
 RELAY_OUTPUT := deploy/relay/.cloudflare/output/v1
+APK_OUTPUT := apps/companion/android/app/build/outputs/apk
 REL_VERSION = $(patsubst v%,%,$(VERSION))
 REL_NAME = trail-braking-trainer_$(REL_VERSION)
 SYFT_SKIP := $(foreach d,.git .worktrees node_modules **/node_modules apps/web/dist apps/web/dist-e2e \
@@ -18,7 +19,7 @@ SYFT_SKIP := $(foreach d,.git .worktrees node_modules **/node_modules apps/web/d
 export SYFT_CHECK_FOR_APP_UPDATE := false
 
 .PHONY: help setup dev test lint build security clean \
-	test-e2e test-wasm perf sbom verify-dist package test-release test-dist scan-dist voice android
+	test-e2e test-wasm perf sbom verify-dist package test-release test-dist scan-dist voice android android-sbom
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -66,12 +67,25 @@ security: ## govulncheck, OSV-Scanner, Trivy fs, zizmor (tools must be on PATH)
 	trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1 .
 	zizmor --persona=regular .github/workflows
 
-android: ## Companion debug APK, unsigned minified release, unit tests and lint (JDK 21, ANDROID_HOME; ADR 0022) -> apps/companion/android/app/build/outputs/apk/debug
+android: ## Companion debug APK, unsigned minified release, unit tests, lint and signing checks (JDK 21, ANDROID_HOME; ADR 0022) -> apps/companion/android/app/build/outputs/apk/debug
 	npm run sync -w apps/companion
 	@! grep -rlF -f <(sed '/^#/d;/^$$/d' scripts/test-only-markers.txt) -e __tbtScan -e tbt-dev-token-store apps/companion/dist \
 		|| { echo "the app bundle contains test-only code" >&2; exit 1; }
 	echo '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  apps/companion/android/gradle/wrapper/gradle-wrapper.jar' | sha256sum -c - # gradle-9.9.4-wrapper.jar.sha256 on services.gradle.org
 	cd apps/companion/android && ./gradlew assembleDebug assembleRelease testDebugUnitTest lintDebug
+	scripts/test-sign-apk.sh $(APK_OUTPUT)/release/app-release-unsigned.apk $(APK_OUTPUT)/debug/app-debug.apk
+
+APK_SBOM := apps/companion/android/app/build/sbom
+android-sbom: ## Syft SPDX JSON of the phone app in dist-release/: libraries in the release build + npm production deps; blocking Trivy scan
+	cd apps/companion/android && ./gradlew -q -I sbom-lock.gradle :app:dependencies --configuration releaseRuntimeClasspath --write-locks >/dev/null
+	mkdir -p $(RELEASE_DIR) $(APK_SBOM)
+	mv apps/companion/android/app/gradle.lockfile $(APK_SBOM)/
+	cp package-lock.json $(APK_SBOM)/
+	syft scan dir:$(APK_SBOM) -q --source-name trail-braking-trainer-android --source-version $(REL_VERSION) \
+		-o spdx-json=$(RELEASE_DIR)/$(REL_NAME)_android.spdx.json
+	jq -e '[.packages[].externalRefs[]?.referenceLocator] | (any(startswith("pkg:maven/com.google.zxing/core@")) and any(startswith("pkg:npm/%40capacitor/core@")))' \
+		$(RELEASE_DIR)/$(REL_NAME)_android.spdx.json >/dev/null || { echo "the Android SBOM lacks Android or npm components" >&2; exit 1; }
+	trivy sbom --severity HIGH,CRITICAL --exit-code 1 $(RELEASE_DIR)/$(REL_NAME)_android.spdx.json
 
 clean: ## Remove build outputs
 	rm -rf apps/web/dist apps/web/dist-e2e $(WASM_OUT) $(RELEASE_DIR) deploy/.cloudflare deploy/relay/.cloudflare
