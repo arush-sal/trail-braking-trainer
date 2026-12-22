@@ -188,6 +188,14 @@ function SignedIn({ me, account }: { me: Me; account: Account }) {
 export function AccountView({ account, search }: { account: Account; search: string }) {
   const state = useAccount(account);
   if (state.status === 'loading') return <p role="status" className="hint">Loading...</p>;
+  if (state.status === 'error') {
+    return (
+      <div className="acct__signin">
+        <p role="alert" className="lede">{OFFLINE}</p>
+        <div><Button variant="primary" onClick={() => void account.refresh()}>Try again</Button></div>
+      </div>
+    );
+  }
   if (state.status === 'off') return <p className="lede">Accounts aren't available yet. Training doesn't need one.</p>;
   return state.status === 'signedIn' ? <SignedIn me={state.me} account={account} /> : <SignIn account={account} search={search} />;
 }

@@ -18,14 +18,13 @@ describe('createAccount', () => {
     expect(a.get()).toEqual(state);
   });
 
-  it('a network failure is off at first, but never signs a loaded account out', async () => {
-    const f = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('down')).mockResolvedValueOnce(json(200, me)).mockRejectedValueOnce(new TypeError('down'));
+  it('a failed first load is an error to retry, not "off"; a later failure never signs anyone out', async () => {
+    const f = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('down')).mockResolvedValueOnce(json(500, {})).mockResolvedValueOnce(json(200, me)).mockRejectedValueOnce(new TypeError('down')).mockResolvedValueOnce(json(503, {}));
     const a = createAccount(f);
-    await a.refresh();
-    expect(a.get()).toEqual({ status: 'off' });
-    await a.refresh();
-    await a.refresh();
-    expect(a.get()).toEqual({ status: 'signedIn', me });
+    for (const status of ['error', 'error', 'signedIn', 'signedIn', 'signedIn']) {
+      await a.refresh();
+      expect(a.get().status).toBe(status);
+    }
   });
 
   it('an older refresh never overwrites a newer one', async () => {

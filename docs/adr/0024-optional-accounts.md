@@ -72,8 +72,12 @@ on `/api/*`. Accounts build on that same Worker.
   is in `docs/security.md`.
 - New outside processors: Mailgun (sign-in mail) and Google (when chosen).
   They are disclosed on `/privacy`, along with the contact `tbt-admin@aru.sh`.
-- Migrations are expand-only, because preview uploads share production
-  bindings.
+- The production database changes only after the owner approves a release
+  (owner decision, 2026-12-22, in line with ADR 0010). Previews use a separate,
+  empty preview database. Migrations stay expand-only, so old code keeps
+  working during promotion and after a rollback.
+- Cron triggers are not applied by promoting a version, so the approved job
+  must deploy them; the one-year retention depends on it.
 - Owner tasks before go-live:
   - A Google OAuth web client with redirect
     `https://trail-braking-trainer.aru.sh/api/auth/google/callback`.

@@ -26,9 +26,12 @@ tests, and point sign-in at another identity provider.
   in deploy.sh's `secrets_file()` list and in the release and rollback job env in one change, after
   the owner has stored them in both GitHub environments.
 - Turn off automatic resource provisioning: the owner creates the database.
-- Migrations: `cf d1 migrations apply <database-id> --dir apps/api/migrations`, **before** the version
-  upload, and ship the files in the signed release. Preview versions share production's database, so
-  every migration after the first must only add things that old code can ignore.
+- Two databases (owner decision, 2026-12-22: production changes only after approval, ADR 0010). The
+  preview job migrates and binds an empty preview database. The approved job migrates the production
+  database, then deploys a version bound to it.
+- Migrations: `cf d1 migrations apply <database-id> --dir apps/api/migrations`, with the files shipped
+  in the signed release. The previous version serves until promotion finishes, and a rollback runs old
+  code on the new tables, so migrations only add things that old code can ignore.
 - Rolling back to a release without accounts leaves the tables in place, and drops the cron.
 - Deploy the relay Worker before the main one, because the `RELAY` binding needs it to exist.
 - Release previews cannot test sign-in: account routes answer only on `SITE_ORIGIN`.
@@ -42,7 +45,8 @@ tests, and point sign-in at another identity provider.
    listed test users can sign in.
 2. **Secrets:** store the client id and secret as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the GitHub
    `preview` and `production` environments.
-3. **Database:** create a D1 database named `trail-braking-trainer-accounts`, and pass on its id.
+3. **Databases:** create two D1 databases, `trail-braking-trainer-accounts` and
+   `trail-braking-trainer-accounts-preview`, and pass on both ids.
    The deploy token needs Account > D1 > Edit.
 4. **Analytics:** in Cloudflare Web Analytics, open Manage site > Advanced options > Add rule, and exclude
    `/account*` and `/pair*`.

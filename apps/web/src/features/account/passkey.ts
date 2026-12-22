@@ -12,7 +12,19 @@ export const passkeysSupported = (): boolean => !!helpers()?.parseCreationOption
 /** `cancelled`: the visitor closed the prompt, which is not an error. */
 export type PasskeyResult = Reply | 'cancelled';
 
+let running = false; // both ceremonies share one server challenge, so never two at once
+
 async function ceremony(api: AccountApi, path: string, prompt: (o: unknown) => Promise<Credential | null>): Promise<PasskeyResult> {
+  if (running) return 'cancelled';
+  running = true;
+  try {
+    return await steps(api, path, prompt);
+  } finally {
+    running = false;
+  }
+}
+
+async function steps(api: AccountApi, path: string, prompt: (o: unknown) => Promise<Credential | null>): Promise<PasskeyResult> {
   const options = await api.post(`${path}/options`);
   if (options.status !== 200) return options;
   let credential: Credential | null;
