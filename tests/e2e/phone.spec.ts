@@ -18,6 +18,8 @@ test.describe('phone', () => {
       await expect(page.getByRole('button', { name: 'Menu' })).toBeVisible(); // narrow screen: the nav lives in the menu
       await expect(page.getByRole('note').filter({ hasText: HINT })).toBeVisible();
     }
+    // Still on /feedback: the message box keeps room for several lines on touch screens.
+    expect((await page.getByRole('textbox', { name: 'Message' }).boundingBox())!.height).toBeGreaterThanOrEqual(140);
     await page.goto('/train');
     await page.getByRole('button', { name: 'Dismiss' }).click();
     await expect(page.getByText(HINT)).toHaveCount(0);
