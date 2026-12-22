@@ -148,6 +148,17 @@ own plan files once phase 2's harness exists.
 
 ## Phase 2: API Worker skeleton (branch `accounts-phase-2`, from the updated master)
 
+> **Executed as (2026-12-22):** built on deployment-engg's `apps/api` skeleton (exact-path route
+> table, `apiJson`, `handle(req, env, table)`). Differences from the tasks below:
+> - Account code lives in `src/auth/` (gate, crypto, cookies, session, verify, account, revoke,
+>   relay). `env.DB` is optional; `accountRoute()` 404s without it and gives handlers an
+>   `AccountEnv` with `DB` and `SITE_ORIGIN` checked.
+> - Tests import modules or call `handle()` in Node against a real D1 from Miniflare 5
+>   (`convertV4MiniflareOptions`), with no rolldown bundle and no relay-stub worker (a fake
+>   namespace object instead).
+> - `apiEmpty()` was added to `http.ts`. Sign-out returns 401 for a missing or foreign Origin and
+>   415 for non-JSON.
+
 **Prerequisite:** deployment-engg's `apps/api` skeleton is on master. Before you start,
 read its layout and use its names wherever these tasks overlap: package scripts,
 tsconfig, eslint, bundling, route table and API-header helper. Then drop those Create

@@ -93,6 +93,9 @@ out, and session results are never stored on the server.
 ## Design
 
 ### Runtime and layout
+- Routes match exact paths (the shared `apps/api` route table, ADR 0020). Ids travel in the
+  JSON body or a query string, never in the path. Every account route is wrapped by
+  `accountRoute()` (`src/auth/gate.ts`).
 - Shared Worker with the public-launch session (deployment-engg, v0.2.0, its ADR 0020,
   R-038 feedback, R-039 public-ready site): it creates the `apps/api` workspace skeleton
   (entry, `/api/*` route table, API-header helper, Mailgun client module) for
@@ -215,7 +218,7 @@ out, and session results are never stored on the server.
   `@simplewebauthn/server` verifies with expectedOrigin `SITE_ORIGIN`, rpID equal to its
   host, and `userVerification: 'required'`. The browser uses native
   `PublicKeyCredential.parse*OptionsFromJSON` and `toJSON()`, and the passkey option is
-  hidden when those are missing. `DELETE /api/auth/passkey/:id` (own rows, Origin +
+  hidden when those are missing. `POST /api/auth/passkey/remove {id}` (own rows, Origin +
   JSON) removes one from the Account view.
 
 ### Phone pairing (no app login)
@@ -226,8 +229,8 @@ out, and session results are never stored on the server.
    tokenHash}`. This creates a `pending` device, moves the code `open -> claimed`,
    stores `confirm` (4 random digits) on the code row, and returns `{confirm}`.
    Rate-limited per IP.
-3. The browser polls `GET /api/pair/{codeId}` at 1 Hz and shows "Allow <deviceName>?
-   Check the phone shows <confirm>". `POST /api/pair/{codeId}/approve|deny` is allowed
+3. The browser polls `GET /api/pair/poll?codeId=<id>` at 1 Hz and shows "Allow <deviceName>?
+   Check the phone shows <confirm>". `POST /api/pair/approve|deny {codeId}` is allowed
    only from the browser that started the code. It is one conditional UPDATE on
    `state='claimed' AND expires_at>now AND browser_id=?`, and moves the code to
    `approved` (device `active`) or `denied` (device `denied`).
@@ -256,11 +259,11 @@ out, and session results are never stored on the server.
 - QR payload format (agreed): `${SITE_ORIGIN}/pair#c=<43-char base64url code>`.
 
 ### Device list, revoke, delete
-- `DELETE /api/devices/phone/:id` (own rows) -> delete + revoke `{deviceId}`.
-- `DELETE /api/devices/browser/:id` ("Remove browser") -> delete the browser, which
+- `POST /api/devices/phone/remove {id}` (own rows) -> delete + revoke `{deviceId}`.
+- `POST /api/devices/browser/remove {id}` ("Remove browser") -> delete the browser, which
   cascades to its sessions, codes and phones, + revoke `{browserId}`. Removing the
   current browser clears its cookies.
-- `DELETE /api/account {email}` (typed confirmation + recent sign-in) -> delete the user
+- `POST /api/account/delete {email}` (typed confirmation + recent sign-in) -> delete the user
   (cascade) + `email_links` by email + revoke `{all: true}` + clear cookies.
 
 ### Web UI

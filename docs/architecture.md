@@ -162,3 +162,12 @@ route (ADR 0021). The browser stays the single authority:
 Training history moves to browser-local IndexedDB (ADR 0023). The paragraph
 above ("no storage of session telemetry or results") holds until that ships.
 
+## Optional accounts API (ADR 0024)
+
+`apps/api` is the Worker for `/api/*` (shared with the feedback endpoint, ADR 0020). Account
+routes live in `apps/api/src/auth/` and are each wrapped by `accountRoute()`: they answer 404
+unless `ACCOUNTS_MODE` is `hidden` or `on`, the D1 binding exists, and the request origin is
+exactly `SITE_ORIGIN`. Training never touches this code; the trainer works logged out.
+`verify.ts` holds the only session and device-token checks (`authBrowser`, `authPhone`), which
+`/api/relay` uses before forwarding to the companion relay (ADR 0021). Tests call
+`handle(req, env, routes)` in Node against a real D1 from Miniflare (`src/test/d1.ts`).
