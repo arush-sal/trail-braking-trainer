@@ -209,7 +209,8 @@ describe('App navigation', () => {
 
 describe('companion host (ADR 0021)', () => {
   const calls: string[] = [];
-  const sockets: { url: string; close: ReturnType<typeof vi.fn> }[] = [];
+  type FakeWs = { onmessage?: (e: { data: string }) => void };
+  const sockets: { url: string; close: ReturnType<typeof vi.fn>; ws: FakeWs }[] = [];
   let signedIn = true;
   const me = { email: 'a@b.test', passkeys: [], browsers: [] };
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -225,7 +226,7 @@ describe('companion host (ADR 0021)', () => {
     }));
     vi.stubGlobal('WebSocket', class {
       close = vi.fn();
-      constructor(url: string) { sockets.push({ url, close: this.close }); }
+      constructor(url: string) { sockets.push({ url, close: this.close, ws: this as FakeWs }); }
     });
     // The host exists only where Web Locks do (not in jsdom); this one is always free.
     Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_n: string, _o: unknown, cb: () => Promise<void>) => cb(), query: async () => ({ held: [], pending: [] }) } });
@@ -242,6 +243,15 @@ describe('companion host (ADR 0021)', () => {
     await act(async () => {});
     expect(calls.filter((u) => u.includes('/api/'))).toEqual([]);
     expect(relays()).toEqual([]);
+  });
+
+  it('a phone that unpairs itself leaves the Account page without a reload', async () => {
+    localStorage.setItem('tbt.account.v1', '1');
+    render(<App />);
+    await vi.waitFor(() => expect(relays()).toHaveLength(1));
+    const before = calls.filter((u) => u === '/api/me').length;
+    act(() => sockets.find((w) => w.url.endsWith('/api/relay'))!.ws.onmessage?.({ data: JSON.stringify({ type: 'revoked', deviceId: 'd1' }) }));
+    await vi.waitFor(() => expect(calls.filter((u) => u === '/api/me').length).toBe(before + 1));
   });
 
   it('runs while someone is signed in, and stops on sign-out', async () => {

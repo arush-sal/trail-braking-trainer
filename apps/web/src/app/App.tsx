@@ -169,6 +169,7 @@ export function App() {
     if (acct.status === 'signedIn') phone?.refresh();
     else if (acct.status === 'signedOut' || acct.status === 'off') phone?.stop();
   }, [phone, acct]);
+  useEffect(() => phone?.onRevoked(() => void account.refresh()), [phone, account]);
   useEffect(() => () => phone?.stop(), [phone]);
 
   const coreReady = useSyncExternalStore(coreBridge.subscribe, () => coreBridge.getState().status === 'ready');

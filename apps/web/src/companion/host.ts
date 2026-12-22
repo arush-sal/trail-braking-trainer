@@ -75,6 +75,7 @@ export function createCompanionHost(d: HostDeps) {
   const T = d.timers ?? globalThis;
   const makeLink = d.createLink ?? createLink;
   const subs = new Set<() => void>();
+  const revokedSubs = new Set<() => void>();
   let status: HostStatus = { state: 'idle', peers: [] };
   let mode: 'idle' | 'other-tab' | 'running' | 'replaced' | 'error' = 'idle';
   let started = false;
@@ -285,6 +286,7 @@ export function createCompanionHost(d: HostDeps) {
       else if ((s as { kind?: unknown }).kind === 'offer') early.set(id, [s]);
       else if ((early.get(id)?.length ?? MAX_EARLY) < MAX_EARLY) early.get(id)!.push(s);
     } else if (m.type === 'revoked') {
+      revokedSubs.forEach((f) => f());
       active.delete(id);
       sync();
       void check();
@@ -446,6 +448,11 @@ export function createCompanionHost(d: HostDeps) {
     },
     get status() {
       return status;
+    },
+    /** A phone was unpaired somewhere, possibly by itself: the Account page is out of date. */
+    onRevoked(cb: () => void) {
+      revokedSubs.add(cb);
+      return () => void revokedSubs.delete(cb);
     },
     subscribe(cb: () => void) {
       subs.add(cb);
