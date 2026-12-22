@@ -1,6 +1,6 @@
 # 0022. Android companion app built with Capacitor
 
-- Status: accepted; Android project, native plugins, pairing and Remote in place (Phase 4), run on an Android 17 emulator. Not released, not tried on a physical phone
+- Status: accepted; Android project, native plugins, pairing and Remote in place (Phase 4), run on an Android 17 emulator; signed release build in place (Phase 7). Not tried on a physical phone
 - Date: 2026-12-22
 - Requirements: R-044, R-046, R-047, R-048, R-050
 
@@ -170,7 +170,15 @@ microphone.
 - A signed APK attached to the GitHub Release that the owner's tag creates,
   with checksum, SBOM and attestation like the web bundle. The first APK tag
   needs the owner's explicit go-ahead.
-- Google Play comes later and is run by the owner.
+- One job builds the APK and never sees the key; a second one signs it and runs only this
+  repository's scripts and the SDK's tools. npm and Gradle packages therefore never run next to the key.
+- `scripts/sign-apk.sh` accepts only the certificate committed in
+  `apps/companion/android/release-cert.sha256`, so a wrong key cannot reach a release. Any failure
+  stops the whole release: website and app are published together or not at all.
+- Signature schemes v2 and v3. Android 8 (minSdk 26) reads v2; v1 is only for older versions.
+- Until a run on a physical phone is in `docs/validation-log.md`, every public mention calls the app a
+  beta that has not been tested on a real phone.
+- Google Play comes later and is run by the owner, with this same key.
 - App Links (`assetlinks.json`) are deferred, because the app scans the QR
   itself.
 
@@ -210,6 +218,9 @@ microphone.
   Allow, both permission prompts, Start, Pause, Resume, Stop, restart, network
   loss, Back and Unpair. `TokenStore` was checked there with a deleted key, a
   damaged key and a failing disk write.
+- Phase 7: `make android` signs the real minified APK with throwaway keys and checks 10 ways it must
+  refuse. The first dependency scan found Guava 33.3.1 (CVE-2026-102554) under the barcode scanner's
+  CameraX; the build now asks for 33.8.0.
 - All of this is emulated; full rows in `docs/validation-log.md`. Still open:
   a physical phone with its camera and Keystore hardware, and real Wi-Fi.
 - Planned:

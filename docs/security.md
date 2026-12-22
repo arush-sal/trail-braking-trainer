@@ -158,6 +158,7 @@ when each phase ships.
 | Two tabs fighting over the relay | One host tab via `navigator.locks`. A replaced socket closes with 4001 and does not reconnect |
 | Past results readable on a shared computer | History is browser-local, has an on/off switch and delete one/all, and is never uploaded |
 | Device token theft on the phone | Android Keystore-backed storage, `allowBackup=false`. The token never appears in a server response: the phone generates it and sends only its SHA-256 at claim. Status polling and the relay upgrade then send the token itself, over HTTPS/WSS only, and Workers logs never record `Authorization` or `Sec-WebSocket-Protocol` |
+| The app's signing key leaks, or a build signs with another key | The key is only with the owner and in the `android-signing` environment (tags `v*`). The signing job runs no npm or Gradle code. The certificate must match the committed fingerprint. A leaked key would still allow a fake update, but only to someone who installs it from elsewhere |
 | Signaling path swaps DTLS fingerprints (main Worker or relay compromised) | Accepted: signaling runs on this site's own Workers inside the trust boundary. Data at rest is never stored. A compromise would allow a man-in-the-middle on the LAN link, so the deploy chain (signed releases, owner-approved production) is the control |
 
 ## Privacy review findings

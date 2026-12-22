@@ -58,3 +58,24 @@ context, AudioContext base/output latency.
 2. Repeat against the LAN IP (`--host 0.0.0.0`) from another device.
 3. Record: connection allowed/blocked, any Local Network Access prompt,
    mixed-content errors, per browser.
+
+## T9 Phone app (R-044..R-050), on a physical Android phone
+Record phone model, Android version, Android System WebView version (Android settings, Apps), PC browser and router. Any
+failure: note the exact text on both screens.
+1. Install from `/pair`: scan the PC's code with the phone's camera, download, install. Then
+   `apksigner verify --print-certs` on the same file shows the committed fingerprint.
+2. Pair: scan inside the app, off a real monitor. The numbers match; Allow; the app shows Connected.
+   Also once with Don't allow, and once with a code older than 2 minutes.
+3. Remote during a real session: Start, Pause, Resume, Skip, Stop. Start is refused while the PC tab is
+   hidden or its sound is off, with a reason on the phone.
+4. Second screen: brake, throttle and steering follow the pedals; note any visible delay. The result
+   appears after the last round.
+5. Leave and return: lock the phone for 5 minutes, close and reopen the app, restart the phone. It
+   reconnects without pairing again.
+6. Network: turn Wi-Fi off and on; try mobile data only and a guest network. The app says it can't reach
+   the PC and recovers once both are on the same network.
+7. PC browser with and without microphone permission (this changes the addresses it reveals).
+8. Unpair on the PC while connected: the phone stops at once and asks to pair again. Then unpair from
+   the phone.
+9. TalkBack on: pair, Start, Stop.
+10. The oldest phone at hand (Android 8 to 10).

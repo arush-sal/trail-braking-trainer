@@ -10,10 +10,12 @@ attested, published as a GitHub Release, and those exact bytes are deployed.
 
 | Job | Does | Token permissions |
 |---|---|---|
-| `verify-tag` | Tag matches `v[0-9]+.[0-9]+.[0-9]+` (no leading zeros); tag commit is an ancestor of `origin/master` (`git merge-base --is-ancestor`); `apps/web/package.json` `version` equals the tag without `v`. | `contents: read` |
+| `verify-tag` | Tag matches `v[0-9]+.[0-9]+.[0-9]+` (no leading zeros); tag commit is an ancestor of `origin/master` (`git merge-base --is-ancestor`); `version` in `apps/web/package.json` and `apps/companion/package.json` equals the tag without `v`; a signing certificate fingerprint is committed. | `contents: read` |
 | `gates` | No caches (setup-go/setup-node/golangci-lint caching off, Trivy DB fetched fresh): `make security setup lint test test-wasm test-e2e`. `test-e2e` is an **additional** gate: the full hook-based Playwright suite runs on an e2e-mode build (`dist-e2e`, test hooks) of the same commit, so it tests a different build from the one released. | `contents: read` |
 | `build` | With `VERSION=X.Y.Z` (= `VITE_APP_VERSION`): `make build` **once** into `apps/web/dist`, then `cf build` in `deploy/` bundles the Worker (`apps/api`) with that directory copied unchanged as its assets into `deploy/.cloudflare/output/v1` (ADR 0020), gated by `scripts/check-build-output.sh`; `make test-dist` runs the hook-free Playwright gates (smoke, CSP, version, recovery; tests tagged `@hooks` excluded) against **that** directory (`E2E_DIST=dist` webServer, no rebuild, rejects `__tbtTest`); `make package verify-dist` packs that Build Output (refusing assets that differ from the tested `apps/web/dist`); `make scan-dist` runs blocking Trivy (vuln+secret, HIGH/CRITICAL) on the extracted tarball and `trivy sbom` on the web SBOM. Only then Cosign keyless `sign-blob --bundle` for tarball, both SBOMs and `checksums.txt`, `actions/attest-build-provenance` over `checksums.txt` subjects, `actions/attest-sbom` (web SBOM on the tarball; a separate attestation with a different predicate, not a duplicate of the provenance), then `scripts/verify-release.sh` against the workflow identity. Uploads `dist-release/`. | `contents: read`, `id-token: write`, `attestations: write` |
-| `release` | Re-checks `checksums.txt`, `gh release create vX.Y.Z` with all files. | `contents: write` |
+| `android` | The phone app (ADR 0022). `make android`: debug and minified release build, unit tests, lint, and `scripts/test-sign-apk.sh` with throwaway keys. `make android-sbom`: Syft list of the libraries in the release build plus the npm production dependencies, then a blocking Trivy scan. Hands on the **unsigned** APK. Runs npm and Gradle code, so it never sees the key. | `contents: read` |
+| `android-sign` | Environment `android-signing` (tags `v*`, no reviewer). `scripts/sign-apk.sh` checks app id, version and that the APK is not debuggable, signs it, and refuses unless the certificate is the one in `apps/companion/android/release-cert.sha256`. Then Cosign, provenance and SBOM attestations, and `scripts/verify-release.sh --android`. | `contents: read`, `id-token: write`, `attestations: write` |
+| `release` | Waits for `build` and `android-sign`, so all files are published together or none. Re-checks both checksum files, `gh release create vX.Y.Z` with all files. | `contents: write` |
 | `preview` | Environment `preview` (tags `v*`, no reviewer). Downloads the **Release assets** (not the build artifact, not a rebuild), runs `scripts/verify-release.sh`, extracts, `scripts/deploy.sh --preview` uploads them (`--prebuilt`, with the Worker secrets as `--secrets-file`) as a Worker version with **no production traffic** behind Cloudflare Access (ADR 0010). The preview URL is the environment URL and is in the run summary. | `contents: read`, `attestations: read` |
 | `deploy` | Environment `production` (required reviewer: review the preview first). Verifies the release assets again, then `scripts/deploy.sh --promote <version id> X.Y.Z <bundle dir>` checks the version tag and bundle, deploys the relay Worker (if the bundle has one), applies the database migrations, sets the retention cron, turns the public `workers.dev` route off (keeping version previews) and routes 100% of traffic to exactly the previewed version. Each step is read back before the next; the site itself is never uploaded again. | `contents: read`, `attestations: read` |
 
@@ -45,6 +47,7 @@ trail-braking-trainer_X.Y.Z_web.spdx.json         shipped components: production
 trail-braking-trainer_X.Y.Z_source.spdx.json      all npm (incl. dev), Go modules, GitHub Actions
 checksums.txt                                     sha256 of the three files above
 *.sigstore.json                                   Cosign bundles for all four files
+trail-braking-trainer_X.Y.Z_android.apk           the signed phone app (+ _android.spdx.json, checksums_android.txt and their Cosign bundles)
 ```
 
 `build-manifest.json` holds version, commit, build time (= commit time,
@@ -63,12 +66,15 @@ osv-scanner v2.8.0, zizmor 1.33.1, golangci-lint v2.15.0.
 ## Cutting a release
 
 ```sh
-# on master, after CI is green: bump apps/web/package.json "version" to X.Y.Z via PR, merge
+# on master, after CI is green: bump "version" to X.Y.Z in apps/web and apps/companion package.json via PR, merge
 git tag -s vX.Y.Z -m vX.Y.Z <master commit>
 git push origin vX.Y.Z
 # open the preview URL from the run summary (Cloudflare Access sign-in), then
 # approve the production environment deployment when the deploy job waits
 ```
+
+If a job fails for an outside reason (a download, a secret that was wrong and is now fixed), use
+"Re-run failed jobs" on the same run. Nothing is public until `release`, and the tag stays valid.
 
 Local dry run (unsigned): `make build package verify-dist VERSION=X.Y.Z`
 (needs `syft`, `jq`, GNU `tar`).
@@ -95,8 +101,36 @@ verify`) are supported; no plan upgrade is needed.
    `MAILGUN_DOMAIN` (that subdomain), `MAILGUN_API_BASE` (`https://api.mailgun.net` or
    `https://api.eu.mailgun.net`), `FEEDBACK_TO` (the owner's inbox), and `CLOUDFLARE_API_TOKEN` (minimum: Account > Workers Scripts: Edit; Account > D1: Edit; Zone aru.sh > Workers Routes: Edit + DNS: Edit for the custom domain; Account > Access: Apps and Policies: Read for the fail-closed preview check),
    `CLOUDFLARE_ACCOUNT_ID`. Environment **variable** on both: `ACCOUNTS_MODE` (`off`, `hidden` or `on`).
+   `android-signing` (tags `v*` only, no reviewer) holds the two secrets of the app's key and nothing
+   else: `ANDROID_KEYSTORE_BASE64` (the PKCS12 file, alias `tbt`) and `ANDROID_KEYSTORE_PASSWORD`.
 5. Actions settings: workflow `GITHUB_TOKEN` default read-only; Actions may not
    create or approve PRs; immutable releases enabled if available.
+
+## The app's signing key (owner)
+
+Android installs an update only if it is signed with the same key, and nobody can reissue a lost one:
+people would have to remove the app and pair again. The owner keeps the only copies, outside GitHub.
+
+```sh
+cd ~/tbt-android-key
+R=arush-sal/trail-braking-trainer
+base64 -w0 tbt-release.p12 | gh secret set ANDROID_KEYSTORE_BASE64 --env android-signing -R $R
+tr -d '\n' < password.txt | gh secret set ANDROID_KEYSTORE_PASSWORD --env android-signing -R $R
+# the public fingerprint, for apps/companion/android/release-cert.sha256
+openssl pkcs12 -in tbt-release.p12 -passin file:password.txt -nokeys -clcerts | openssl x509 -noout -fingerprint -sha256 | sed 's/^.*=//'
+```
+
+## Google Play (later, run by the owner)
+
+Not started. Before a first upload:
+
+- Play takes an app bundle (`./gradlew bundleRelease`), not the APK.
+- Give Play App Signing this same key. With a key made by Google, the Play app and the GitHub APK could
+  not update each other.
+- Declare in the Data safety form what `/privacy` says under "If you pair a phone". Privacy policy URL:
+  `https://trail-braking-trainer.aru.sh/privacy`.
+- Reviewers need a way past pairing: the app does nothing without a signed-in browser on the same network.
+- Check Play's current rules for testers and target SDK at that time.
 
 ## Verifying a release
 
