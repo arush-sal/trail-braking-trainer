@@ -3,6 +3,7 @@
 import { BROWSER_COOKIE, COOKIE_MAX_AGE_S, SESSION_COOKIE, readCookie, setCookie } from './cookies';
 import { randomSecret, sha256 } from './crypto';
 import type { AccountEnv } from './gate';
+import { revoke } from './revoke';
 
 export const SESSION_TTL_MS = 30 * 86400_000;
 /** Session last_seen/expiry and users.last_active_at are bumped at most this often. */
@@ -58,13 +59,23 @@ export async function ensureBrowser(
   return { browserId, setCookie: setCookie(BROWSER_COOKIE, browserId, COOKIE_MAX_AGE_S) };
 }
 
-/** Signs this browser in as `userId`: browser row, session row, user activity, cookies. */
+/**
+ * Signs this browser in as `userId`: browser row, session row, user activity, cookies. A session
+ * cookie the browser still presents (its own or, on a shared PC, another user's) is ended first.
+ */
 export async function startSession(
   env: AccountEnv,
   req: Request,
   userId: string,
   now = Date.now(),
 ): Promise<{ sessionId: string; browserId: string; setCookies: string[] }> {
+  const presented = readCookie(req, SESSION_COOKIE);
+  if (presented) {
+    const old = await env.DB.prepare('DELETE FROM web_sessions WHERE token_hash = ? RETURNING id, user_id')
+      .bind(await sha256(presented))
+      .first<{ id: string; user_id: string }>();
+    if (old) await revoke(env, old.user_id, { webSessionId: old.id });
+  }
   const browser = await ensureBrowser(env, req, userId, now);
   const token = randomSecret();
   const sessionId = crypto.randomUUID();

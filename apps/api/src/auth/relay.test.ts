@@ -96,9 +96,10 @@ describe('GET /api/relay', () => {
     expect(forwarded).toHaveLength(0);
   });
 
-  it('strips client X-Tbt-* headers', async () => {
-    await upgrade({ ...browserHeaders, 'X-Tbt-User': 'evil', 'X-Tbt-Device': 'evil', 'X-Tbt-Anything': 'evil' });
+  it('strips client X-Tbt-* and Authorization headers', async () => {
+    await upgrade({ ...browserHeaders, Authorization: 'Bearer secret', 'X-Tbt-User': 'evil', 'X-Tbt-Device': 'evil', 'X-Tbt-Anything': 'evil' });
     const { headers } = forwarded[0];
+    expect(headers.authorization).toBeUndefined();
     expect(headers['x-tbt-user']).toBe('u1');
     expect(headers['x-tbt-device']).toBeUndefined();
     expect(headers['x-tbt-anything']).toBeUndefined();
