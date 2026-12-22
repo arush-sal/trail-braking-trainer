@@ -114,7 +114,8 @@ Actions -> Rollback -> Run workflow (branch `master`), input `tag: vX.Y.Z` of an
 earlier Release. It downloads that Release's assets, verifies them with
 `scripts/verify-release.sh`, and redeploys via `scripts/deploy.sh` under the
 `production` environment (same approval). No rebuild. Shares the `production`
-concurrency group with the release deploy job.
+concurrency group with the release deploy job. Rolling back to v0.2.0 or earlier also brings back the
+cached-HTML weakness fixed in v0.2.1 (ADR 0020 amendment).
 
 To withdraw a bad release: roll back first, then mark the GitHub Release as
 pre-release or delete its assets; never move or reuse a tag. Ship the fix as a

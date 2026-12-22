@@ -100,9 +100,16 @@ weakness dates from v0.1.0.
 - `check-build-output.sh` refuses a build without this configuration.
 - A rollout is protected only when the version being replaced has the fix, so
   the first protected rollout is the one after v0.2.1.
-- `deploy/assets-only` (v0.1.x rollback) keeps the old behaviour.
+- Rolling back to v0.2.0 (its signed config) or v0.1.x (`deploy/assets-only`)
+  brings the old behaviour back, and the rollout away from such a rollback is
+  unprotected again.
+- A browser that already stored HTML for a file whose hashed name is unchanged
+  in v0.2.1 keeps it until its cache is cleared or force-reloaded. No such
+  visitor is known, so there is no repair code for it.
 
-Checked on throwaway Worker `tbt-dev-fallback` (deleted): pages served through
+Checked on throwaway Worker `tbt-dev-fallback` (deleted), last with the exact
+v0.2.1 bundle and the project's smoke, feedback and phone tests: the core loads
+and runs in Chromium and Firefox. Pages served through
 the Worker carried the same CSP and `no-cache` as `/`, plus Referrer-Policy,
 Permissions-Policy, COOP and nosniff; missing assets returned 404 `no-store`.
 
