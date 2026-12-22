@@ -5,6 +5,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import org.junit.Test;
@@ -23,7 +25,8 @@ public class TokenStorePluginTest {
         SecretKey key = newKey();
         String sealed = TokenStorePlugin.seal(key, "Rig phone \u00e9");
         assertEquals("Rig phone \u00e9", TokenStorePlugin.open(key, sealed));
-        assertFalse(sealed.contains("Rig"));
+        // The bytes, not the Base64: there, plain text would not be recognizable, and "Rig" turns up by chance.
+        assertFalse("encrypted", new String(Base64.getDecoder().decode(sealed), StandardCharsets.ISO_8859_1).contains("Rig phone"));
         assertNotEquals("a fresh IV every time", sealed, TokenStorePlugin.seal(key, "Rig phone \u00e9"));
     }
 
