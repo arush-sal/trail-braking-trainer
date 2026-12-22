@@ -292,3 +292,5 @@
 .tones { display: grid; gap: var(--s3); max-width: 560px; }
 .tones__ch { display: grid; gap: var(--s4); margin-top: var(--s2); }
 .tones__row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--s3); }
+
+.detect-prompt { font-size: 1.125rem; font-weight: 600; color: var(--signal, inherit); margin: var(--sp-3, 0.75rem) 0; }

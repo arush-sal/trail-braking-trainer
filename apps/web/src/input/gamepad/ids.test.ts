@@ -28,10 +28,11 @@ describe('suggestions', () => {
     expect(applySuggestion(s, m, 'other#0').brake?.invert).toBe(false);
     expect(m.brake.invert).toBe(false);
   });
-  it('Fanatec DD base gets a note and no polarity', () => {
+  it('Fanatec DD base (PC mode): owner-verified pedal inversion, offered not applied', () => {
     const s = suggestionFor({ vid: '0eb7', pid: '0020' })!;
-    expect(s.note).toMatch(/cannot be told apart from id; confirm manually/);
-    expect(s.pedalInvert).toBe(false);
+    expect(s.pedalInvert).toBe(true);
+    expect(s.label).toMatch(/verified on ClubSport DD\+ with CSL Elite Pedals V2/);
+    expect(s.note).toMatch(/other bases and pedals unverified/i);
   });
   it('unknown ids have no suggestion', () => {
     expect(suggestionFor({ vid: '1234', pid: '5678' })).toBeNull();

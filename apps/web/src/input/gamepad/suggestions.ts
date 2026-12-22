@@ -18,11 +18,12 @@ const TABLE: Record<string, Suggestion> = {
     pedalInvert: true,
   },
   '0eb7:0020': {
-    label: 'Fanatec DD base: public info, unverified locally',
-    note: 'Model (CSL DD / DD Pro / ClubSport DD) cannot be told apart from id; confirm manually. No polarity seeded.',
-    source: 'https://github.com/gotzl/hid-fanatecff',
-    pedalInvert: false,
+    label: 'Fanatec DD base (PC mode): verified on ClubSport DD+ with CSL Elite Pedals V2 (via the base)',
+    note: 'Pedals connected through the base report inverted (rest +1, pressed -1). Other bases and pedals unverified (CSL DD, DD Pro and ClubSport DD share this id); check the gauge after applying.',
+    source: 'https://github.com/arush-sal/trail-braking-trainer/blob/master/docs/validation-log.md',
+    pedalInvert: true,
   },
+
 };
 
 export const suggestionFor = (v: VidPid | null): Suggestion | null => (v ? (TABLE[`${v.vid}:${v.pid}`] ?? null) : null);

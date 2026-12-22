@@ -183,12 +183,20 @@ describe('DeviceView', () => {
     expect(screen.getByRole('switch', { name: 'Invert brake' }).getAttribute('aria-checked')).toBe('true');
   });
 
-  it('Fanatec DD base shows the confirm-manually note without an apply button', () => {
+  it('Fanatec DD base offers the pedal invert suggestion (never auto-applied)', () => {
     pads = [{ ...fake(), id: '0eb7-0020-Fanatec Wheel' }];
     render(<Harness svc={mk()} />);
     tick();
-    expect(screen.getByText(/confirm manually/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Apply suggestion/ })).toBeNull();
+    expect(screen.getByText(/verified on ClubSport DD\+ with CSL Elite Pedals V2/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Apply suggestion/ })).toBeTruthy();
+  });
+
+  it('with no device yet, Pick input prompts to turn the wheel or press a pedal', () => {
+    pads = [];
+    render(<Harness svc={mk()} />);
+    tick();
+    const prompt = screen.getByRole('status', { name: /detect/i });
+    expect(prompt.textContent).toMatch(/Turn the wheel or press a pedal to detect it/);
   });
 
   it('feeds every poll button values and current mappings to onPads (command bindings)', () => {

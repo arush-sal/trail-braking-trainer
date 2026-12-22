@@ -138,6 +138,11 @@ export function DeviceView(p: DeviceViewProps) {
           <p key={d} className="hint">Saved setup for {d} not connected.</p>
         ))}
         {slow && <p role="alert">{slow}</p>}
+        {pad && n === 0 && (
+          <p className="detect-prompt" role="status" aria-label="Detect device">
+            Turn the wheel or press a pedal to detect it.
+          </p>
+        )}
         {pad && <GamepadAlerts g={g} />}
         {pad && (
           <Disclosure summary={<>Details <span className="disclose__what">{n === 0 ? 'how to connect' : 'connected devices'}</span></>} open={n === 0 || undefined}>
