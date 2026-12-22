@@ -7,8 +7,8 @@ R-001, R-005, R-027, R-029, R-031. Reporting process: `SECURITY.md`. Release cha
 The trainer is a static bundle (HTML, JS, CSS, Go `core.wasm` + `wasm_exec.js`). It has no
 backend, accounts, cookies, or analytics. Since 2026-12-16 it stores one thing in the browser:
 the device setup under the `localStorage` key `tbt.setup.v1` (ADR 0014). Session results are
-still never stored. Optional accounts (ADR 0024, not built yet) are covered in their own
-planned threat model below. Everything below is checked against this repository at the date above,
+still never stored. Optional accounts (ADR 0024; API core in the repo, not deployed) are covered in their
+own threat model below. Everything below is checked against this repository at the date above,
 amended for ADR 0014. Hardware and real-browser behavior is still unverified
 (`docs/validation-log.md`).
 
@@ -92,8 +92,9 @@ refuses an upload without them. The key is only ever sent to `api.mailgun.net` o
 
 ## Optional accounts (ADR 0024): planned threat model
 
-Status: accepted 2026-12-22, **not built yet**. Everything above describes the repository as it
-is today. This section is the threat model that the accounts work (R-040..R-043,
+Status: accepted 2026-12-22. The API core (sessions, gate, `/api/me`, sign-out, relay entry) is in
+`apps/api/src/auth/` but **not deployed**, and `ACCOUNTS_MODE` defaults to off. Sign-in methods,
+pairing and the Account view are not built yet. Everything above describes the deployed site. This section is the threat model that the accounts work (R-040..R-043,
 `docs/superpowers/specs/2026-12-22-user-accounts-design.md`) is built and tested against. Each
 part moves into the main tables as it ships.
 
