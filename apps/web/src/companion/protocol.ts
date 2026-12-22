@@ -38,7 +38,7 @@ export type SnapshotMsg = {
   /** Drill or freeform label shown on the phone ('' before setup). */
   label: string;
   /** The runner's allowed() per command; the phone enables buttons from this. */
-  allowed: Record<Command, boolean>;
+  allowed: Partial<Record<Command, boolean>>; // absent (an older site): not allowed
 };
 type Values = { b?: number; s?: number; t?: number };
 /**
@@ -55,7 +55,7 @@ export type SetupMsg = {
   type: 'setup';
   channels: Record<Axis, ChannelStatus>;
   /** volume is the gain [0, MAX_GAIN]; speech: the announcer category switches. */
-  sound: { volume: number; toneStyle: ToneStyle; speech: Record<Toggleable, boolean> };
+  sound: { volume: number; toneStyle: ToneStyle; speech: Partial<Record<Toggleable, boolean>> };
   /** Built-in presets the phone can select; selected = preset id, or null (freeform or a custom drill). */
   drills: { presets: { id: string; name: string }[]; selected: string | null };
 };
@@ -108,8 +108,8 @@ const MAX_METRICS = 64;
 const MAX_HISTORY = 200; // ADR 0023 cap
 
 /**
- * The result for a message type or op kind this version does not know: skip it. An unknown op keeps
- * its (valid) id, so the browser can answer `result{id, ok:false, reason:'unsupported'}` instead of
+ * The result for a message type, op kind or command this version does not know: skip it. An unknown op
+ * or command keeps its (valid) id, so the browser can answer `result{id, ok:false, reason:'unsupported'}` instead of
  * leaving a newer phone waiting.
  */
 export type Unknown = { readonly type: 'unknown'; readonly id?: string };
@@ -228,13 +228,16 @@ const msg = <T>(type: string, required: Record<string, V> = {}, optional: Record
 const hello = (side: Side) => msg<Hello>('hello', { protocol: int(1, 1000), side: oneOf([side]), appVersion: match(/^[\x21-\x7e]{1,64}$/) });
 const incompatible = msg<Incompatible>('incompatible', { need: int(1, 1000) });
 
+/** Known keys only, each optional: an older or newer peer may know fewer or more of them. */
+const flags = <K extends string>(keys: readonly K[]) => object<{ [P in K]?: boolean }>({}, Object.fromEntries(keys.map((k) => [k, bool])));
+
 const BROWSER: Record<BrowserMessage['type'], V<BrowserMessage>> = {
   hello: hello('browser'),
   incompatible,
   ready: msg('ready', { audio: oneOf(['on', 'locked']), visible: bool, view: match(/^[a-z][a-z0-9-]{0,31}$/) }),
   snapshot: msg(
     'snapshot',
-    { state: STATE, round: int(0, MAX_ROUNDS), rounds: int(0, MAX_ROUNDS), roundsDone: int(0, MAX_ROUNDS), label: text(256), allowed: object(Object.fromEntries(COMMANDS.map((c) => [c, bool]))) },
+    { state: STATE, round: int(0, MAX_ROUNDS), rounds: int(0, MAX_ROUNDS), roundsDone: int(0, MAX_ROUNDS), label: text(256), allowed: flags(COMMANDS) },
     { mode: MODE, controls: axes, primary: axis, selfPaced: bool, held: bool, retrying: bool },
   ),
   live: msg('live', { b: nullable(unit), s: nullable(signed), t: nullable(unit) }, { target: object({}, { b: unit, s: signed, t: unit }) }),
@@ -243,7 +246,7 @@ const BROWSER: Record<BrowserMessage['type'], V<BrowserMessage>> = {
   roundTraces: msg('roundTraces', { id, index: int(0, MAX_ENTRIES - 1), display: byAxis(trace) }, { shape: byAxis(shapeTrace) }),
   setup: msg('setup', {
     channels: object({ brake: STATUS, steering: STATUS, throttle: STATUS }),
-    sound: object({ volume: num(0, MAX_GAIN), toneStyle: TONE, speech: object(Object.fromEntries(TOGGLEABLE.map((k) => [k, bool]))) }),
+    sound: object({ volume: num(0, MAX_GAIN), toneStyle: TONE, speech: flags(TOGGLEABLE) }),
     drills: object({ presets: array(object({ id, name: text(256, 1) }), 64), selected: nullable(id) }),
   }),
   historyList: msg('historyList', {
@@ -272,15 +275,19 @@ const OPS: { [K in Op['kind']]: Record<string, V> } = {
 };
 const OP_VALIDATORS = Object.fromEntries(Object.entries(OPS).map(([kind, fields]) => [kind, msg('op', { id, kind: oneOf([kind]), ...fields })])) as Record<string, V<PhoneMessage>>;
 
+const COMMAND = msg<PhoneMessage>('command', { id, cmd: oneOf(COMMANDS) });
+const unknownWithId = (m: O): Unknown => {
+  const i = id(m.id);
+  return i === BAD ? UNKNOWN : { type: 'unknown', id: i as string };
+};
+
 const PHONE: Record<PhoneMessage['type'], (m: O) => PhoneMessage | Unknown | typeof BAD> = {
   hello: hello('phone'),
   incompatible,
-  command: msg('command', { id, cmd: oneOf(COMMANDS) }),
+  command: (m) => (typeof m.cmd === 'string' && !(COMMANDS as readonly string[]).includes(m.cmd) ? unknownWithId(m) : COMMAND(m)),
   op: (m) => {
     if (typeof m.kind !== 'string') return BAD;
-    if (Object.hasOwn(OP_VALIDATORS, m.kind)) return OP_VALIDATORS[m.kind]!(m);
-    const opId = id(m.id);
-    return opId === BAD ? UNKNOWN : { type: 'unknown', id: opId as string };
+    return Object.hasOwn(OP_VALIDATORS, m.kind) ? OP_VALIDATORS[m.kind]!(m) : unknownWithId(m);
   },
 };
 

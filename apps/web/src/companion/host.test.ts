@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CHECK_MS, LEASE_MS, LOCK, POLL_MS, RELAY_BACKOFF_MS, WAKE_MS, createCompanionHost, type HostDeps, type HostRunner } from './host';
+import { CHECK_MS, LEASE_MS, LOCK, PING_MS, POLL_MS, RELAY_BACKOFF_MS, RETRY_MS, WAKE_MS, createCompanionHost, type HostDeps, type HostRunner } from './host';
 import type { Link, LinkOptions, LinkState, UnknownOp } from './link';
 import type { BrowserMessage, PhoneMessage } from './protocol';
 import type { Command, DispatchResult } from '../controls/dispatcher';
@@ -16,8 +16,10 @@ class FakeWS {
   constructor(readonly url: string, readonly protocols: string[]) {
     FakeWS.all.push(this);
   }
+  mute = false; // a dead connection: no pong, no close event
   send(d: string) {
-    this.sent.push(JSON.parse(d));
+    if (d !== 'ping') this.sent.push(JSON.parse(d));
+    else if (!this.mute) this.onmessage?.({ data: 'pong' }); // the relay's auto-response
   }
   close(code = 1000) {
     this.closed = code;
@@ -111,7 +113,7 @@ const ACTIVE = [{ deviceId: 'd1', status: 'active' }];
 
 function env(o: { reply?: () => Promise<Response> | Response; locks?: ReturnType<typeof fakeLocks> } = {}) {
   let reply = o.reply ?? (() => json(200, ACTIVE));
-  const fetch = vi.fn(async () => reply());
+  const fetch = vi.fn<HostDeps['fetch']>(async () => reply());
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState });
   const win = new EventTarget();
   let snap: RunnerSnapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
@@ -171,9 +173,6 @@ describe('start', () => {
     ['signed out (401)', () => json(401, { error: 'signed_out' })],
     ['no device paired', () => json(200, [])],
     ['only pending or denied devices', () => json(200, [{ deviceId: 'd1', status: 'pending' }, { deviceId: 'd2', status: 'denied' }])],
-    ['an HTML page (SPA fallback)', () => new Response('<!doctype html>', { status: 200 })],
-    ['a server error', () => json(500, { error: 'x' })],
-    ['a network error', () => Promise.reject(new TypeError('offline'))],
   ])('stays idle on %s: no lock, no relay socket, no WebRTC', async (_name, reply) => {
     const e = env({ reply });
     await e.host.start();
@@ -184,6 +183,31 @@ describe('start', () => {
     expect(sockets()).toEqual([]);
     expect(links).toEqual([]);
     expect(e.host.status).toEqual({ state: 'idle', peers: [] });
+  });
+
+  it.each([
+    ['an HTML page (SPA fallback)', () => new Response('<!doctype html>', { status: 200 })],
+    ['a server error', () => json(500, { error: 'x' })],
+    ['a network error', () => Promise.reject(new TypeError('offline'))],
+  ])('%s at the start: idle, asks again with growing delays, and runs once it gets an answer', async (_name, reply) => {
+    const e = env({ reply });
+    await e.host.start();
+    await tick(1000 + 2000 + 5000 + 10_000);
+    expect(e.fetch).toHaveBeenCalledTimes(5);
+    expect(e.locks.held).toBe(false);
+    expect(sockets()).toEqual([]);
+    expect(e.host.status).toEqual({ state: 'idle', peers: [] });
+    e.setReply(() => json(200, ACTIVE));
+    await tick(30_000);
+    expect(sockets()).toHaveLength(1);
+  });
+
+  it('stop() ends the retries', async () => {
+    const e = env({ reply: () => Promise.reject(new TypeError('offline')) });
+    await e.host.start();
+    e.host.stop();
+    await tick(120_000);
+    expect(e.fetch).toHaveBeenCalledTimes(1);
   });
 
   it('with an active device takes the host lock and opens the relay socket with the protocol', async () => {
@@ -287,6 +311,51 @@ describe('relay socket', () => {
     expect(sockets()).toHaveLength(3);
   });
 
+  it('an open LAN link survives a relay outage; one that is not open does not', async () => {
+    const e = await connected();
+    relay().drop(1006);
+    expect(e.link.closed).toBe(false);
+    expect(e.host.status.state).toBe('connected');
+    e.link.recv({ type: 'command', id: 'c1', cmd: 'start' });
+    expect(e.dispatch).toHaveBeenCalledWith('start', 'phone');
+    e.link.setState('idle');
+    expect(e.link.closed).toBe(true);
+  });
+
+  it('4001 replaced and stop() do close an open link', async () => {
+    const a = await connected();
+    relay().drop(4001);
+    expect(a.link.closed).toBe(true);
+    const b = await connected();
+    b.host.stop();
+    expect(b.link.closed).toBe(true);
+  });
+
+  it('a socket that opens and drops at once keeps backing off', async () => {
+    const e = env();
+    await e.host.start();
+    await tick();
+    for (const wait of [1000, 2000, 5000]) {
+      const n = sockets().length;
+      relay().onopen?.();
+      relay().drop(1008);
+      await tick(wait - 1);
+      expect(sockets()).toHaveLength(n);
+      await tick(1);
+      expect(sockets()).toHaveLength(n + 1);
+    }
+  });
+
+  it('replaces a silently dead connection: no pong to the last ping', async () => {
+    await connected();
+    await tick(5 * PING_MS);
+    expect(sockets()).toHaveLength(1); // healthy: pongs arrive
+    relay().mute = true;
+    await tick(2 * PING_MS + 1000);
+    expect(sockets()[0]!.closed).not.toBeNull();
+    expect(sockets()).toHaveLength(2);
+  });
+
   it('never reconnects after 4001 replaced', async () => {
     const e = env();
     await e.host.start();
@@ -321,7 +390,7 @@ describe('relay socket', () => {
 });
 
 describe('peers', () => {
-  it('peer online for an active device creates one browser-role link; offline drops it', async () => {
+  it('peer online for an active device creates one browser-role link; offline drops it unless the LAN link is open', async () => {
     const e = env();
     await e.host.start();
     await tick();
@@ -331,9 +400,32 @@ describe('peers', () => {
     expect(links[0]!.opts).toMatchObject({ role: 'browser', appVersion: 'v1.2.3' });
     links[0]!.setState('open');
     expect(e.host.status).toEqual({ state: 'connected', peers: [{ deviceId: 'd1', lanVerified: false }] });
-    relay().push({ type: 'peer', deviceId: 'd1', state: 'offline' });
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'offline' }); // its relay socket went, the LAN link did not
+    expect(links[0]!.closed).toBe(false);
+    links[0]!.setState('idle'); // now the link went too
     expect(links[0]!.closed).toBe(true);
     expect(e.host.status).toEqual({ state: 'waiting', peers: [] });
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'online' });
+    relay().push({ type: 'peer', deviceId: 'd1', state: 'offline' });
+    expect(links).toHaveLength(2);
+    expect(links[1]!.closed).toBe(true); // never opened: nothing to keep
+  });
+
+  it("keeps a just-paired phone's first offer until the check says it is active", async () => {
+    const e = env();
+    await e.host.start();
+    await tick();
+    relay().push({ type: 'peer', deviceId: 'd2', state: 'online' });
+    relay().push({ type: 'signal', from: 'd2', epoch: 1, sdp: { type: 'offer', sdp: 'old' } });
+    relay().push({ type: 'signal', from: 'd2', epoch: 2, sdp: { type: 'offer', sdp: 'o' } });
+    relay().push({ type: 'signal', from: 'd2', epoch: 2, candidate: { candidate: 'c' } });
+    e.setReply(() => json(200, [{ deviceId: 'd2', status: 'active' }])); // Allow lands while the check is still out
+    e.host.refresh();
+    await tick();
+    expect(live()[0]!.signals).toEqual([
+      { kind: 'offer', epoch: 2, sdp: 'o' },
+      { kind: 'candidate', epoch: 2, candidate: 'c', sdpMid: null, sdpMLineIndex: null },
+    ]);
   });
 
   it('a peer that is not active yet (just paired) is checked first and linked only once active', async () => {
@@ -461,6 +553,44 @@ describe('lease (ADR 0021)', () => {
     expect(live()).toHaveLength(1);
   });
 
+  it('a failed check is retried well before the lease runs out', async () => {
+    const e = await connected();
+    let fail = true;
+    e.setReply(() => (fail ? Promise.reject(new TypeError('offline')) : json(200, ACTIVE)));
+    await tick(CHECK_MS + POLL_MS);
+    fail = false;
+    await tick(RETRY_MS + POLL_MS);
+    const n = e.fetch.mock.calls.length;
+    await tick(LEASE_MS - CHECK_MS);
+    expect(e.link.closed).toBe(false);
+    expect(e.fetch.mock.calls.length - n).toBeLessThanOrEqual(2); // back to every 5 minutes
+  });
+
+  it('a check that never answers times out, and stop() and start() do not wait for it', async () => {
+    const e = await connected();
+    e.setReply(() => new Promise<Response>((_, rej) => e.fetch.mock.calls.at(-1)![1].signal!.addEventListener('abort', () => rej(new DOMException('', 'AbortError')))));
+    await tick(CHECK_MS + POLL_MS);
+    const n = e.fetch.mock.calls.length;
+    await tick(RETRY_MS + POLL_MS);
+    expect(e.fetch.mock.calls.length).toBe(n + 1); // the hung one gave up, so a retry went out
+    e.host.stop();
+    e.setReply(() => json(200, ACTIVE));
+    await e.host.start();
+    await tick();
+    relay().push({ type: 'revoked', deviceId: 'dX' });
+    expect(e.fetch.mock.calls.length).toBe(n + 3); // start's check and the one after the push
+  });
+
+  it('a command after the lease ran out is not executed, even before any timer noticed', async () => {
+    const e = await connected();
+    const sent = e.link.sent.length;
+    vi.setSystemTime(Date.now() + LEASE_MS);
+    e.link.recv({ type: 'command', id: 'c1', cmd: 'start' });
+    expect(e.dispatch).not.toHaveBeenCalled();
+    expect(e.link.sent).toHaveLength(sent);
+    expect(e.link.closed).toBe(true);
+  });
+
   it('a lease expired during sleep drops the links on wake, before any check answers', async () => {
     const e = await connected();
     e.setReply(() => new Promise<Response>(() => undefined)); // the check never answers
@@ -496,39 +626,42 @@ describe('commands from the phone', () => {
     expect(results(link)).toEqual([{ type: 'result', id: 'c1', ok: false, reason }]);
   });
 
-  it('refuses Start and Resume while the tab is hidden; other commands still work', async () => {
+  it('refuses Start, Resume and Retry while the tab is hidden; other commands still work', async () => {
     const { link, dispatch, setVisible, navigate } = await connected();
     setVisible(false);
     link.recv({ type: 'command', id: 'c1', cmd: 'start' });
     link.recv({ type: 'command', id: 'c2', cmd: 'resume' });
     link.recv({ type: 'command', id: 'c3', cmd: 'pause' });
+    link.recv({ type: 'command', id: 'c4', cmd: 'retry' });
     expect(results(link)).toEqual([
       { type: 'result', id: 'c1', ok: false, reason: 'hidden' },
       { type: 'result', id: 'c2', ok: false, reason: 'hidden' },
       { type: 'result', id: 'c3', ok: true },
+      { type: 'result', id: 'c4', ok: false, reason: 'hidden' },
     ]);
     expect(dispatch.mock.calls).toEqual([['pause', 'phone']]);
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it('refuses Start and Resume while session audio is locked', async () => {
+  it('refuses Start, Resume and Retry while session audio is locked', async () => {
     const { link, dispatch, setAudio } = await connected();
     setAudio('locked');
     link.recv({ type: 'command', id: 'c1', cmd: 'start' });
     link.recv({ type: 'command', id: 'c2', cmd: 'resume' });
-    expect(results(link).map((r) => r.reason)).toEqual(['audio-locked', 'audio-locked']);
+    link.recv({ type: 'command', id: 'c3', cmd: 'retry' });
+    expect(results(link).map((r) => r.reason)).toEqual(['audio-locked', 'audio-locked', 'audio-locked']);
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it('a remote Start switches the PC to Train first', async () => {
-    const { link, dispatch, navigate } = await connected();
-    const order: string[] = [];
-    navigate.mockImplementation(() => order.push('navigate'));
-    dispatch.mockImplementation(() => (order.push('dispatch'), { ok: true }));
-    link.recv({ type: 'command', id: 'c1', cmd: 'start' });
-    expect(navigate).toHaveBeenCalledWith('/train');
-    expect(order).toEqual(['navigate', 'dispatch']);
-    expect(dispatch).toHaveBeenCalledWith('start', 'phone');
+  it.each(['start', 'resume', 'retry'] as const)('a remote %s switches the PC to Train first, if it can run', async (cmd) => {
+    const { link, dispatch, navigate, setAllowed } = await connected();
+    setAllowed([]);
+    link.recv({ type: 'command', id: 'c0', cmd });
+    expect(navigate).not.toHaveBeenCalled(); // the dispatcher refuses it aloud; the view stays
+    setAllowed([cmd]);
+    link.recv({ type: 'command', id: 'c1', cmd });
+    expect(navigate.mock.calls).toEqual([['/train']]);
+    expect(navigate.mock.invocationCallOrder[0]!).toBeLessThan(dispatch.mock.invocationCallOrder[1]!);
   });
 
   it('answers every op, and an unknown op with an id, as unsupported', async () => {

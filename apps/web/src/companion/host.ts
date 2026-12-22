@@ -17,6 +17,14 @@ import { PROTOCOL, type PhoneMessage, type SnapshotMsg } from './protocol';
 export const LOCK = 'tbt.companion.host';
 export const CHECK_MS = 5 * 60_000;
 export const LEASE_MS = 10 * 60_000;
+/** A failed or unanswered device check is repeated this soon, well inside the lease. */
+export const RETRY_MS = 30_000;
+const CHECK_TIMEOUT_MS = 10_000;
+/** The relay answers each ping; none by the next one means the connection is dead. */
+export const PING_MS = 30_000;
+/** A relay socket up this long was healthy: the next reconnect starts quickly again. */
+const STABLE_MS = 30_000;
+const MAX_EARLY = 64; // candidates kept with a phone's early offer
 /** ready/snapshot change detection, deadline and wake checks while a phone is online: at most 5 sends/s. */
 export const POLL_MS = 200;
 /** A poll this much later than scheduled means the machine slept (more than background-tab throttling). */
@@ -78,14 +86,17 @@ export function createCompanionHost(d: HostDeps) {
   let retries = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let poll: ReturnType<typeof setInterval> | undefined;
+  let ping: ReturnType<typeof setInterval> | undefined;
   let lastPoll = 0;
   let lastCheck = 0;
   let lastOk = -Infinity;
   let checking: Promise<void> | null = null;
+  let again = false; // asked while a check was out: its answer may predate the reason to ask
   let active = new Set<string>();
   const online = new Set<string>();
   const ignored = new Set<string>(); // disconnect(): until reload
   const peers = new Map<string, Peer>();
+  const early = new Map<string, unknown[]>(); // a phone's latest offer and its candidates, until it has a link
   let revive = false;
 
   function update() {
@@ -101,28 +112,41 @@ export function createCompanionHost(d: HostDeps) {
     update();
   };
 
+  const leased = () => now() - lastOk < LEASE_MS;
+
   /** Active device ids; 'stop' when signed out or accounts are off (401, 403, 404); null when unknown. */
   async function devices(): Promise<Set<string> | 'stop' | null> {
     const at = (lastCheck = now());
+    const ac = new AbortController();
+    const limit = T.setTimeout(() => ac.abort(), CHECK_TIMEOUT_MS);
     try {
-      const r = await d.fetch('/api/devices', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' } });
+      const r = await d.fetch('/api/devices', { credentials: 'same-origin', cache: 'no-store', headers: { Accept: 'application/json' }, signal: ac.signal });
       if (r.status === 401 || r.status === 403 || r.status === 404) return 'stop';
       const body: unknown = r.ok ? await r.json() : null;
       if (!Array.isArray(body)) return null;
       lastOk = at;
       return new Set(body.flatMap((x) => (x && typeof x === 'object' && x.status === 'active' && typeof x.deviceId === 'string' ? [x.deviceId as string] : [])));
     } catch {
-      return null; // network error, or not JSON (an HTML fallback page)
+      return null; // network error, no answer in time, or not JSON (an HTML fallback page)
+    } finally {
+      T.clearTimeout(limit);
     }
   }
 
   async function start() {
     if (started) return;
     started = true;
-    const g = ++gen;
+    await begin(++gen);
+  }
+
+  async function begin(g: number): Promise<void> {
     const r = await devices();
     if (g !== gen) return;
-    if (!(r instanceof Set) || !r.size) {
+    if (!r) {
+      retryTimer = T.setTimeout(() => void begin(g), backoff());
+      return;
+    }
+    if (r === 'stop' || !r.size) {
       started = false;
       return setMode('idle');
     }
@@ -151,6 +175,8 @@ export function createCompanionHost(d: HostDeps) {
     release?.();
     release = null;
     holding = false;
+    checking = null; // a hung check of this run must not block the next one
+    retries = 0;
     T.clearTimeout(retryTimer);
     if (ws) {
       const s = ws;
@@ -158,9 +184,15 @@ export function createCompanionHost(d: HostDeps) {
       s.onopen = s.onmessage = s.onclose = null;
       s.close(1000);
     }
-    online.clear();
-    sync();
+    closeAll();
     setMode(state);
+  }
+
+  /** No phone stays connected: stopped, or another tab took this browser's place. */
+  function closeAll() {
+    online.clear();
+    active = new Set();
+    sync();
   }
 
   const backoff = () => RELAY_BACKOFF_MS[Math.min(retries++, RELAY_BACKOFF_MS.length - 1)];
@@ -186,21 +218,41 @@ export function createCompanionHost(d: HostDeps) {
       return stop('error');
     }
     ws = s;
+    let up = Infinity;
+    let heard = true; // anything since the last ping
     s.onopen = () => {
-      retries = 0;
+      up = now();
     };
     s.onmessage = (e) => {
+      heard = true;
       if (typeof e.data === 'string') relayed(e.data);
     };
-    s.onclose = (e) => {
+    const closed = (code: number) => {
       if (ws !== s) return;
       ws = null;
+      T.clearInterval(ping);
       online.clear();
-      sync();
-      if (e.code === REPLACED) return setMode('replaced'); // never reconnect; keep the lock so no tab here fights back
-      if (e.code === REVOKED) return stop();
+      early.clear();
+      if (now() - up >= STABLE_MS) retries = 0;
+      if (code === REPLACED) {
+        closeAll();
+        return setMode('replaced'); // never reconnect; keep the lock so no tab here fights back
+      }
+      if (code === REVOKED) return stop();
+      sync(); // open LAN links stay: the lease still guards them
       retryTimer = T.setTimeout(connect, backoff());
     };
+    s.onclose = (e) => closed(e.code);
+    T.clearInterval(ping);
+    ping = T.setInterval(() => {
+      if (up === Infinity) return; // still connecting
+      if (!heard) {
+        s.close(1000);
+        return closed(1006);
+      }
+      heard = false;
+      s.send('ping');
+    }, PING_MS);
   }
 
   function relayed(raw: string) {
@@ -216,12 +268,19 @@ export function createCompanionHost(d: HostDeps) {
     if (m.type === 'peer') {
       if (m.state === 'online') {
         online.add(id);
-        if (!active.has(id)) void check(); // paired since the last check?
-      } else if (m.state === 'offline') online.delete(id);
+        if (!active.has(id) || !leased()) void check(); // paired since the last check, or long idle
+      } else if (m.state === 'offline') {
+        online.delete(id);
+        early.delete(id);
+      }
       sync();
     } else if (m.type === 'signal') {
+      const s = fromRelay(m);
       const p = peers.get(id);
-      if (p) deliver(p, m);
+      if (!s || !online.has(id)) return;
+      if (p) p.signal.forEach((f) => f(s)); // the link validates it
+      else if ((s as { kind?: unknown }).kind === 'offer') early.set(id, [s]);
+      else if ((early.get(id)?.length ?? MAX_EARLY) < MAX_EARLY) early.get(id)!.push(s);
     } else if (m.type === 'revoked') {
       active.delete(id);
       sync();
@@ -229,15 +288,14 @@ export function createCompanionHost(d: HostDeps) {
     }
   }
 
-  function deliver(p: Peer, m: Relayed) {
-    const s = fromRelay(m);
-    if (s) p.signal.forEach((f) => f(s)); // the link validates it
-  }
-
   function check(): Promise<void> {
-    if (checking) return checking;
+    if (checking) {
+      again = true;
+      return checking;
+    }
+    again = false;
     const g = gen;
-    return (checking = devices()
+    const c = devices()
       .then((r) => {
         if (g !== gen || mode !== 'running') return;
         if (r === 'stop' || r?.size === 0) return stop();
@@ -245,20 +303,26 @@ export function createCompanionHost(d: HostDeps) {
         sync();
       })
       .finally(() => {
+        if (checking !== c) return;
         checking = null;
-      }));
+        if (again && mode === 'running') void check();
+      });
+    return (checking = c);
   }
 
-  /** Links follow: online, active, not disconnected, lease valid, socket up. */
+  /**
+   * A phone may have a link while it is active, not disconnected and the lease holds. New links need it
+   * online at the relay; an open one outlives relay outages (a redeploy, a phone socket in the background).
+   */
   function sync() {
-    const leased = now() - lastOk < LEASE_MS;
+    const may = (id: string) => leased() && active.has(id) && !ignored.has(id);
     for (const [id, p] of [...peers]) {
-      if (leased && ws && online.has(id) && active.has(id) && !ignored.has(id)) continue;
+      if (may(id) && (p.link.state === 'open' || online.has(id))) continue;
       peers.delete(id);
       p.link.close();
     }
-    if (leased && ws) for (const id of online) if (active.has(id) && !ignored.has(id) && !peers.has(id)) add(id);
-    if (online.size && ws) {
+    for (const id of online) if (may(id) && !peers.has(id)) add(id);
+    if (online.size || peers.size) {
       if (poll === undefined) {
         lastPoll = now();
         poll = T.setInterval(tick, POLL_MS);
@@ -292,16 +356,20 @@ export function createCompanionHost(d: HostDeps) {
         p.sent = {}; // a fresh session on the phone: tell it everything again
         push(p);
       }
-      update();
+      if (!online.has(id)) sync(); // the LAN link ended and the relay can't restart it
+      else update();
     });
+    const queued = early.get(id);
+    early.delete(id);
+    queued?.forEach((m) => signal.forEach((f) => f(m)));
   }
 
   function tick() {
     const t = now();
     const woke = t - lastPoll > POLL_MS + WAKE_MS;
     lastPoll = t;
-    if (t - lastOk >= LEASE_MS && peers.size) sync(); // hard deadline: drop every link
-    if (woke || t - lastCheck >= CHECK_MS) void check();
+    if (!leased() && peers.size) sync(); // hard deadline: drop every link
+    if (woke || t - lastCheck >= (lastOk >= lastCheck ? CHECK_MS : RETRY_MS)) void check();
     for (const p of peers.values()) push(p);
     update(); // lanVerified may have changed
   }
@@ -320,7 +388,7 @@ export function createCompanionHost(d: HostDeps) {
 
   /** ready and snapshot, each only when it changed since the last one this link took. */
   function push(p: Peer) {
-    if (p.link.state !== 'open') return;
+    if (p.link.state !== 'open' || !leased()) return;
     const send = (key: keyof Peer['sent'], m: Parameters<Peer['link']['send']>[0]) => {
       const j = JSON.stringify(m);
       if (p.sent[key] !== j && p.link.send(m)) p.sent[key] = j;
@@ -330,21 +398,23 @@ export function createCompanionHost(d: HostDeps) {
   }
 
   function fromPhone(p: Peer, m: Exclude<PhoneMessage, { type: 'hello' | 'incompatible' }> | UnknownOp) {
+    if (!leased()) return sync(); // after sleep a message can beat every timer
     const r = m.type === 'command' ? command(m.cmd) : { ok: false, reason: 'unsupported' }; // ops: Phase 5/6
     p.link.send({ type: 'result', id: m.id, ...r });
   }
 
+  /** start, resume and retry all set a round running, so the PC must be able to show and sound it. */
   function command(cmd: Command): { ok: boolean; reason?: string } {
-    if (cmd === 'start' || cmd === 'resume') {
+    if (cmd === 'start' || cmd === 'resume' || cmd === 'retry') {
       if (d.doc.visibilityState !== 'visible') return { ok: false, reason: 'hidden' };
       if (d.audio() !== 'on') return { ok: false, reason: 'audio-locked' };
+      if (d.runner()?.allowed(cmd)) d.navigate('/train');
     }
-    if (cmd === 'start') d.navigate('/train');
     return d.dispatch(cmd, 'phone');
   }
 
   const recheck = () => {
-    if (mode === 'running' && online.size) void check();
+    if (mode === 'running' && (online.size || peers.size)) void check();
   };
   d.doc.addEventListener('visibilitychange', () => {
     if (d.doc.visibilityState === 'visible') recheck();

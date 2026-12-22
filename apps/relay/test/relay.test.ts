@@ -51,7 +51,8 @@ function open(u: string, headers: Record<string, string>, protocols: string[] = 
   const queue: Msg[] = [];
   const waiters: ((m: Msg) => void)[] = [];
   ws.on('message', (data) => {
-    const m = JSON.parse(String(data)) as Msg;
+    const text = String(data);
+    const m = (text === 'pong' ? { type: 'pong' } : JSON.parse(text)) as Msg;
     const w = waiters.shift();
     if (w) w(m);
     else queue.push(m);
@@ -275,6 +276,31 @@ describe('one socket per browser and per device', () => {
   });
 });
 
+describe('late closes and keepalive', () => {
+  const late = async (u: string, id: Record<string, string>) =>
+    expect((await mf.dispatchFetch(new URL(`/u/${u}/__late-close`, base), { method: 'POST', body: JSON.stringify(id) })).status).toBe(204);
+
+  it("an old socket's late close never reports a reconnected phone or browser offline", async () => {
+    const u = user();
+    const [b, p] = await pair(u, 'b1', 'd1');
+    await late(u, { role: 'phone', browserId: 'b1', deviceId: 'd1' });
+    await late(u, { role: 'browser', browserId: 'b1', webSessionId: 's-old' });
+    p.send({ type: 'signal', epoch: 1, sdp: offer });
+    expect(await b.next()).toEqual({ type: 'signal', from: 'd1', epoch: 1, sdp: offer }); // no `peer offline` before it
+    b.send({ type: 'signal', epoch: 1, to: 'd1', sdp: answer });
+    expect(await p.next()).toEqual({ type: 'signal', epoch: 1, sdp: answer }); // no `browser offline` before it
+  });
+
+  it('answers ping with pong (so a dead connection is noticed) without counting it as a message', async () => {
+    const u = user();
+    const [b, p] = await pair(u, 'b1', 'd1');
+    for (let i = 0; i < 60; i++) p.send('ping');
+    for (let i = 0; i < 60; i++) expect(await p.next()).toEqual({ type: 'pong' });
+    p.send({ type: 'signal', epoch: 1, sdp: offer });
+    expect(await b.next()).toMatchObject({ type: 'signal', from: 'd1' });
+  });
+});
+
 describe('message policy (close 1008)', () => {
   const big = 'x'.repeat(16 * 1024);
   it.each([
@@ -404,6 +430,19 @@ describe('revoke', () => {
     await expect(phone(u, 'dC', 'bC')).rejects.toThrow('HTTP 403');
     await skew(u, 10 * 60_000 + 1);
     await browser(u, 'bC');
+  });
+
+  it('leaves nothing stored once every revoked id has expired', async () => {
+    const u = user();
+    const stored = async () => (await mf.dispatchFetch(new URL(`/u/${u}/__stored`, base))).json();
+    const alarm = async () => void (await (await mf.dispatchFetch(new URL(`/u/${u}/__alarm`, base))).arrayBuffer());
+    await (await revoke(u, { deviceId: 'd1' })).arrayBuffer();
+    expect(await stored()).toEqual({ keys: 1, alarm: true });
+    await alarm(); // early: still needed
+    expect(await stored()).toEqual({ keys: 1, alarm: true });
+    await (await skew(u, 10 * 60_000 + 1)).arrayBuffer();
+    await alarm();
+    expect(await stored()).toMatchObject({ keys: 0 });
   });
 
   it('forgets a revoked id after 10 minutes', async () => {

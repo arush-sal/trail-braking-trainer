@@ -24,7 +24,7 @@ describe('contract fixtures (tbt.companion.v1)', () => {
     expect(out).not.toBeNull();
     expect(out!.type).toBe(type);
     const o = m as { type?: unknown; id?: unknown };
-    const unknownOp = o.type === 'op' && typeof o.id === 'string' ? { id: o.id } : {}; // unknown op kinds keep their id
+    const unknownOp = from === 'phone' && (o.type === 'op' || o.type === 'command') && typeof o.id === 'string' ? { id: o.id } : {}; // unknown ops and commands keep their id
     expect(out).toEqual(type === 'unknown' ? { type: 'unknown', ...unknownOp } : stripFuture(m));
   });
 
@@ -86,7 +86,7 @@ describe('validators', () => {
 
   it('still validates every known field strictly', () => {
     expect(parsePhoneMessage({ type: 'command', id: 'a', cmd: 'start', futureX: 1 })).toEqual({ type: 'command', id: 'a', cmd: 'start' });
-    expect(parsePhoneMessage({ type: 'command', id: 'a', cmd: 'completeRound', futureX: 1 })).toBeNull();
+    expect(parsePhoneMessage({ type: 'command', id: 7, cmd: 'start', futureX: 1 })).toBeNull();
     expect(parseBrowserMessage({ type: 'live', b: 2, s: 0, t: 0 })).toBeNull();
     expect(parseBrowserMessage({ type: 'live', b: 0, s: 0, t: 0, target: { b: 0.5, futureAxis: 9 } })).toEqual({ type: 'live', b: 0, s: 0, t: 0, target: { b: 0.5 } });
   });
@@ -107,10 +107,12 @@ describe('validators', () => {
   });
 });
 
-describe('unknown op kinds keep their id (so the host can answer ok:false)', () => {
+describe('unknown op kinds and commands keep their id (so the host can answer ok:false)', () => {
   it('passes a valid op id through, and only for ops', () => {
     expect(parsePhoneMessage({ type: 'op', id: 'op-7', kind: 'futureThing', x: 1 })).toEqual({ type: 'unknown', id: 'op-7' });
     expect(parsePhoneMessage({ type: 'op', id: 42, kind: 'futureThing' })).toEqual({ type: 'unknown' }); // bad id: no reply possible
     expect(parsePhoneMessage({ type: 'futureType', id: 'x' })).toEqual({ type: 'unknown' }); // not an op: nothing to answer
+    expect(parsePhoneMessage({ type: 'command', id: 'c-7', cmd: 'futureCmd' })).toEqual({ type: 'unknown', id: 'c-7' });
+    expect(parsePhoneMessage({ type: 'command', id: 'c-7', cmd: 3 })).toBeNull(); // a known field with a wrong type
   });
 });

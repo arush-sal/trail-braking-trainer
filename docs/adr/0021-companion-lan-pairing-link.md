@@ -1,6 +1,6 @@
 # 0021. Companion pairing link: LAN-only WebRTC with relay-Worker signaling
 
-- Status: accepted (implementation not started; Phase 1 spike passed on an emulated Android, physical-phone run pending)
+- Status: accepted; relay, link and browser host implemented (Phase 3), not deployed and no phone app yet. Phase 1 spike passed on an emulated Android, physical-phone run pending
 - Date: 2026-12-22
 - Requirements: R-044, R-045, R-046
 
@@ -73,15 +73,23 @@ route (owned by user-management, next to `apps/api/src/auth/verify.ts`):
   otherwise ephemeral.
 - **Routing.** It relays only `signal` messages (SDP or ICE candidate), only
   between a phone and the browser whose `browserId` is on that phone's device
-  record. Each relayed message is stamped with the sender's `deviceId`. The
-  DO tells the browser when its phone goes online or offline.
+  record. Each relayed message is stamped with the sender's `deviceId` and
+  keeps the sender's `epoch` (the phone's connection attempt), so both ends
+  ignore signals of an old attempt. The DO tells the browser when its phone
+  goes online or offline, and phones when their browser does. A late close of
+  a replaced socket is not reported.
+- **Keepalive.** The runtime answers `ping` with `pong` without waking the DO.
+  Both ends ping every 30 s and reconnect when an answer is missing.
 - **Limits.**
   - 16 KB per message and a per-socket rate limit.
   - One socket per browser and per device. The newest replaces the old one,
     which is closed with code 4001 `replaced` and must not auto-reconnect.
   - Unknown messages close the socket.
 - **Compatibility.** Signaling messages change additively only, because
-  main-Worker preview versions bind the production relay.
+  main-Worker preview versions bind the production relay. The relay rejects
+  unknown fields, so a new field ships in the relay before any sender uses it.
+- **Cleanup.** An alarm empties the DO's storage once every remembered
+  revoked id has expired.
 
 ### LAN link
 
@@ -102,7 +110,8 @@ route (owned by user-management, next to `apps/api/src/auth/verify.ts`):
    fc00::/7 or fe80::/10. Global IPv6 and public IPv4 are dropped.
 2. After connecting, the selected candidate pair is read from `getStats`. If
    the remote address is visible and outside those ranges, the connection is
-   closed.
+   closed. App messages wait for this check, for at most 2 s when there is no
+   answer; the check repeats every 30 s and when the pair changes.
 3. Known limits:
    - A VPN that routes RFC 1918 space passes these checks. Tailscale's
      100.64/10 does not.
@@ -113,8 +122,9 @@ route (owned by user-management, next to `apps/api/src/auth/verify.ts`):
      visible between PC Chrome and the Android WebView.
 
 **Framing.**
-- Messages over 16 KB are chunked and reassembled, with an 8 MB cap and a
-  timeout. Senders honour `bufferedAmount`.
+- Messages over 16 KB are chunked and reassembled, with an 8 MB cap (256 KB
+  from the phone, which only sends commands and edits) and a timeout. Senders
+  honour `bufferedAmount`, and close the link when 32 MB waits unsent.
 - Chrome's SCTP `maxMessageSize` is 262144 bytes: in the loopback test, a
   single 300 KB `send` threw a `TypeError`.
 - Results never travel as one message. `sessionResults` carries metrics only.
@@ -126,7 +136,9 @@ route (owned by user-management, next to `apps/api/src/auth/verify.ts`):
 
 **Failure.** The phone retries with backoff while its relay socket is up.
 After 15 s it shows "Can't reach your PC on this network". There is never a
-cloud fallback.
+cloud fallback. An open link does not need the relay: it survives a relay
+redeploy or an internet outage, and the lease below still bounds a revoked
+phone.
 
 **mDNS fallback, only if the Phase 1 spike shows it is needed.** A local
 Capacitor plugin returns the phone's Wi-Fi IPv4, and the app rewrites its own

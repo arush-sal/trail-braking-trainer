@@ -16,9 +16,10 @@ Android app (ADR 0022) both build from `apps/web/src/companion/protocol.ts`.
   `parsePhoneMessage` (`from` = `phone`) or `parseBrowserMessage`
   (`from` = `browser`). The parsed result equals the fixture with every key
   named `future*` removed (they stand for fields of a newer version).
-  `<from>.unknown.<case>.json` holds message types or op kinds this version
-  does not know, including messages of the other direction: the parser
-  returns `{ "type": "unknown" }` and the caller skips them.
+  `<from>.unknown.<case>.json` holds message types, op kinds or commands this
+  version does not know, including messages of the other direction: the parser
+  returns `{ "type": "unknown" }`, plus the `id` of a phone op or command so the
+  browser can answer `result{ok: false, reason: "unsupported"}`.
 - `invalid/<from>.<type>.<case>.json` - messages that MUST be rejected
   (`null`), one defect each: a known field with a wrong type, value or bound,
   a missing required field, or a missing or non-string `type` / `kind`.
@@ -32,8 +33,15 @@ schema lists exactly the implemented message types and op kinds).
 - Additive changes within v1 are safe in both directions (the APK and the
   site update separately): receivers drop unknown fields and skip unknown
   message types and op kinds, known fields stay strictly validated, and the
-  framing caps (16 KB frames, 8 MB messages) bound the total size. Senders
-  send only the fields they know. A new field is always optional.
+  framing caps (16 KB frames; 8 MB messages, 256 KB from the phone) bound the
+  total size. Senders send only the fields they know. A new field is always
+  optional.
+- `allowed` and `speech` list only what the sender knows: an absent command is
+  not allowed, an absent category is unknown.
+- **A new enum value is not additive.** Strict fields such as `state`,
+  `outcome`, `mode` and `toneStyle` reject values this version does not know,
+  and the whole message is dropped. A newer sender maps a new value to a known
+  one for peers that lack it, or the change needs a new major.
 - `hello{protocol}` carries the major version only. `hello` and
   `incompatible` keep their fields in every major, so any version can detect
   a mismatch and answer `incompatible{need}`.

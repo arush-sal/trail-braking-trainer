@@ -158,14 +158,14 @@ route (ADR 0021). The browser stays the single authority:
   and results (metrics, then one message per round) stream to the phone.
 - Every phone command or op gets a `result` reply.
 - The browser announces `ready` (audio unlocked, tab visible, current view)
-  and refuses Start or Resume while hidden or while audio is locked. A remote
-  Start switches the PC to Train.
+  and refuses Start, Resume or Retry while hidden or while audio is locked.
+  Any of the three switches the PC to Train.
 - Live values also stream while idle when the phone's Calibrate screen asks
   (`liveIdle`).
 
 Training history is browser-local IndexedDB (ADR 0023, implemented); the paired phone will read it over the link.
 
-**Implemented so far (not verified on devices; only the browser host below is wired into the app):**
+**Implemented so far (not verified on devices, not deployed, and nothing starts it yet):**
 the signaling relay (`apps/relay`, built by `cf build` in `deploy/relay/`;
 tested in local workerd, not deployed, not verified on Cloudflare) and the
 protocol and link modules in `apps/web/src/companion/`. `protocol.ts`
@@ -174,35 +174,44 @@ schema in `tests/contracts/companion/v1/`). `framing.ts` caps frames at
 16 KB, chunks bigger messages, reassembles up to 8 MB and applies
 backpressure. `candidates.ts` filters candidates and SDP to LAN addresses and
 checks the selected pair. `link.ts` is the shared WebRTC link: the phone
-offers and reconnects, the browser answers. The link opens only after the
-first selected-pair check and closes on a visible non-LAN address; the browser
-side enforces this (it holds the data and usually sees the phone's address),
-and `lanVerified` says whether a LAN address was actually seen. They are covered by unit tests
-with a fake RTCPeerConnection only.
+offers and reconnects, the browser answers. The link holds messages until the
+first selected-pair check answers, or for 2 s if there is no answer, and closes
+whenever it sees a non-LAN address; the browser side enforces this (it holds the
+data and usually sees the phone's address), and `lanVerified` says whether a LAN
+address was actually seen. `relaySignal.ts` maps link signals to relay messages
+for both ends. Tests: units with a fake RTCPeerConnection, one Chromium e2e with
+two contexts over real WebRTC on loopback (`tests/e2e/companion.spec.ts`), and
+the main Worker's `/api/relay` against the relay in workerd
+(`apps/relay/test/integration.test.ts`).
 
-**Browser host (implemented and started by the app; unit-tested with fakes only, not verified
-with a phone or on devices).** `companion/host.ts` (`createCompanionHost`, made on first use by
-`services.companion()`; none without Web Locks) is started once by `App`:
+**Browser host (unit-tested with fakes only, not verified with a phone or on devices).**
+`companion/host.ts` (`createCompanionHost`, made on first use by `services.companion()`; none without
+Web Locks). `App` does not start it: the account UI (ADR 0024) calls `start()` once `/api/me` says
+someone is signed in, `refresh()` after a pairing change and `stop()` on sign-out, so a visitor without
+an account makes no companion request (R-001). Until that UI exists, nothing runs it:
 
-- Start: `GET /api/devices`. 404 (accounts off), 401 (signed out), no active device, or anything
-  unexpected leaves it idle: no lock, no relay socket, no WebRTC (R-001). `refresh()` re-checks.
+- Start: `GET /api/devices`. 404 (accounts off), 401 (signed out) or no active device leaves it idle:
+  no lock, no relay socket, no WebRTC. No usable answer: idle, and it asks again with backoff.
 - One host tab: it runs only while holding the Web Lock `tbt.companion.host`; another tab shows
   `other-tab` and waits for the lock. `pagehide` releases it.
 - Relay socket: `/api/relay` with subprotocol `tbt.companion.v1`. On an unexpected close it
   re-checks the devices (a refused upgrade looks like a plain close), then reconnects with backoff;
-  never after 4001 `replaced`; 4003 stops it. `peer online` for an active device makes one
-  browser-role link; `peer offline` drops it. The relay carries no epoch, so the host numbers the
-  phone's offers per device and the following candidates take the latest one.
-- Lease (ADR 0021): while a phone is online it re-checks every 5 minutes, on a `revoked` push,
+  never after 4001 `replaced`; 4003 stops it. It pings every 30 s and replaces a connection that
+  stops answering. `peer online` for an active device makes one browser-role link; an offer that
+  arrives before the device check answers is kept for it. An open LAN link outlives a relay outage.
+- Lease (ADR 0021): while a phone is online it re-checks every 5 minutes (30 s after a failed or
+  unanswered check), on a `revoked` push,
   on `visibilitychange` (to visible), `online` and wake from sleep (a 200 ms poll firing more than
   60 s late). A device no longer active loses its link; 401/403/404 stops the host. Network errors
-  never extend it: every link drops 10 minutes after the last successful check.
+  never extend it: every link drops 10 minutes after the last successful check, and a command that
+  arrives after that is ignored.
 - To the phone: `ready` and `snapshot` (runner snapshot, `allowed` per command, label) on change,
   at most 5 per second, and a `result` for every `command` and `op`. Commands go through the
-  shared dispatcher as source `phone`; Start and Resume answer `hidden` or `audio-locked` first, and
-  a remote Start switches the PC to Train. Every op answers `unsupported` until Phases 5-6.
-- Settings shows a Phone row (Connected with Disconnect, Connected in another tab, Waiting for your
-  phone, Replaced by another tab) only when the host is not idle.
+  shared dispatcher as source `phone`; Start, Resume and Retry answer `hidden` or `audio-locked`
+  first and switch the PC to Train. Every op, and any command a newer phone knows and this site does
+  not, answers `unsupported`.
+- Settings shows a Phone row (Connected with Disconnect, In use by another tab, Waiting for your
+  phone, Disconnected, Replaced by another tab) only when the host is not idle.
 
 ## Optional accounts API (ADR 0024)
 

@@ -26,6 +26,7 @@ export const CHECK_WAIT_MS = 2000;
 export const RECHECK_MS = 30_000;
 const CHECK_POLL_MS = 250;
 const MAX_SDP = 16 * 1024; // the relay's per-message cap
+const PHONE_MAX_BYTES = 256 * 1024; // commands and drill edits are small; only results are big
 const MAX_PENDING = 64;
 const MAX_HELD = 64; // app messages received while the first check runs
 
@@ -198,7 +199,7 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
   function opened(ch: RTCDataChannel) {
     if (dc !== ch || sender) return;
     sender = createSender(ch, lost);
-    rx = createReassembler({ onMessage: receive });
+    rx = createReassembler({ onMessage: receive, maxBytes: o.role === 'browser' ? PHONE_MAX_BYTES : undefined });
     sender.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, side: o.role, appVersion: o.appVersion } satisfies Hello));
     const p = pc;
     if (!p) return;

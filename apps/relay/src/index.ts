@@ -83,9 +83,18 @@ const revokeKeys = (o: Partial<Record<(typeof ID_FIELDS)[number], string>> | { a
 /** Every key that revokes this socket: its own ids, plus `all`. */
 const listedAs = (id: Identity) => ['all', ...revokeKeys(id)];
 
+/** One socket per browser and per phone. */
+const slot = (i: Identity) => (i.role === 'phone' ? `phone:${i.deviceId}` : `browser:${i.browserId}`);
+
 export class Relay extends DurableObject {
   // ponytail: in-memory window, resets on hibernation wake; that only happens after the socket idled.
   private readonly rate = new WeakMap<WebSocket, { start: number; count: number }>();
+
+  constructor(ctx: DurableObjectState, env: Cloudflare.Env) {
+    super(ctx, env);
+    // Keepalive: the runtime answers without waking the object, so both ends can notice a dead connection.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
+  }
 
   /** Overridden in tests to move the clock. */
   protected now(): number {
@@ -119,7 +128,6 @@ export class Relay extends DurableObject {
     const now = this.now();
     if (listedAs(id).some((k) => (revoked[k] ?? 0) > now)) return status(403);
 
-    const slot = (i: Identity) => (i.role === 'phone' ? `phone:${i.deviceId}` : `browser:${i.browserId}`);
     for (const [ws, other] of this.live()) if (slot(other) === slot(id)) this.close(ws, other, REPLACED, 'replaced');
 
     const [client, server] = Object.values(new WebSocketPair());
@@ -148,6 +156,7 @@ export class Relay extends DurableObject {
     const keys = revokeKeys(body);
     for (const key of keys) kept[key] = now + REVOKE_TTL_MS;
     await this.ctx.storage.put('revoked', kept);
+    await this.ctx.storage.setAlarm(now + REVOKE_TTL_MS); // the newest entry expires last
 
     const hit = this.live().filter(([, i]) => listedAs(i).some((k) => keys.includes(k)));
     for (const [ws, i] of hit) this.close(ws, i, REVOKED, 'revoked');
@@ -159,6 +168,14 @@ export class Relay extends DurableObject {
       this.left(i);
     }
     return status(204);
+  }
+
+  /** Leaves nothing behind for an idle or deleted account once every revoked id has expired. */
+  override async alarm(): Promise<void> {
+    const revoked = (await this.ctx.storage.get<Record<string, number>>('revoked')) ?? {};
+    const last = Math.max(0, ...Object.values(revoked));
+    if (last > this.now()) await this.ctx.storage.setAlarm(last);
+    else await this.ctx.storage.deleteAll();
   }
 
   override webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {
@@ -208,8 +225,9 @@ export class Relay extends DurableObject {
     return this.live().filter(([, i]) => i.role === 'phone' && i.browserId === browserId);
   }
 
-  /** Presence for a socket that is gone. */
+  /** Presence for a socket that is gone, unless a newer one already took its place (closes can arrive late). */
   private left(id: Identity): void {
+    if (this.live().some(([, i]) => slot(i) === slot(id))) return;
     if (id.role === 'phone') {
       const browser = this.browserOf(id.browserId);
       if (browser) send(browser, { type: 'peer', deviceId: id.deviceId, state: 'offline' });

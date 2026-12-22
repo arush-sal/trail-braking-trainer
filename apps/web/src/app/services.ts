@@ -24,6 +24,7 @@ import { DEFAULT_GAIN } from '../audio/synth/mapping';
 import { TOGGLEABLE } from '../audio/speech/announcer';
 import { DEFAULT_SETUP, browserStorage, createSetupStore, type Setup, type SpeechSetup, type StorageLike } from './setupStore';
 import { createCompanionHost, type CompanionHost, type HostDeps } from '../companion/host';
+import { createLink } from '../companion/link';
 
 const HOOK_MAX = 1000;
 export type HookAlert = AudioAlert & { latencyMs: number; scheduled: boolean };
@@ -42,6 +43,8 @@ export type TestHook = {
   keepAlive: () => boolean;
   /** Synthetic input driver; installed by App from src/testing/driver.ts (e2e build only). */
   driver?: TestDriver;
+  /** The companion link, for the real-WebRTC test (tests/e2e/companion.spec.ts): no phone app exists here. */
+  createLink: typeof createLink;
 };
 
 export type ServicesOptions = AnnouncerOptions & {
@@ -279,7 +282,7 @@ export function createServices(o: ServicesOptions = {}) {
   // MODE is replaced at build time, so a production bundle drops this block (checked by make test-e2e).
   if (import.meta.env.MODE === 'e2e') {
     const h: TestHook = {
-      phrases: [], alerts: [], events: [], voicePaths: [],
+      phrases: [], alerts: [], events: [], voicePaths: [], createLink,
       snapshot: () => runnerRef.current?.getSnapshot() ?? null,
       keepAlive: () => keepAlive.active,
       audio: () => ({ state: sonify.state, updates: sonify.latency.summary().count, alertsScheduled: sonify.alertLatency.summary().count, latency: sonify.latency.summary(), alertLatency: sonify.alertLatency.summary(), style: sonify.tones.style, now: sonify.context?.currentTime ?? 0, pulses: sonify.pulseLog() }),

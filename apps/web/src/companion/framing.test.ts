@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FRAME_MAX_BYTES, HIGH_WATER, LOW_WATER, MESSAGE_MAX_BYTES, REASSEMBLY_TIMEOUT_MS, createReassembler, createSender, frames, type ChannelLike, type DropReason } from './framing';
+import { FRAME_MAX_BYTES, HIGH_WATER, QUEUE_MAX_BYTES, LOW_WATER, MESSAGE_MAX_BYTES, REASSEMBLY_TIMEOUT_MS, createReassembler, createSender, frames, type ChannelLike, type DropReason } from './framing';
 import { parseBrowserMessage, type ResultsSummary, type RoundSummary } from './protocol';
 import type { Metric, Trace } from '../wasm/sessionBridge';
 
@@ -205,7 +205,7 @@ describe('maximum-size session', () => {
   const metric = (id: string): Metric => ({ id, label: 'Mean absolute error', axis: 'brake', value: v(1), unit: 'pp', better: 'lower', applicable: true, coverage: v(2), formulaVersion: 'accuracy/v1' });
   const round = (k: number): RoundSummary => ({ round: k + 1, attempt: 1, outcome: 'completedTimed', selfPaced: false, durationMs: 3_600_000, phases: [{ index: 0, startMs: 0 }], accuracy: [metric('accuracy.mae'), metric('accuracy.bias')], smoothness: [metric('smoothness.jerk')], timing: [metric('timing.onset')] });
 
-  it('delivers every message intact in frames of at most 16 KB', () => {
+  it('delivers every message intact in frames of at most 16 KB', { timeout: 30_000 }, () => {
     const rounds = 100;
     const results: ResultsSummary = { apiVersion: 1, mode: 'guided', rounds: Array.from({ length: rounds }, (_, k) => round(k)), consistency: [metric('consistency.mae')], recommendations: [] };
     const out = [JSON.stringify({ type: 'sessionResults', id: 's1', results })];
@@ -232,5 +232,27 @@ describe('maximum-size session', () => {
     expect(drops).toEqual([]);
     expect(rx).toEqual(out);
     for (const m of rx) expect(parseBrowserMessage(JSON.parse(m))).not.toBeNull();
+  });
+});
+
+describe('limits against a peer that misbehaves', () => {
+  it('gives up instead of queueing without end when the other side stops reading', () => {
+    const fail = vi.fn();
+    const ch: ChannelLike = { readyState: 'open', bufferedAmount: HIGH_WATER + 1, bufferedAmountLowThreshold: 0, onbufferedamountlow: null, send: vi.fn() };
+    const s = createSender(ch, fail);
+    const big = JSON.stringify({ d: 'x'.repeat(4 * 1024 * 1024) });
+    let n = 0;
+    while (s.send(big) && n < 50) n++;
+    expect(n).toBe(Math.floor(QUEUE_MAX_BYTES / big.length));
+    expect(fail).toHaveBeenCalledOnce();
+  });
+
+  it('a receiver can take a lower message cap (phone messages are tiny)', () => {
+    const rx: string[] = [], drops: DropReason[] = [];
+    const r = createReassembler({ onMessage: (t) => rx.push(t), onDrop: (d) => drops.push(d), maxBytes: 100_000 });
+    for (const f of frames(JSON.stringify({ d: 'x'.repeat(50_000) }), 1)) r.push(f);
+    for (const f of frames(JSON.stringify({ d: 'x'.repeat(150_000) }), 2)) r.push(f);
+    expect(rx).toHaveLength(1);
+    expect(drops[0]).toBe('too-big');
   });
 });

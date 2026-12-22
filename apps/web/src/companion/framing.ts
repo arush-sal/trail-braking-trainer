@@ -15,6 +15,8 @@ export const MAX_PARTIALS = 4;
 /** Pause sending above HIGH_WATER buffered bytes; resume at bufferedamountlow (LOW_WATER). */
 export const HIGH_WATER = 1024 * 1024;
 export const LOW_WATER = 256 * 1024;
+/** Unsent text beyond this means the other side stopped reading: the sender fails. */
+export const QUEUE_MAX_BYTES = 32 * 1024 * 1024;
 const MAX_CHUNKS = 1024; // an 8 MB message needs ~515
 const HEADER = /^c:(\d{1,9}):(\d{1,4}):(\d{1,4}):/;
 const HEADER_MAX = 'c:999999999:9999:9999:'.length;
@@ -58,23 +60,27 @@ export type ChannelLike = {
 /**
  * Queues frames and sends them while the channel buffers at most HIGH_WATER bytes. send() is false
  * (nothing queued) for a message over MESSAGE_MAX_BYTES or a channel that is not open. A throwing
- * channel send (closed, or an oversize message on desktop Chrome) clears the queue and calls onFail.
+ * channel send (closed, or an oversize message on desktop Chrome) or a queue over QUEUE_MAX_BYTES
+ * clears the queue and calls onFail.
  */
 export function createSender(ch: ChannelLike, onFail: (err: unknown) => void) {
   // ponytail: one FIFO, so a long results transfer delays later small messages (snapshot, live);
   // add a priority lane for small messages if the phone UI lags behind in Phase 5.
   const q: string[] = [];
   let next = 0;
+  let queued = 0; // UTF-16 units: close enough to bytes for a memory cap
+  const fail = (e: unknown) => {
+    q.length = queued = 0;
+    onFail(e);
+  };
   const pump = () => {
     while (q.length > 0 && ch.readyState === 'open' && ch.bufferedAmount <= HIGH_WATER) {
       try {
         ch.send(q[0]!);
       } catch (e) {
-        q.length = 0;
-        onFail(e);
-        return;
+        return fail(e);
       }
-      q.shift();
+      queued -= q.shift()!.length;
     }
   };
   ch.bufferedAmountLowThreshold = LOW_WATER;
@@ -82,14 +88,21 @@ export function createSender(ch: ChannelLike, onFail: (err: unknown) => void) {
   return {
     send(text: string): boolean {
       if (ch.readyState !== 'open' || !fits(text, MESSAGE_MAX_BYTES)) return false;
-      q.push(...frames(text, next));
+      if (queued + text.length > QUEUE_MAX_BYTES) {
+        fail(new Error('send queue full'));
+        return false;
+      }
+      for (const f of frames(text, next)) {
+        q.push(f);
+        queued += f.length;
+      }
       next = (next + 1) % 1e9;
       pump();
       return true;
     },
     /** Drop anything queued and detach from the channel. */
     clear() {
-      q.length = 0;
+      q.length = queued = 0;
       ch.onbufferedamountlow = null;
     },
   };
@@ -101,10 +114,11 @@ type Partial = { n: number; parts: string[]; bytes: number; at: number };
 
 /**
  * Turns frames back into message texts. Drops (and reports) non-string or oversize frames, unknown
- * envelopes, out-of-sequence chunks, messages over MESSAGE_MAX_BYTES, partials idle for
+ * envelopes, out-of-sequence chunks, messages over maxBytes, partials idle for
  * REASSEMBLY_TIMEOUT_MS (checked as frames arrive) and, beyond MAX_PARTIALS, the oldest partial.
  */
-export function createReassembler(o: { onMessage: (text: string) => void; onDrop?: (r: DropReason) => void; now?: () => number }) {
+export function createReassembler(o: { onMessage: (text: string) => void; onDrop?: (r: DropReason) => void; now?: () => number; maxBytes?: number }) {
+  const maxBytes = o.maxBytes ?? MESSAGE_MAX_BYTES;
   const now = o.now ?? (() => performance.now());
   const partials = new Map<string, Partial>();
   const drop = (r: DropReason, id?: string) => {
@@ -129,7 +143,7 @@ export function createReassembler(o: { onMessage: (text: string) => void; onDrop
         partials.set(id, (p = { n: count, parts: [], bytes: 0, at: t }));
       }
       p.bytes += w.bytes - h[0].length;
-      if (p.bytes > MESSAGE_MAX_BYTES) return drop('too-big', id);
+      if (p.bytes > maxBytes) return drop('too-big', id);
       p.parts.push(frame.slice(h[0].length));
       p.at = t;
       if (p.parts.length === p.n) {

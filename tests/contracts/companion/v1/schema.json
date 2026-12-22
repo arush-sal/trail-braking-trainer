@@ -774,16 +774,7 @@
             "retry": {
               "type": "boolean"
             }
-          },
-          "required": [
-            "start",
-            "pause",
-            "resume",
-            "complete",
-            "skip",
-            "stop",
-            "retry"
-          ]
+          }
         },
         "mode": {
           "$ref": "#/$defs/mode"
@@ -1007,14 +998,7 @@
                 "sessionSummary": {
                   "type": "boolean"
                 }
-              },
-              "required": [
-                "instructions",
-                "brief",
-                "countdown",
-                "roundSummary",
-                "sessionSummary"
-              ]
+              }
             }
           }
         },
