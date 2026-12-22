@@ -4,6 +4,7 @@ import type { Env } from './env';
 import { handleMe, handleSignout } from './auth/account';
 import { handleEmailFinish, handleEmailPeek, handleEmailStart } from './auth/email';
 import { accountRoute } from './auth/gate';
+import { handleGoogleCallback, handleGoogleStart } from './auth/google';
 import { handleDevices, handleRelay } from './auth/relay';
 import { handleFeedback } from './feedback/feedback';
 
@@ -20,4 +21,6 @@ export const routes: Route[] = [
   { path: '/api/auth/email/start', methods: ['POST'], handler: accountRoute(handleEmailStart) },
   { path: '/api/auth/email/peek', methods: ['POST'], handler: accountRoute(handleEmailPeek) },
   { path: '/api/auth/email/finish', methods: ['POST'], handler: accountRoute(handleEmailFinish) },
+  { path: '/api/auth/google/start', methods: ['GET'], handler: accountRoute(handleGoogleStart) },
+  { path: '/api/auth/google/callback', methods: ['GET'], handler: accountRoute(handleGoogleCallback) },
 ];
