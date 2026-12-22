@@ -173,3 +173,8 @@ exactly `SITE_ORIGIN`. Training never touches this code; the trainer works logge
 `handle(req, env, routes)` in Node against a real D1 from Miniflare (`src/test/d1.ts`). Account
 code brings the Worker's runtime dependencies: `jose` (Google ID tokens) and
 `@simplewebauthn/server` (passkeys); feedback itself stays dependency-free.
+
+The pages live in `apps/web/src/features/account/`. `client.ts` holds the account state (`off`,
+`signedOut`, `signedIn`) from `GET /api/me`; when a request fails or a static server answers, the
+site shows no account UI and training is unaffected. `apps/api/src/test/stack.ts` runs the bundled
+Worker in workerd with D1 and stand-in Mailgun and Google for `tests/e2e/account.spec.ts`.

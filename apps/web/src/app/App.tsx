@@ -16,6 +16,10 @@ import { NAV_ROUTES, ROUTES, usePath, useSearch, type Path } from './route';
 import { FeedbackView } from '../features/feedback/FeedbackView';
 import { collectDetails } from '../features/feedback/details';
 import { kindFrom } from '../features/feedback/client';
+import { AccountView } from '../features/account/AccountView';
+import { EmailView } from '../features/account/EmailView';
+import { PairNotice, PrivacyContent } from '../features/account/pages';
+import { createAccount, useAccount } from '../features/account/client';
 import { PhoneHint } from '../phone/PhoneHint';
 import { GuideContent, HistoryEmpty, Link, MainContent } from './views';
 import { Button, Sheet } from '../ui/components';
@@ -113,6 +117,9 @@ export function SourcePill({ source, live }: { source: SourceKind; live: boolean
 
 export function App() {
   const [svc] = useState(() => createServices());
+  const [account] = useState(() => createAccount());
+  const acct = useAccount(account);
+  useEffect(() => { void account.refresh(); }, [account]);
   const [source, setSource] = useState<SourceKind>(svc.setup.source); // restored from the saved setup
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -247,6 +254,8 @@ export function App() {
   const coreStatus = useMemo(() => <WasmStatus />, []);
   const closeMenu = () => setMenuOpen(false);
   const pill = <SourcePill source={source} live={view?.live ?? false} />;
+  // Nothing while accounts are off or not announced yet (ADR 0024).
+  const accountLabel = acct.status === 'signedIn' ? 'Account' : acct.status === 'signedOut' && !acct.hidden ? 'Sign in' : null;
 
   return (
     <GamepadHost active={source === 'gamepad'} onFrame={onFrame} onPads={onPads} saved={svc.setup.saved?.mappings} onMappings={svc.setup.setMappings}>
@@ -267,6 +276,7 @@ export function App() {
             </ul>
           </nav>
           <div className="hdr__status">{pill}</div>
+          {accountLabel && <Link to="/account" className="btn btn--outline hdr__account" current={path === '/account'}>{accountLabel}</Link>}
           <button type="button" className="btn btn--outline hdr__gear" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
             <GearIcon />
           </button>
@@ -284,6 +294,7 @@ export function App() {
                 <Link to={r.path} current={r.path === path} onNavigate={closeMenu}>{r.label}</Link>
               </li>
             ))}
+            {accountLabel && <li><Link to="/account" current={path === '/account'} onNavigate={closeMenu}>{accountLabel}</Link></li>}
           </ul>
         </nav>
         <div className="navsheet__status">{pill}</div>
@@ -341,6 +352,22 @@ export function App() {
             />
           )}</WithGamepad>
         </View>
+
+        <View at="/account" path={path} title={acct.status === 'signedOut' ? 'Sign in' : 'Account'}>
+          <AccountView account={account} search={path === '/account' ? search : ''} />
+        </View>
+
+        <View at="/account/email" path={path} title="Sign in">
+          <EmailView account={account} visible={path === '/account/email'} />
+        </View>
+
+        <View at="/pair" path={path} title="Pair a phone">
+          <PairNotice />
+        </View>
+
+        <View at="/privacy" path={path} title="Privacy">
+          <PrivacyContent accounts={acct.status === 'signedIn' || acct.status === 'signedOut'} />
+        </View>
       </main>
       <footer className="foot">
         <p className="tnum" data-testid="app-version">Version {VERSION} ({COMMIT})</p>
@@ -348,7 +375,7 @@ export function App() {
           <Link to="/feedback">Feedback</Link>
           <a href={REPO} rel="noopener noreferrer">GitHub</a>
           <a href={`${REPO}/blob/master/LICENSE`} rel="noopener noreferrer">Licence (BSL 1.1)</a>
-          <Link to="/guide" hash="privacy">Privacy</Link>
+          <Link to="/privacy">Privacy</Link>
         </nav>
       </footer>
       <CommandBar snap={snap} runner={svc.runnerRef.current} keys={keys} dispatch={dispatch} />

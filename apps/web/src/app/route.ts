@@ -9,6 +9,10 @@ export const ROUTES = [
   { path: '/history', label: 'History' },
   { path: '/guide', label: 'Guide' },
   { path: '/feedback', label: 'Feedback', nav: false }, // footer and Device links, not the header nav
+  { path: '/account', label: 'Account', nav: false },
+  { path: '/account/email', label: 'Sign in', nav: false }, // opened from a sign-in email
+  { path: '/pair', label: 'Pair a phone', nav: false }, // a pairing QR opened by a camera app
+  { path: '/privacy', label: 'Privacy', nav: false },
 ] as const;
 export type Path = (typeof ROUTES)[number]['path'];
 /** The header/menu views, in order (also the L1/R1 page order). */
