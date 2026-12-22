@@ -433,6 +433,7 @@ jobs:
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/assets"
           scripts/verify-release.sh "$VERSION" "$RUNNER_TEMP/assets"
+          scripts/verify-release.sh --android "$VERSION" "$RUNNER_TEMP/assets" # the site links this APK
           mkdir "$RUNNER_TEMP/site"
           tar -xzf "$RUNNER_TEMP/assets/trail-braking-trainer_${VERSION}_web.tar.gz" -C "$RUNNER_TEMP/site" --no-same-owner
 
@@ -510,6 +511,7 @@ jobs:
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/assets"
           scripts/verify-release.sh "$VERSION" "$RUNNER_TEMP/assets"
+          scripts/verify-release.sh --android "$VERSION" "$RUNNER_TEMP/assets" # the site links this APK
           mkdir "$RUNNER_TEMP/site"
           tar -xzf "$RUNNER_TEMP/assets/trail-braking-trainer_${VERSION}_web.tar.gz" -C "$RUNNER_TEMP/site" --no-same-owner
 

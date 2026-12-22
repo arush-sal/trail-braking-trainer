@@ -18,12 +18,9 @@ android {
         versionName = appVersion
         versionCode = semver.group(1).toInteger() * 1_000_000 + semver.group(2).toInteger() * 1000 + semver.group(3).toInteger()
     }
-    signingConfigs {
-        // Phase 7: `release`, with its keystore path, alias and passwords from environment variables.
-    }
     buildTypes {
         release {
-            // Unsigned until Phase 7 sets signingConfig here.
+            // Stays unsigned here: scripts/sign-apk.sh signs it, in a job without Gradle or npm code (ADR 0022).
             minifyEnabled = true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

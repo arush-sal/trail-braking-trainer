@@ -75,6 +75,9 @@ git push origin vX.Y.Z
 
 If a job fails for an outside reason (a download, a secret that was wrong and is now fixed), use
 "Re-run failed jobs" on the same run. Nothing is public until `release`, and the tag stays valid.
+If `release` itself failed after creating the GitHub Release, a re-run stops because it exists. Look at
+what it holds first, then delete that Release (never the tag) and re-run. GitHub may refuse this for
+immutable releases; then the fix ships as the next patch version.
 
 Local dry run (unsigned): `make build package verify-dist VERSION=X.Y.Z`
 (needs `syft`, `jq`, GNU `tar`).

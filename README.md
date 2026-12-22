@@ -259,7 +259,7 @@ The Android app has its own files: `trail-braking-trainer_${V}_android.apk`, its
 `checksums_android.txt`, signed and attested the same way. `scripts/verify-release.sh --android X.Y.Z
 path/to/assets` checks them. The APK's own signing certificate must have the SHA-256 in
 [`release-cert.sha256`](apps/companion/android/release-cert.sha256)
-(`apksigner verify --print-certs file.apk`).
+(`apksigner verify --print-certs file.apk` prints the same value in lower case, without colons).
 
 ## License
 

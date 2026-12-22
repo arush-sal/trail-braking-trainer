@@ -218,7 +218,7 @@ microphone.
   Allow, both permission prompts, Start, Pause, Resume, Stop, restart, network
   loss, Back and Unpair. `TokenStore` was checked there with a deleted key, a
   damaged key and a failing disk write.
-- Phase 7: `make android` signs the real minified APK with throwaway keys and checks 10 ways it must
+- Phase 7: `make android` signs the real minified APK with throwaway keys and checks 12 ways it must
   refuse. The first dependency scan found Guava 33.3.1 (CVE-2026-102554) under the barcode scanner's
   CameraX; the build now asks for 33.8.0.
 - All of this is emulated; full rows in `docs/validation-log.md`. Still open:

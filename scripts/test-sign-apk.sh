@@ -26,7 +26,7 @@ export CERT_FILE="$tmp/cert"
 ANDROID_KEYSTORE_BASE64="$(base64 -w0 "$tmp/good.p12")"
 export ANDROID_KEYSTORE_BASE64
 OUT=""
-sign() { "$root/scripts/sign-apk.sh" "${1:-$apk}" "$tmp/sbom.json" "${2:-$V}" "$OUT"; }
+sign() { "$root/scripts/sign-apk.sh" "${1:-$apk}" "${SBOM:-$tmp/sbom.json}" "${2:-$V}" "$OUT"; }
 refuses() { # desc, expected stderr fragment, cmd...
   local desc=$1 frag=$2 out; shift 2
   OUT="$(mktemp -d "$tmp/case.XXXXXX")"
@@ -63,6 +63,17 @@ CERT_FILE="$tmp/none" refuses "no fingerprint committed" "no certificate fingerp
 CERT_FILE="$tmp/missing" refuses "no fingerprint file" "no certificate fingerprint" sign
 refuses "another version" "versionName is '$V', not '9.8.7'" sign "$apk" 9.8.7
 refuses "a debug build" "debuggable" sign "$debug"
+SBOM="$tmp/missing" refuses "no SBOM" "no SBOM at" sign
+# shellcheck disable=SC2012 # version directories only
+aapt2="$(ls -d "$ANDROID_HOME"/build-tools/* | grep -E '/[0-9.]+$' | sort -V | tail -1)/aapt2"
+# shellcheck disable=SC2012
+jar="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+cat >"$tmp/AndroidManifest.xml" <<XML
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.example.other"
+  android:versionCode="1" android:versionName="$V"><application /></manifest>
+XML
+"$aapt2" link -I "$jar" --manifest "$tmp/AndroidManifest.xml" -o "$tmp/other.apk"
+refuses "another app" "the app id is 'com.example.other'" sign "$tmp/other.apk"
 
 ((fails == 0)) || { echo "$fails failed" >&2; exit 1; }
 echo "all passed"
