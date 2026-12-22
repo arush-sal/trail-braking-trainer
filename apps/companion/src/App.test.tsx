@@ -1,0 +1,288 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SnapshotMsg } from '@web/companion/protocol';
+import { App, closeTopDialog } from './App';
+import type { Problem, Session, State } from './session';
+
+const ready = { type: 'ready', audio: 'on', visible: true, view: 'train' } as const;
+const snap = (over: Partial<SnapshotMsg> = {}): SnapshotMsg => ({
+  type: 'snapshot', state: 'ACTIVE', round: 3, rounds: 8, roundsDone: 2, label: 'Brake release into steering',
+  allowed: { pause: true, stop: true, retry: true, complete: false, skip: true }, ...over,
+});
+const connected = (over: Partial<SnapshotMsg> = {}, r: Partial<typeof ready> | Record<string, unknown> = {}): State => ({ view: 'connected', ready: { ...ready, ...r } as never, snapshot: snap(over) });
+const idle = (over: Partial<SnapshotMsg> = {}) => ({ state: 'IDLE', round: 0, rounds: 0, roundsDone: 0, allowed: { start: true }, ...over }) as Partial<SnapshotMsg>;
+
+function show(state: State) {
+  const subs = new Set<() => void>();
+  const s = {
+    state, name: 'Pixel 7',
+    subscribe: (cb: () => void) => (subs.add(cb), () => void subs.delete(cb)),
+    start: vi.fn(async () => undefined), scan: vi.fn(), cancel: vi.fn(() => true), retry: vi.fn(), setActive: vi.fn(),
+    command: vi.fn<Session['command']>(async () => null), unpair: vi.fn(async () => undefined), rename: vi.fn(async (n: string) => n.trim() !== ''),
+  };
+  render(<App session={s} version="1.2.3" />);
+  return { ...s, go: (next: State) => act(() => ((s.state = next), subs.forEach((f) => f()))) };
+}
+const button = (name: string | RegExp) => screen.getByRole('button', { name });
+const off = (name: string | RegExp) => button(name).getAttribute('aria-disabled') === 'true';
+const title = () => screen.getByRole('heading', { level: 1 }).textContent;
+const press = async (name: string | RegExp) => act(async () => void fireEvent.click(button(name)));
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe('Pair', () => {
+  it('has one sentence and a Scan button', async () => {
+    const s = show({ view: 'unpaired' });
+    expect(title()).toBe('Pair with your PC');
+    await press('Scan code');
+    expect(s.scan).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+  });
+  it.each<[Problem, RegExp]>([
+    ['code', /^This code expired or was already used\. Show a new one on your PC\.$/],
+    ['cancelled', /^Pairing was cancelled on your PC\. Scan a new code\.$/],
+    ['denied', /^Your PC declined this phone\.$/],
+    ['expired', /^The code timed out\. Scan a new one\.$/],
+    ['unpaired', /^Unpaired\. Pair again\.$/],
+    ['foreign', /not a pairing code/],
+    ['camera', /Settings > Apps > Trail Braking Trainer > Permissions > Camera/],
+    ['removed', /^Unpaired\.$/],
+    ['left', /Also remove this phone from your account on the PC\.$/],
+    ['name', /name/],
+    ['storage', /save/],
+    ['scanner', /camera/],
+  ])('says why: %s', (problem, text) => {
+    show({ view: 'unpaired', problem });
+    expect(screen.getByRole('status').textContent).toMatch(text);
+    expect(button('Scan code')).toBeTruthy();
+  });
+  it.each<Problem>(['network', 'busy', 'server'])('%s offers Retry first', async (problem) => {
+    const s = show({ view: 'unpaired', problem });
+    await press('Retry');
+    expect(s.retry).toHaveBeenCalled();
+    expect(button('Scan code')).toBeTruthy();
+  });
+  it('shows the confirm number, read digit by digit, and what to do with it', async () => {
+    const s = show({ view: 'pairing', step: 'waiting', confirm: '0427', offline: false });
+    expect(screen.getByText('0427')).toBeTruthy();
+    expect(screen.getByLabelText('0 4 2 7')).toBeTruthy();
+    expect(screen.getByText('Check that your PC shows the same number, then click Allow.')).toBeTruthy();
+    s.go({ view: 'pairing', step: 'waiting', confirm: '0427', offline: true });
+    expect(screen.getByRole('status').textContent).toMatch(/No connection/);
+    await press('Cancel');
+    expect(s.cancel).toHaveBeenCalled();
+  });
+  it('can be left while the code is being checked', async () => {
+    const s = show({ view: 'pairing', step: 'claim' });
+    await press('Cancel');
+    expect(s.cancel).toHaveBeenCalled();
+    s.go({ view: 'pairing', step: 'scan' });
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+  });
+  it('moves focus to the new title, so a screen reader follows', () => {
+    const s = show({ view: 'unpaired' });
+    s.go({ view: 'connecting', why: 'searching' });
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+});
+
+describe('Connecting', () => {
+  it.each<[Extract<State, { view: 'connecting' }>['why'], string]>([
+    ['searching', 'Connecting to your PC'],
+    ['pc-offline', 'Waiting for your PC'],
+    ['unreachable', "Can't reach your PC on this network."],
+    ['offline', "Can't reach the trainer site."],
+  ])('%s', (why, text) => {
+    show({ view: 'connecting', why });
+    expect(title()).toBe(text);
+  });
+  it('unreachable: short causes, still trying, and Retry', async () => {
+    const s = show({ view: 'connecting', why: 'unreachable' });
+    expect(within(screen.getByRole('list')).getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.getByText('Still trying.')).toBeTruthy();
+    await press('Retry');
+    expect(s.retry).toHaveBeenCalled();
+  });
+  it('the missing local-network permission: why, where, Retry', async () => {
+    const s = show({ view: 'permission' });
+    expect(screen.getByText(/Permissions > Nearby devices/)).toBeTruthy();
+    await press('Retry');
+    expect(s.retry).toHaveBeenCalled();
+  });
+  it('replaced and incompatible say what to do', () => {
+    const s = show({ view: 'replaced' });
+    expect(button('Use it here')).toBeTruthy();
+    s.go({ view: 'incompatible', update: 'app' });
+    expect(title()).toBe('Update this app');
+    s.go({ view: 'incompatible', update: 'site' });
+    expect(title()).toBe('Reload the trainer on your PC');
+  });
+});
+
+describe('Remote', () => {
+  it('shows the stage, the drill and the round', () => {
+    show(connected());
+    expect(document.querySelector('.stage')!.getAttribute('data-stage')).toBe('active');
+    expect(title()).toBe('Brake release into steering');
+    expect(screen.getByText('Round 3 of 8')).toBeTruthy();
+  });
+
+  it.each<[string, Partial<SnapshotMsg>, string]>([
+    ['idle', idle(), 'Start'],
+    ['get ready', { state: 'PREPARE' }, 'Pause'],
+    ['countdown', { state: 'COUNTDOWN' }, 'Pause'],
+    ['active', {}, 'Pause'],
+    ['rest', { state: 'REST' }, 'Pause'],
+    ['paused', { state: 'PAUSED', allowed: { resume: true } }, 'Resume'],
+    ['a held lead-in', { state: 'PREPARE', held: true, allowed: { resume: true } }, 'Resume'],
+    ['input lost', { state: 'SOURCE_LOST', allowed: { stop: true } }, 'Resume'],
+    ['complete', { state: 'COMPLETE', allowed: { start: true } }, 'Start'],
+    ['stopped', { state: 'ABORTED', allowed: { start: true } }, 'Start'],
+  ])('%s: the primary control is right', async (_n, over, name) => {
+    const s = show(connected(over));
+    expect(['Start', 'Pause', 'Resume'].filter((n) => screen.queryByRole('button', { name: n }))).toEqual([name]);
+    await press(name);
+    const cmd = name.toLowerCase() as 'start';
+    expect(s.command.mock.calls).toEqual(snap(over).allowed[cmd] ? [[cmd]] : []);
+  });
+  it('a held lead-in reads Paused', () => {
+    show(connected({ state: 'PREPARE', held: true }));
+    expect(document.querySelector('.stage')!.getAttribute('data-stage')).toBe('paused');
+  });
+
+  it('follows `allowed`; a missing flag means no', async () => {
+    const s = show(connected({ allowed: { pause: true, retry: true, skip: false } }));
+    expect([off('Pause'), off('Retry round'), off('Skip'), off('Complete'), off('Stop')]).toEqual([false, false, true, true, true]);
+    await press('Skip');
+    await press('Retry round');
+    expect(s.command.mock.calls).toEqual([['retry']]);
+  });
+  it('keeps only Start while nothing runs', () => {
+    show(connected(idle()));
+    for (const n of ['Stop', 'Retry round', 'Complete', 'Skip']) expect(screen.queryByRole('button', { name: n })).toBeNull();
+  });
+
+  it.each([
+    [{ visible: false }, 'Bring the trainer tab to the front on your PC.'],
+    [{ audio: 'locked' }, 'Click Enable sound on your PC.'],
+    [{ audio: 'locked', visible: false }, 'Bring the trainer tab to the front on your PC.'],
+  ])('says what blocks Start instead of letting it fail: %o', async (r, text) => {
+    const s = show(connected(idle(), r));
+    expect(screen.getByRole('status', { name: 'Notice' }).textContent).toBe(text);
+    expect(off('Start')).toBe(true);
+    expect(document.getElementById(button('Start').getAttribute('aria-describedby')!)!.textContent).toBe(text);
+    await press('Start');
+    expect(s.command).not.toHaveBeenCalled();
+    s.go(connected({ state: 'PAUSED', allowed: { resume: true, retry: true, stop: true } }, r));
+    expect([off('Resume'), off('Retry round'), off('Stop')]).toEqual([true, true, false]);
+    s.go(connected({}, r)); // Pause always works
+    expect(off('Pause')).toBe(false);
+  });
+  it('without a drill it says where to pick one', () => {
+    show(connected(idle({ label: '', allowed: {} })));
+    expect(title()).toBe('No drill yet');
+    expect(screen.getByRole('status', { name: 'Notice' }).textContent).toBe('Pick a drill on your PC.');
+  });
+
+  it('shows a refusal for a few seconds', async () => {
+    const s = show(connected());
+    s.command.mockResolvedValue('Not available right now.');
+    await press('Pause');
+    const notice = () => screen.getByRole('status', { name: 'Notice' }).textContent;
+    expect(notice()).toBe('Not available right now.');
+    await act(async () => void vi.advanceTimersByTime(6000));
+    expect(notice()).toBe('');
+  });
+  it('ignores a second press until the PC answered the first', async () => {
+    const s = show(connected());
+    let done!: (r: null) => void;
+    s.command.mockReturnValue(new Promise((r) => (done = r)));
+    await press('Pause');
+    await press('Pause');
+    expect(s.command).toHaveBeenCalledTimes(1);
+    await act(async () => done(null));
+    await press('Pause');
+    expect(s.command).toHaveBeenCalledTimes(2);
+  });
+
+  it('Stop asks first', async () => {
+    const s = show(connected());
+    await press('Stop');
+    const dialog = screen.getByRole('dialog', { name: 'Stop the session?' });
+    expect(s.command).not.toHaveBeenCalled();
+    await act(async () => void fireEvent.click(within(dialog).getByRole('button', { name: 'Keep going' })));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await press('Stop');
+    await press('Stop session');
+    expect(s.command.mock.calls).toEqual([['stop']]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+  it('the question goes away when the session ends by itself', async () => {
+    const s = show(connected());
+    await press('Stop');
+    s.go(connected({ state: 'COMPLETE', allowed: { start: true } }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('Settings', () => {
+  it('keeps the device name for the next pairing', async () => {
+    const s = show(connected());
+    await press('Settings');
+    const input = screen.getByRole('textbox', { name: 'Device name' }) as HTMLInputElement;
+    expect(input.value).toBe('Pixel 7');
+    fireEvent.change(input, { target: { value: 'Rig phone' } });
+    await press('Save');
+    expect(s.rename).toHaveBeenCalledWith('Rig phone');
+    expect(screen.getByText('Saved')).toBeTruthy();
+    fireEvent.change(input, { target: { value: ' ' } });
+    await press('Save');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText('App version 1.2.3')).toBeTruthy();
+  });
+  it('Unpair asks first', async () => {
+    const s = show(connected());
+    await press('Settings');
+    await press('Unpair');
+    expect(s.unpair).not.toHaveBeenCalled();
+    expect(screen.getByText('You will need a new code to use this phone again.')).toBeTruthy();
+    await press('Unpair this phone');
+    expect(s.unpair).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    s.go({ view: 'unpairing' });
+    expect(title()).toBe('Unpairing');
+  });
+  it('has no Unpair before pairing', async () => {
+    show({ view: 'unpaired' });
+    await press('Settings');
+    expect(screen.queryByRole('button', { name: 'Unpair' })).toBeNull();
+  });
+});
+
+it('Android back closes the open sheet, and only then reports nothing to close', async () => {
+  show(connected());
+  await press('Settings');
+  let closed = false;
+  act(() => void (closed = closeTopDialog()));
+  expect(closed).toBe(true);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(closeTopDialog()).toBe(false);
+});
+
+it('every screen has one h1, a main landmark and named buttons', () => {
+  const s = show({ view: 'unpaired' });
+  const states: State[] = [
+    { view: 'unpaired', problem: 'network' }, { view: 'pairing', step: 'claim' }, { view: 'pairing', step: 'waiting', confirm: '0427', offline: false },
+    { view: 'permission' }, { view: 'connecting', why: 'unreachable' }, { view: 'replaced' }, { view: 'incompatible', update: 'app' }, connected(), connected(idle()),
+  ];
+  for (const st of states) {
+    s.go(st);
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    for (const b of screen.getAllByRole('button')) expect(b.getAttribute('aria-label') || b.textContent).toBeTruthy();
+  }
+});

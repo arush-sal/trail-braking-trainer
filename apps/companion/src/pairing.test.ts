@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SITE_ORIGIN, newAttempt, newToken, pairStatus, parseQr, runPairing, tokenHash, validName, type Http } from './pairing';
+import { SITE_ORIGIN, newAttempt, newToken, pairStatus, parseQr, runPairing, tokenHash, unpairToken, validName, type Http } from './pairing';
 
 const CODE = 'A'.repeat(20) + 'b-_'.repeat(7) + '09';
 type Answer = { status: number; data?: unknown } | 'lost';
@@ -82,6 +82,29 @@ describe('pairStatus', () => {
     [{ status: 401 }, 'gone'], [{ status: 429 }, 'busy'], [{ status: 503 }, 'down'], [{ status: 404 }, 'down'],
     [{ status: 200, data: '<html>' }, 'down'], [{ status: 200, data: { state: 'odd' } }, 'down'], ['lost' as const, 'down'],
   ])('%o means %s', async (a, want) => expect(await pairStatus(server([], [a]).http, 't')).toBe(want));
+});
+
+describe('unpairToken', () => {
+  it('sends the token only as a bearer header', async () => {
+    const http = vi.fn<Http>(async () => ({ status: 200, data: {} }));
+    expect(await unpairToken(http, 'tok')).toBe(true);
+    const o = http.mock.calls[0]![0];
+    expect(o).toMatchObject({ url: `${SITE_ORIGIN}/api/pair/unpair`, method: 'POST', headers: { Authorization: 'Bearer tok' }, disableRedirects: true });
+    expect(o.data).toBeUndefined();
+  });
+  it.each([[401, true], [404, false], [429, false], [500, false]])('%i: removed is %s', async (status, removed) =>
+    expect(await unpairToken(async () => ({ status, data: {} }), 't')).toBe(removed));
+  it('offline or silent for 5 s counts as not removed', async () => {
+    expect(await unpairToken(async () => Promise.reject(new Error('offline')), 't')).toBe(false);
+    vi.useFakeTimers();
+    let r: unknown;
+    void unpairToken(() => new Promise(() => undefined), 't').then((x) => (r = x));
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(r).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(r).toBe(false);
+    vi.useRealTimers();
+  });
 });
 
 describe('pairing', () => {

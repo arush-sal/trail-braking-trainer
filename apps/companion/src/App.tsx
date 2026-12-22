@@ -1,0 +1,226 @@
+// The app's screens (R-044, R-046): one shell that shows the session's state. No router; the state decides.
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Button, Sheet } from '@web/ui/components';
+import { Remote } from './Remote';
+import { RETRYABLE, type Problem, type Session, type State } from './session';
+
+const APP_SETTINGS = 'Settings > Apps > Trail Braking Trainer > Permissions';
+const PROBLEM: Record<Problem, string> = {
+  code: 'This code expired or was already used. Show a new one on your PC.',
+  cancelled: 'Pairing was cancelled on your PC. Scan a new code.',
+  denied: 'Your PC declined this phone.',
+  expired: 'The code timed out. Scan a new one.',
+  unpaired: 'Unpaired. Pair again.',
+  network: 'No connection. Is this phone online?',
+  busy: 'Too many tries. Wait a moment.',
+  server: 'Something went wrong.',
+  name: "Your PC didn't accept this device name. Change it in Settings.",
+  foreign: "That's not a pairing code from the trainer.",
+  camera: `Camera access is off. Turn it on in Android ${APP_SETTINGS} > Camera.`,
+  scanner: "The camera didn't start. Try again.",
+  storage: "This phone couldn't save the pairing. Scan a new code.",
+  removed: 'Unpaired.',
+  left: 'Unpaired here. Also remove this phone from your account on the PC.',
+};
+
+const GRADIENT = [1, 2, 3, 4];
+/** The trainer's mark: a braking trail through a corner. `live`: the trail runs while the app is busy. */
+function Trail({ live, className }: { live?: boolean; className?: string }) {
+  const id = `g${useId().replace(/\W/g, '')}`;
+  return (
+    <svg className={`trail ${className ?? ''}`} viewBox="0 0 32 32" aria-hidden="true">
+      <linearGradient id={id} x1="0" y1="1" x2="1" y2="0">
+        {GRADIENT.map((n) => <stop key={n} className={`grad-${n}`} offset={`${(n - 1) * 33}%`} />)}
+      </linearGradient>
+      <path className="trail__road" d="M5 27 C 5 15, 10 8, 27 6" />
+      <path className={live ? 'trail__line is-live' : 'trail__line'} d="M5 27 C 5 15, 10 8, 27 6" stroke={`url(#${id})`} />
+      <circle cx="27" cy="6" r="2.6" fill={`url(#${id})`} />
+    </svg>
+  );
+}
+
+/** Title, a few words, and actions within thumb reach. A new title takes the focus, so a screen reader follows along. */
+function Screen({ title, art, actions, children }: { title: string; art?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
+  const h = useRef<HTMLHeadingElement>(null);
+  useEffect(() => h.current?.focus({ preventScroll: true }), [title]);
+  return (
+    <main className="screen">
+      <div className="screen__body">
+        {art}
+        <h1 ref={h} tabIndex={-1}>{title}</h1>
+        {children}
+      </div>
+      <div className="screen__actions">{actions}</div>
+    </main>
+  );
+}
+
+function Pair({ problem, session }: { problem?: Problem; session: Session }) {
+  const retry = RETRYABLE.includes(problem);
+  return (
+    <Screen
+      title="Pair with your PC"
+      art={<span className="finder"><Trail /></span>}
+      actions={
+        <>
+          <p className="notice" role="status" data-tone={problem === 'removed' ? 'info' : undefined}>{problem && PROBLEM[problem]}</p>
+          {retry && <Button keycap="signal" className="big" onClick={session.retry}>Retry</Button>}
+          <Button keycap={retry ? 'default' : 'signal'} className="big" onClick={session.scan}>Scan code</Button>
+        </>
+      }
+    >
+      <p className="lede">In the trainer on your PC, sign in, choose Pair a phone and scan the code.</p>
+    </Screen>
+  );
+}
+
+function Confirm({ confirm, offline, session }: { confirm: string; offline: boolean; session: Session }) {
+  return (
+    <Screen
+      title="Same number?"
+      actions={
+        <>
+          <p className="notice" role="status">{offline && 'No connection. Still trying.'}</p>
+          <Button className="big" keycap="default" onClick={session.cancel}>Cancel</Button>
+        </>
+      }
+    >
+      {/* Android's text size may make it wider than the screen: shrink it, the number must stay on one line. */}
+      <p className="confirm num" role="img" aria-label={[...confirm].join(' ')} ref={(el) => el?.style.setProperty('transform', el.scrollWidth > el.clientWidth ? `scale(${el.clientWidth / el.scrollWidth})` : 'none')}>{confirm}</p>
+      <p className="lede">Check that your PC shows the same number, then click Allow.</p>
+    </Screen>
+  );
+}
+
+const WHY: Record<Extract<State, { view: 'connecting' }>['why'], { title: string; body?: ReactNode; stuck?: boolean }> = {
+  searching: { title: 'Connecting to your PC' },
+  'pc-offline': { title: 'Waiting for your PC', body: <p className="lede">Open the trainer in the browser you paired with.</p> },
+  unreachable: {
+    title: "Can't reach your PC on this network.",
+    body: (
+      <ul className="causes">
+        <li>Are both on the same Wi-Fi?</li>
+        <li>Guest and isolated Wi-Fi block this.</li>
+        <li>Is the trainer tab open?</li>
+      </ul>
+    ),
+    stuck: true,
+  },
+  offline: { title: "Can't reach the trainer site.", body: <p className="lede">Is this phone online?</p>, stuck: true },
+};
+function Connecting({ why, session }: { why: keyof typeof WHY; session: Session }) {
+  const { title, body, stuck } = WHY[why];
+  return (
+    <Screen title={title} art={<Trail live className="trail--lg" />} actions={stuck && <Button keycap="signal" className="big" onClick={session.retry}>Retry</Button>}>
+      {body}
+      {stuck && <p className="muted">Still trying.</p>}
+    </Screen>
+  );
+}
+
+function View({ state, session }: { state: State; session: Session }) {
+  const retry = (label: string) => <Button keycap="signal" className="big" onClick={session.retry}>{label}</Button>;
+  switch (state.view) {
+    case 'loading':
+      return <main />;
+    case 'unpaired':
+      return <Pair problem={state.problem} session={session} />;
+    case 'pairing':
+      return state.step === 'waiting'
+        ? <Confirm confirm={state.confirm} offline={state.offline} session={session} />
+        : <Screen title={state.step === 'scan' ? 'Scanning' : 'Checking the code'} art={<Trail live className="trail--lg" />} actions={state.step === 'claim' && <Button className="big" keycap="default" onClick={session.cancel}>Cancel</Button>} />;
+    case 'permission':
+      return (
+        <Screen title="Allow the local network" art={<Trail className="trail--lg" />} actions={retry('Retry')}>
+          <p className="lede">This app talks to your PC directly over your Wi-Fi, and Android asks you first.</p>
+          <p className="muted">No prompt? Open Android {APP_SETTINGS} &gt; Nearby devices.</p>
+        </Screen>
+      );
+    case 'connecting':
+      return <Connecting why={state.why} session={session} />;
+    case 'connected':
+      return <Remote ready={state.ready} snapshot={state.snapshot} command={session.command} />;
+    case 'unpairing':
+      return <Screen title="Unpairing" art={<Trail live className="trail--lg" />} />;
+    case 'replaced':
+      return (
+        <Screen title="In use elsewhere" art={<Trail className="trail--lg" />} actions={retry('Use it here')}>
+          <p className="lede">Another copy of this app took over the connection.</p>
+        </Screen>
+      );
+    case 'incompatible':
+      return state.update === 'app' ? (
+        <Screen title="Update this app" art={<Trail className="trail--lg" />} actions={retry('Retry')}>
+          <p className="lede">The trainer on your PC is newer.</p>
+        </Screen>
+      ) : (
+        <Screen title="Reload the trainer on your PC" art={<Trail className="trail--lg" />} actions={retry('Retry')}>
+          <p className="lede">This app is newer.</p>
+        </Screen>
+      );
+  }
+}
+
+function Settings({ session, paired, version, close }: { session: Session; paired: boolean; version: string; close: () => void }) {
+  const [name, setName] = useState(session.name);
+  const [saved, setSaved] = useState<boolean | null>(null);
+  const [asking, setAsking] = useState(false);
+  const id = useId();
+  return (
+    <>
+      <form
+        className="field"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void session.rename(name).then(setSaved);
+        }}
+      >
+        <label className="label" htmlFor={id}>Device name</label>
+        <span className="namerow">
+          <input id={id} className="input" value={name} maxLength={64} autoComplete="off" aria-invalid={saved === false || undefined} aria-describedby={`${id}h`}
+            onChange={(e) => { setName(e.target.value); setSaved(null); }} />
+          <Button type="submit" aria-disabled={name === session.name}>Save</Button>
+        </span>
+        <span className="hint" id={`${id}h`} role="status">{saved === null ? 'Shown on your PC the next time you pair.' : saved ? 'Saved' : 'Use 1 to 64 characters.'}</span>
+      </form>
+      {paired && (asking ? (
+        <div className="ask">
+          <p>You will need a new code to use this phone again.</p>
+          <Button variant="danger" onClick={() => { close(); void session.unpair(); }}>Unpair this phone</Button>
+          {/* Last, where Unpair was: a double tap keeps the pairing. */}
+          <Button variant="outline" onClick={() => setAsking(false)}>Keep paired</Button>
+        </div>
+      ) : (
+        <Button variant="outline" onClick={() => setAsking(true)}>Unpair</Button>
+      ))}
+      <p className="hint">App version {version}</p>
+    </>
+  );
+}
+
+export function App({ session, version }: { session: Session; version: string }) {
+  const state = useSyncExternalStore(session.subscribe, () => session.state);
+  const [settings, setSettings] = useState(false);
+  const close = () => setSettings(false);
+  return (
+    <div className="app">
+      <header className="top">
+        {state.view === 'connected' ? <span className="top__on"><span className="lamp lamp--ok" />Connected</span> : <span className="top__name">Trail Braking Trainer</span>}
+        <button type="button" className="gear" aria-label="Settings" onClick={() => setSettings(true)}>
+          <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5" /></svg>
+        </button>
+      </header>
+      <View state={state} session={session} />
+      <Sheet title="Settings" open={settings} onClose={close} side="bottom">
+        <Settings session={session} paired={!['loading', 'unpaired', 'unpairing', 'pairing'].includes(state.view)} version={version} close={close} />
+      </Sheet>
+    </div>
+  );
+}
+
+/** Android back: closes the top sheet or question. False when there was none. */
+export function closeTopDialog(): boolean {
+  const open = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1);
+  open?.close();
+  return open !== undefined;
+}

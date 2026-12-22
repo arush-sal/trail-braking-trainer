@@ -160,18 +160,49 @@ describe('pairing', () => {
     expect(t.deps.scan).toHaveBeenCalledTimes(1);
   });
 
-  it('can be cancelled while waiting', async () => {
+  it('Cancel while waiting goes back at once and ends the pending phone on the server, best effort', async () => {
     const t = setup({ token: null });
     await t.s.start();
+    expect(t.s.cancel()).toBe(false); // nothing to cancel
     t.server(200, 'pending');
     t.s.scan();
-    await tick(2000);
-    t.s.cancel();
+    await tick(1500);
+    const auth = t.http.mock.calls.at(-1)![0].headers!.Authorization;
+    expect(t.s.cancel()).toBe(true);
     expect(t.s.state).toEqual({ view: 'unpaired' });
+    await tick();
+    expect(t.http.mock.calls.at(-1)![0]).toMatchObject({ url: `${SITE_ORIGIN}/api/pair/unpair`, headers: { Authorization: auth } });
     t.server(200, 'active');
+    const calls = t.http.mock.calls.length;
     await tick(5000);
+    expect(t.http).toHaveBeenCalledTimes(calls);
     expect(t.s.state).toEqual({ view: 'unpaired' });
     expect(t.saved.token).toBeNull();
+  });
+  it('Cancel during the claim ends the phone after the claim answered, so a late claim is not left behind', async () => {
+    let land!: () => void;
+    const t = setup({ token: null });
+    t.http.mockImplementationOnce(() => new Promise((r) => (land = () => r({ status: 200, data: { confirm: '0427' } }))));
+    await t.s.start();
+    t.s.scan();
+    await tick();
+    expect(t.s.state).toEqual({ view: 'pairing', step: 'claim' });
+    expect(t.s.cancel()).toBe(true);
+    expect(t.s.state).toEqual({ view: 'unpaired' });
+    await tick();
+    expect(t.http).toHaveBeenCalledTimes(1);
+    land();
+    await tick();
+    expect(t.http.mock.calls.map(([o]) => o.url.replace(SITE_ORIGIN, ''))).toEqual(['/api/pair/claim', '/api/pair/unpair']);
+    expect(t.s.state).toEqual({ view: 'unpaired' });
+  });
+  it('the scanner is left with its own Cancel', async () => {
+    const t = setup({ token: null });
+    t.deps.scan.mockReturnValue(new Promise(() => undefined));
+    await t.s.start();
+    t.s.scan();
+    expect(t.s.cancel()).toBe(false);
+    expect(t.s.state).toEqual({ view: 'pairing', step: 'scan' });
   });
 
   it('says so when the token cannot be stored', async () => {
@@ -181,6 +212,7 @@ describe('pairing', () => {
     t.s.scan();
     await tick(1000);
     expect(t.s.state).toEqual({ view: 'unpaired', problem: 'storage' });
+    expect(t.http.mock.calls.at(-1)![0].url).toBe(`${SITE_ORIGIN}/api/pair/unpair`); // the PC just allowed a token nobody has
     expect(FakeWS.all).toHaveLength(0);
   });
 
@@ -507,20 +539,39 @@ describe('endings', () => {
     FakeWS.last().push({ type: 'browser', state: 'online' }); // the PC reloaded
     expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
   });
-  it('Unpair deletes the token and stops everything', async () => {
+  it.each([[200, 'removed'], [401, 'removed'], [404, 'left'], [429, 'left'], [503, 'left'], [0, 'left']])('Unpair tells the server first (%i), then always forgets the token: %s', async (status, problem) => {
     const t = await connected();
-    expect(await t.s.unpair()).toBe(true);
-    expect(t.s.state).toEqual({ view: 'unpaired', problem: 'removed' });
+    const before: unknown[] = [];
+    t.http.mockImplementation(async (o) => {
+      before.push([o.url.replace(SITE_ORIGIN, ''), o.headers!.Authorization, t.saved.token]);
+      if (!status) throw new Error('offline');
+      return { status, data: {} };
+    });
+    await t.s.unpair();
+    expect(before).toEqual([['/api/pair/unpair', `Bearer ${TOKEN}`, TOKEN]]);
+    expect(t.s.state).toEqual({ view: 'unpaired', problem });
     expect(t.saved.token).toBeNull();
     expect(FakeLink.last().state).toBe('closed');
     expect(FakeWS.last().closed).toBe(1000);
     await tick(600_000);
     expect(FakeWS.all).toHaveLength(1);
   });
-  it('a failed delete keeps the pairing and reports it', async () => {
+  it('Unpair stops the connection at once and does not wait for a silent server', async () => {
+    const t = await connected();
+    t.http.mockImplementation(() => new Promise(() => undefined));
+    void t.s.unpair();
+    expect(t.s.state).toEqual({ view: 'unpairing' });
+    FakeWS.last().drop(4003); // the server's own revoke changes nothing any more
+    t.s.setActive(true);
+    await tick(5000);
+    expect(t.s.state).toEqual({ view: 'unpaired', problem: 'left' });
+    expect(t.saved.token).toBeNull();
+  });
+  it('Unpair ends as unpaired even when the phone cannot delete the token', async () => {
     const t = await connected();
     t.store.clearToken.mockRejectedValue(new Error('keystore'));
-    expect(await t.s.unpair()).toBe(false);
-    expect(t.s.state.view).toBe('connected');
+    t.http.mockResolvedValue({ status: 404, data: {} });
+    await t.s.unpair();
+    expect(t.s.state).toEqual({ view: 'unpaired', problem: 'left' });
   });
 });

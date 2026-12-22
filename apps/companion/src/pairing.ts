@@ -13,6 +13,7 @@ const POLL_MS = 1000;
 const MAX_POLL_MS = 10_000;
 const CLAIM_RETRY_MS = [1000, 2000, 4000];
 const HTTP_TIMEOUT_MS = 10_000;
+const UNPAIR_TIMEOUT_MS = 5000;
 
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
 const PREFIX = `${SITE_ORIGIN}/pair#c=`;
@@ -47,6 +48,13 @@ export async function pairStatus(http: Http, token: string): Promise<PairStatus>
   if (r?.status === 429) return 'busy';
   return (r?.status === 200 && STATES.find((s) => s === r.body.state)) || 'down';
 }
+
+/** Ends the token on the server. True once it is gone there (removed now, or already unknown). */
+export const unpairToken = (http: Http, token: string): Promise<boolean> =>
+  Promise.race([
+    post(http, '/api/pair/unpair', { Authorization: `Bearer ${token}` }).then((r) => r?.status === 200 || r?.status === 401),
+    new Promise<boolean>((done) => setTimeout(done, UNPAIR_TIMEOUT_MS, false)),
+  ]);
 
 /** One scanned code. Keep it to continue after `network`, `busy` or `server`: a repeat must carry the same token. */
 export type Attempt = { readonly code: string; readonly name: string; token: string; confirm?: string; /** A claim got no clear answer, so it may have landed. */ unsure?: boolean };

@@ -5,7 +5,7 @@ import type { Command } from '@web/controls/dispatcher';
 import { createLink, type Link, type LinkOptions } from '@web/companion/link';
 import { PROTOCOL_VERSION, type BrowserMessage, type SnapshotMsg } from '@web/companion/protocol';
 import type { LocalNetworkPlugin } from './native/localNetwork';
-import { SITE_ORIGIN, newAttempt, pairStatus, parseQr, runPairing, validName, type Attempt, type Http, type PairFail } from './pairing';
+import { SITE_ORIGIN, newAttempt, pairStatus, parseQr, runPairing, unpairToken, validName, type Attempt, type Http, type PairFail } from './pairing';
 import { createRelay, type Presence, type Relay, type SocketClass } from './relay';
 import type { Storage } from './storage';
 
@@ -17,8 +17,12 @@ export const OFFLINE_GRACE_MS = 3000;
 export type Ready = Extract<BrowserMessage, { type: 'ready' }>;
 /** What the scanner returned; null: the user closed it. */
 export type Scan = { text: string } | { problem: 'camera' | 'scanner' } | null;
-/** Why there is no pairing (or none any more). network, busy and server can be retried with the same code. */
-export type Problem = PairFail | 'foreign' | 'camera' | 'scanner' | 'storage' | 'unpaired' | 'removed';
+/**
+ * Why there is no pairing (or none any more). network, busy and server can be retried with the same code.
+ * unpaired: the server no longer knows this phone. removed: Unpair, done on the server too. left: Unpair, but
+ * the server did not confirm, so the phone may still be on the account.
+ */
+export type Problem = PairFail | 'foreign' | 'camera' | 'scanner' | 'storage' | 'unpaired' | 'removed' | 'left';
 export const RETRYABLE: readonly (Problem | undefined)[] = ['network', 'busy', 'server'];
 
 export type State =
@@ -33,6 +37,7 @@ export type State =
   | { view: 'connected'; ready: Ready; snapshot: SnapshotMsg }
   /** Another copy of this phone took over; Retry takes it back. */
   | { view: 'replaced' }
+  | { view: 'unpairing' }
   | { view: 'incompatible'; update: 'app' | 'site' };
 
 export type SessionDeps = {
@@ -104,12 +109,15 @@ export function createSession(d: SessionDeps) {
     const { signal } = (pairing = new AbortController());
     if (!a.confirm) set({ view: 'pairing', step: 'claim' });
     const r = await runPairing(a, { http: d.http, signal, onWaiting: (confirm, offline) => set({ view: 'pairing', step: 'waiting', confirm, offline }) });
-    if (!r) return; // cancelled
+    // Cancelled: end the pending phone too. Only now, so a claim that was still out has landed first.
+    if (!r) return void unpairToken(d.http, a.token);
     if ('fail' in r) return set({ view: 'unpaired', problem: r.fail });
     attempt = null;
+    set({ view: 'connecting', why: 'searching' });
     try {
       await d.storage.setToken(r.token);
     } catch {
+      void unpairToken(d.http, r.token); // allowed on the PC, but lost here
       return set({ view: 'unpaired', problem: 'storage' });
     }
     token = r.token;
@@ -272,11 +280,13 @@ export function createSession(d: SessionDeps) {
     },
 
     scan: () => void scan(),
-    /** Leave the confirm number: nothing is kept, and the code runs out by itself. */
-    cancel() {
+    /** Leave pairing (Cancel, or Android back). False when there is nothing to leave; the scanner has its own Cancel. */
+    cancel(): boolean {
+      if (state.view !== 'pairing' || state.step === 'scan') return false;
       pairing?.abort();
       attempt = null;
       set({ view: 'unpaired' });
+      return true;
     },
     retry() {
       if (state.view === 'unpaired' && attempt) void pair();
@@ -296,15 +306,13 @@ export function createSession(d: SessionDeps) {
       return (Object.hasOwn(REFUSED, r.reason ?? '') && REFUSED[r.reason!]) || "That didn't work on your PC.";
     },
 
-    /** False when the token could not be deleted; the phone then stays paired. */
-    async unpair(): Promise<boolean> {
-      try {
-        await d.storage.clearToken();
-      } catch {
-        return false;
-      }
-      await unpaired('removed');
-      return true;
+    /** The server first, while the token is still known; then this phone forgets it, whatever the server said. */
+    async unpair() {
+      const t = token;
+      if (!t) return;
+      teardown();
+      set({ view: 'unpairing' });
+      await unpaired((await unpairToken(d.http, t)) ? 'removed' : 'left');
     },
     /** Sent at the next pairing. False when the name is not valid or could not be saved. */
     async rename(v: string): Promise<boolean> {

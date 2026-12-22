@@ -1,3 +1,40 @@
+import { App as Native } from '@capacitor/app';
+import { CapacitorHttp } from '@capacitor/core';
+import { KeepAwake } from '@capacitor-community/keep-awake';
 import { createRoot } from 'react-dom/client';
+import '@web/styles/tokens.css';
+import '@web/styles/components.css';
+import './companion.css';
+import { App, closeTopDialog } from './App';
+import { LocalNetwork } from './native/localNetwork';
+import { modelName, scanQr } from './native/plugins';
+import { createSession } from './session';
+import { storage } from './storage';
 
-createRoot(document.getElementById('root')!).render(<h1>Trail Braking Trainer</h1>);
+async function main() {
+  const root = createRoot(document.getElementById('root')!);
+  if (import.meta.env.DEV) {
+    // Dev server only: ?demo=<state> shows a screen without a phone or a PC. Compiled out of builds.
+    const { demoSession } = await import('./demo');
+    const demo = demoSession(new URLSearchParams(location.search).get('demo'));
+    if (demo) return root.render(<App session={demo} version="0.1.0" />);
+  }
+  const { version } = await Native.getInfo().catch(() => ({ version: 'dev' })); // no native app: a browser
+  const session = createSession({
+    http: (o) => CapacitorHttp.request(o),
+    storage,
+    scan: scanQr,
+    localNetwork: LocalNetwork,
+    keepAwake: (on) => void (on ? KeepAwake.keepAwake() : KeepAwake.allowSleep()).catch(() => undefined),
+    WebSocket,
+    appVersion: version,
+    defaultName: modelName(navigator.userAgent),
+  });
+  void Native.addListener('appStateChange', ({ isActive }) => session.setActive(isActive));
+  // Back: a sheet, then a pairing in progress; otherwise out of the way. It never ends a session.
+  void Native.addListener('backButton', () => closeTopDialog() || session.cancel() || void Native.minimizeApp());
+  window.addEventListener('online', () => document.visibilityState === 'visible' && session.setActive(true));
+  root.render(<App session={session} version={version} />);
+  await session.start();
+}
+void main();
