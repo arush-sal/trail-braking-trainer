@@ -1,0 +1,10 @@
+{
+  "name": "@tbt/deploy-relay",
+  "private": true,
+  "type": "module",
+  "description": "Relay Worker build config (ADR 0021). `cf build` here bundles apps/relay into its own Build Output.",
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.3",
+    "vite": "8.4.2"
+  }
+}
