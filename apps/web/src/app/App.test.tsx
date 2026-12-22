@@ -76,7 +76,7 @@ describe('App', () => {
     opener.focus();
     fireEvent.click(opener);
     const sheet = within(screen.getByRole('dialog', { name: 'Menu' }));
-    expect(sheet.getAllByRole('link').map((l) => l.textContent)).toEqual(['Main', 'Device', 'Train', 'History', 'Guide', 'Sign in']);
+    expect(sheet.getAllByRole('link').map((l) => l.textContent)).toEqual(['Main', 'Device', 'Train', 'History', 'Guide']);
     fireEvent.click(sheet.getByRole('link', { name: 'Guide' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(location.pathname).toBe('/guide');

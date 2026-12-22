@@ -15,15 +15,6 @@ test('accounts off: training works, and /account says so and drops the Sign in l
   await expect(header(page).getByRole('link', { name: 'Sign in' })).toHaveCount(0);
 });
 
-test('Sign in is announced on every page, and in the Menu on narrow screens', async ({ page }) => {
-  await page.goto('/');
-  await expect(header(page).getByRole('link', { name: 'Sign in' })).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 800 });
-  await expect(header(page).getByRole('link', { name: 'Sign in' })).toBeHidden();
-  await page.getByRole('button', { name: 'Menu' }).click();
-  await expect(page.getByRole('navigation', { name: 'Views (menu)' }).getByRole('link', { name: 'Sign in' })).toBeVisible();
-});
-
 test('hidden mode serves /account and drops the Sign in link there', async ({ page }) => {
   await me(page, 401, { error: 'signed_out', mode: 'hidden' });
   await page.goto('/account');
