@@ -1,6 +1,6 @@
 # 0021. Companion pairing link: LAN-only WebRTC with relay-Worker signaling
 
-- Status: accepted (implementation not started; feasibility gated on the Phase 1 spike)
+- Status: accepted (implementation not started; Phase 1 spike passed on an emulated Android, physical-phone run pending)
 - Date: 2026-12-22
 - Requirements: R-044, R-045, R-046
 
@@ -162,6 +162,13 @@ companion's.
   `/internal/revoke` on the user's relay DO, naming a `deviceId`,
   `webSessionId`, `browserId` or `all`. The DO closes the matching sockets
   and pushes `revoked` to the browser, which closes that peer connection.
+  - The call stays fast: the caller times out after 2 s and only warns on
+    failure.
+  - The DO remembers revoked ids for 10 minutes, the lease window
+    (`deviceId`, `webSessionId`, `browserId`, or `all` for the account).
+    It refuses any later-forwarded upgrade whose `X-Tbt-Device`,
+    `X-Tbt-Session` or `X-Tbt-Browser` matches. This closes the race where
+    an upgrade authenticated just before a revoke reaches the DO after it.
 - **Browser-enforced lease.** The hook is best-effort, and a peer-to-peer
   channel cannot be cut from the server. While a phone peer is connected, the
   host tab calls `GET /api/devices` every 5 minutes, on every `revoked` push,
@@ -199,19 +206,28 @@ companion's.
 
 ## Evidence / validation
 
-- None yet. Phase 1 is a throwaway spike, run on the owner's PC Chrome and an
-  Android phone on home Wi-Fi, and acts as a pass/fail gate. It covers:
-  - PC Chrome with and without microphone permission, which changes the
-    exposed addresses
-  - VPN or Tailscale on
-  - a Wi-Fi change mid-session
-  - guest or isolated Wi-Fi, which should give a clean "can't reach"
+**Phase 1 spike (2026-12-22): passed, emulated only.** Full row in
+`docs/validation-log.md`.
 
-  It also decides whether the mDNS fallback plugin is needed. Results go in
-  `docs/validation-log.md`.
-- Planned automated tests:
-  - Unit: the candidate filter, chunking at the maximum session size, the
-    lease, host-tab election.
-  - Worker: auth, header stripping, routing, revoke, hibernation wake.
-  - Playwright: two contexts on loopback, with an e2e-build-only flag that
-    admits 127.0.0.1 candidates.
+- Setup: a throwaway Capacitor 9.2.0 app in Waydroid (Android 13, System
+  WebView 111) and Chrome 159 on the same host, `iceServers: []`.
+- It connected every run, with a median round trip of 3-4 ms.
+- The WebView offers a raw-IP host candidate. Chrome's mDNS candidate is
+  reached as peer-reflexive, so the `LanAddress` fallback is **not** built
+  unless a physical phone needs it.
+- The browser side's `getStats` shows the phone's address, so the
+  selected-pair check is useful there.
+- 1 MB in 16 KB chunks with backpressure arrived intact in about 1 s.
+- A single over-limit message (300 KB) from the WebView did not throw but
+  closed the data channel. So the link enforces its own size cap before
+  `send` and treats a closed channel as "reconnect".
+- Not yet covered: physical phone, real Wi-Fi (multicast, AP isolation),
+  VPN/Tailscale, Wi-Fi change, guest Wi-Fi. These move to the Phase 7
+  manual run.
+
+**Planned automated tests:**
+- Unit: candidate filter, chunking at the maximum session size, lease,
+  host-tab election.
+- Worker: auth, header stripping, routing, revoke, hibernation wake.
+- Playwright: two contexts on loopback, with an e2e-build-only flag that
+  admits 127.0.0.1 candidates.
