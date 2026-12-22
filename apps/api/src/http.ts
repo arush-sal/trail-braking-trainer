@@ -15,6 +15,13 @@ export function apiJson(body: unknown, status: number, extra?: HeadersInit): Res
   return new Response(JSON.stringify(body), { status, headers });
 }
 
+/** A bodiless API response (e.g. 204) with the API headers. */
+export function apiEmpty(status: number, extra?: HeadersInit): Response {
+  const headers = new Headers(extra);
+  for (const [k, v] of Object.entries(API_HEADERS)) headers.set(k, v);
+  return new Response(null, { status, headers });
+}
+
 /**
  * The request body as UTF-8 text, or null once more than `maxBytes` arrive. Counts while
  * streaming (Content-Length may be absent or wrong) and stops reading at the cap.
