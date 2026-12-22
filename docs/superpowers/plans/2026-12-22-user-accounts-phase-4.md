@@ -82,6 +82,14 @@ attestation, DER signatures) through `handle()` against Miniflare D1.
   - `remove needs Origin + JSON`.
 - [ ] Implement, pass, commit `feat(api): remove a passkey (R-040)`.
 
+> **Executed as (2026-12-22):** Tasks 4.2-4.4 landed as one commit (one module). Transports are
+> typed `string[]` in `@simplewebauthn/server` 14.
+>
+> Codex review (phases 3 + 4, cross-model): applied a conditional counter update (a concurrent
+> sign-in or a removal mid-verification yields no session) and a required `userHandle` matching
+> the account. Not reproduced in tests: removal during verification (no hook to pause the
+> library); the conditional UPDATE covers it.
+
 ### Task 4.5: Ship phase 4
 
 - [ ] Requirements status, security status line.
