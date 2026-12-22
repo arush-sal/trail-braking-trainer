@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env, RateLimit } from '../env';
-import { composeMail, handleFeedback, LIMITS, parseFeedback } from './feedback';
+import { composeMail, handleFeedback, ipKey, LIMITS, parseFeedback } from './feedback';
 
 const HOST = 'https://trail-braking-trainer.aru.sh';
 let mails: URLSearchParams[];
@@ -81,6 +81,20 @@ describe('handleFeedback', () => {
     expect((await handleFeedback(post(valid), makeEnv({ RL_FEEDBACK_GLOBAL: limiter(false) }), fetchImpl)).status).toBe(429);
   });
 
+  it('spends the shared limit only on reports that would be mailed', async () => {
+    for (const req of [post('{not json'), post({ kind: 'spam', message: 'x' }), post({ ...valid, website: 'http://spam.example' })]) {
+      const env = makeEnv();
+      await handleFeedback(req, env, fetchImpl);
+      expect((env.RL_FEEDBACK_GLOBAL as ReturnType<typeof limiter>).keys).toEqual([]);
+    }
+  });
+
+  it('keys the per-IP limit on the /64 for IPv6', async () => {
+    const env = makeEnv();
+    await handleFeedback(post(valid, { 'CF-Connecting-IP': '2001:db8:1:2:3:4:5:6' }), env, fetchImpl);
+    expect((env.RL_FEEDBACK_IP as ReturnType<typeof limiter>).keys).toEqual(['2001:db8:1:2::/64']);
+  });
+
   it('413 for a body over the cap', async () => {
     const big = JSON.stringify({ ...valid, message: 'a'.repeat(LIMITS.bodyBytes) });
     expect((await handleFeedback(post(big), makeEnv(), fetchImpl)).status).toBe(413);
@@ -143,7 +157,27 @@ describe('parseFeedback', () => {
   });
 });
 
+describe('ipKey', () => {
+  it('keeps IPv4 and reduces IPv6 to its /64, expanding ::', () => {
+    expect(ipKey('203.0.113.7')).toBe('203.0.113.7');
+    expect(ipKey('2001:DB8:1:2:3:4:5:6')).toBe('2001:db8:1:2::/64');
+    expect(ipKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(ipKey('::1')).toBe('0:0:0:0::/64');
+    expect(ipKey('2001:db8:aa::')).toBe('2001:db8:aa:0::/64');
+    expect(ipKey('::ffff:203.0.113.7')).toBe('203.0.113.7'); // IPv4-mapped: the IPv4 client, not one shared bucket
+  });
+});
+
 describe('composeMail', () => {
+  it('cannot be amplified: deeply nested details stay within the size cap in the mail', () => {
+    let deep = '0';
+    for (let i = 0; i < 4000; i++) deep = `[${deep}]`;
+    const details = { a: JSON.parse(deep) as unknown };
+    expect(parseFeedback({ kind: 'bug', message: 'x', details }).ok).toBe(true);
+    const m = composeMail({ kind: 'bug', message: 'x', details }, 'o@example.com', 'v');
+    expect(m.text.length).toBeLessThan(LIMITS.detailsBytes + 200);
+  });
+
   it('subject strips control chars and caps at 60 code points', () => {
     const m = composeMail({ kind: 'bug', message: `line one\r\nBcc: x@example.com\t${'\u{1F600}'.repeat(80)}` }, 'o@example.com', '0.2.0');
     // eslint-disable-next-line no-control-regex -- asserting no control characters
@@ -156,7 +190,7 @@ describe('composeMail', () => {
     const m = composeMail({ kind: 'hardware', message: 'Pedals inverted', email: 'v@example.com', details: { app: '0.2.0' } }, 'o@example.com', '0.2.0');
     expect(m.to).toBe('o@example.com');
     expect(m.replyTo).toBe('v@example.com');
-    expect(m.text).toBe('Pedals inverted\n\n--\nKind: hardware\nReply-To: v@example.com\nServer version: 0.2.0\n\nDetails:\n{\n  "app": "0.2.0"\n}\n');
+    expect(m.text).toBe('Pedals inverted\n\n--\nKind: hardware\nReply-To: v@example.com\nServer version: 0.2.0\n\nDetails:\n{"app":"0.2.0"}\n');
   });
 
   it('says when no email or details were given', () => {

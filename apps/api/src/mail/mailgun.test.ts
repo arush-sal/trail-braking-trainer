@@ -28,6 +28,13 @@ describe('sendMail', () => {
       'h:Reply-To': 'v@example.com', 'o:tracking': 'no', 'o:tracking-clicks': 'no', 'o:tracking-opens': 'no',
     });
     expect(body.has('html')).toBe(false);
+    expect(init.redirect).toBe('manual'); // a redirect is a failure, never followed with the key
+    expect(init.signal).toBeInstanceOf(AbortSignal); // bounded wait
+  });
+
+  it('treats a redirect as a failure', async () => {
+    const { fetchImpl } = capture(302);
+    expect(await sendMail(cfg, { to: 'o@example.com', subject: 'S', text: 'T' }, fetchImpl).catch((e: unknown) => (e as MailError).status)).toBe(302);
   });
 
   it('omits Reply-To when none is given', async () => {

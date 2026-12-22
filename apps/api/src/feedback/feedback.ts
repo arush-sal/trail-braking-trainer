@@ -1,6 +1,7 @@
 // POST /api/feedback: the site's feedback / bug-report form, mailed to the owner (ADR 0020).
-// Stores nothing and logs no message content. Check order: config, origin, content type,
-// rate limits, body size, schema, honeypot, send.
+// Stores nothing and logs no message content. Check order: config, origin, content type, per-IP
+// limit, body size, schema, honeypot, shared limit, send. The shared limit is spent only on reports
+// that would be mailed, so junk cannot lock the form for everyone.
 import type { Env } from '../env';
 import { apiJson, readCapped } from '../http';
 import { MailError, mailConfig, sendMail, type Mail } from '../mail/mailgun';
@@ -46,9 +47,22 @@ export function parseFeedback(raw: unknown): { ok: true; value: Feedback } | { o
 export function composeMail(f: Feedback, to: string, serverVersion: string): Mail {
   const line = f.message.replace(CONTROLS, ' ').replace(/\s+/g, ' ').trim();
   const subject = `[TBT ${f.kind}] ${[...line].slice(0, 60).join('')}`;
-  const details = f.details ? JSON.stringify(f.details, null, 2) : 'not included';
+  // Compact JSON: its size is what LIMITS.detailsBytes bounds (pretty-printing deep nesting would not be).
+  const details = f.details ? JSON.stringify(f.details) : 'not included';
   const text = `${f.message}\n\n--\nKind: ${f.kind}\nReply-To: ${f.email ?? 'none'}\nServer version: ${serverVersion}\n\nDetails:\n${details}\n`;
   return { to, subject, text, ...(f.email ? { replyTo: f.email } : {}) };
+}
+
+/** Rate-limit key for a client address: IPv4 as is, IPv6 reduced to its /64 (one subscriber's block). */
+export function ipKey(ip: string): string {
+  const v4 = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(ip);
+  if (v4) return v4[1]; // plain or IPv4-mapped IPv6
+  if (!ip.includes(':')) return ip;
+  const [head, tail] = ip.toLowerCase().split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const groups = tail === undefined ? h : [...h, ...Array<string>(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
 function sameOrigin(req: Request): boolean {
@@ -68,10 +82,8 @@ export async function handleFeedback(req: Request, env: Env, fetchImpl: typeof f
   if (!(req.headers.get('Content-Type') ?? '').toLowerCase().startsWith('application/json')) {
     return apiJson({ error: 'unsupported_media_type' }, 415);
   }
-  const ip = req.headers.get('CF-Connecting-IP') ?? 'unknown';
-  if (!(await env.RL_FEEDBACK_IP.limit({ key: ip })).success || !(await env.RL_FEEDBACK_GLOBAL.limit({ key: 'global' })).success) {
-    return apiJson({ error: 'rate_limited' }, 429, { 'Retry-After': '60' });
-  }
+  const limited = () => apiJson({ error: 'rate_limited' }, 429, { 'Retry-After': '60' });
+  if (!(await env.RL_FEEDBACK_IP.limit({ key: ipKey(req.headers.get('CF-Connecting-IP') ?? 'unknown') })).success) return limited();
   const text = await readCapped(req, LIMITS.bodyBytes);
   if (text === null) return apiJson({ error: 'too_large' }, 413);
   let raw: unknown;
@@ -83,6 +95,7 @@ export async function handleFeedback(req: Request, env: Env, fetchImpl: typeof f
   const parsed = parseFeedback(raw);
   if (!parsed.ok) return apiJson({ error: 'invalid', detail: parsed.error }, 400);
   if (parsed.value.website) return apiJson({ ok: true }, 202); // honeypot: accept silently, send nothing
+  if (!(await env.RL_FEEDBACK_GLOBAL.limit({ key: 'global' })).success) return limited();
   try {
     const sender = { ...cfg, from: `Trail Braking Trainer feedback <feedback@${cfg.domain}>` };
     await sendMail(sender, composeMail(parsed.value, env.FEEDBACK_TO, env.APP_VERSION ?? 'unknown'), fetchImpl);

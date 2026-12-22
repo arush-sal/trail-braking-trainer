@@ -34,6 +34,8 @@ export async function sendMail(cfg: MailConfig, mail: Mail, fetchImpl: typeof fe
       method: 'POST',
       headers: { Authorization: `Basic ${btoa(`api:${cfg.apiKey}`)}` },
       body,
+      redirect: 'manual', // a 3xx is a failure (MailError), never followed with the key
+      signal: AbortSignal.timeout(10_000),
     });
   } catch {
     throw new MailError(0);
