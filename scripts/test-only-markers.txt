@@ -1,7 +1,9 @@
-# Fixed strings that only test-only or dev-only code contains (ADR 0013; [voice]: ADR 0015). A production bundle containing any of
+# Fixed strings that only test-only or dev-only code contains (ADR 0013; [voice]: ADR 0015;
+# [tbt-e2e-loopback]: the companion link's e2e-only loopback allowance, ADR 0021). A production bundle containing any of
 # them fails scripts/check-dist.sh (make build, test-e2e, test-dist, package). Pinned to the source by
 # apps/web/src/testing/markers.test.ts, so renaming one breaks that test instead of silently the gate.
 __tbtTest
 tbt-test-driver
 mock-normalized
 [voice]
+[tbt-e2e-loopback]
