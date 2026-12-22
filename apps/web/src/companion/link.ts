@@ -49,7 +49,9 @@ export type SignalTransport = {
  */
 export type LinkState = 'idle' | 'connecting' | 'open' | 'closed' | 'failed';
 
-type In<R extends Side> = Exclude<R extends 'browser' ? PhoneMessage : BrowserMessage, Hello | Incompatible>;
+/** The browser also gets an unknown op that carries an id, to answer it `unsupported`. */
+type In<R extends Side> = Exclude<R extends 'browser' ? PhoneMessage | UnknownOp : BrowserMessage, Hello | Incompatible>;
+export type UnknownOp = Unknown & { id: string };
 type Out<R extends Side> = Exclude<R extends 'browser' ? BrowserMessage : PhoneMessage, Hello | Incompatible>;
 
 export type LinkOptions<R extends Side> = {
@@ -275,7 +277,7 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
       return;
     }
     const m = parse(raw);
-    if (!m || m.type === 'unknown') return; // invalid, or a newer message type / op kind: skip
+    if (!m || (m.type === 'unknown' && m.id === undefined)) return; // invalid, or a newer message type: skip
     if (m.type === 'incompatible') return mismatch(m.need, false);
     if (m.type === 'hello') {
       if (greeted) return;
@@ -284,8 +286,9 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
       return maybeOpen();
     }
     if (!greeted) return;
-    if (state === 'open') msgSubs.forEach((f) => f(m));
-    else if (held.length < MAX_HELD) held.push(m);
+    const app = m as In<R>; // what is left: an app message, or (browser) an unknown op with an id
+    if (state === 'open') msgSubs.forEach((f) => f(app));
+    else if (held.length < MAX_HELD) held.push(app);
   }
 
   /** Another protocol major: tell the peer (best effort; it also sees our hello) and stop. */

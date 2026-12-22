@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ATTEMPT_TIMEOUT_MS, BACKOFF_MS, CHECK_WAIT_MS, RECHECK_MS, UNREACHABLE_MS, createLink, type LinkState, type SignalMsg, type SignalTransport } from './link';
+import { ATTEMPT_TIMEOUT_MS, BACKOFF_MS, CHECK_WAIT_MS, RECHECK_MS, UNREACHABLE_MS, createLink, type LinkState, type SignalMsg, type SignalTransport, type UnknownOp } from './link';
 import { FRAME_MAX_BYTES, HIGH_WATER } from './framing';
 import { PROTOCOL, type BrowserMessage, type PhoneMessage } from './protocol';
 
@@ -168,7 +168,7 @@ async function pair() {
   const browser = createLink({ role: 'browser', appVersion: 'v0.1.2', signal: r.browser });
   const phone = createLink({ role: 'phone', appVersion: '0.1.0', signal: r.phone });
   await tick();
-  const fromPhone: PhoneMessage[] = [], fromBrowser: BrowserMessage[] = [];
+  const fromPhone: (PhoneMessage | UnknownOp)[] = [], fromBrowser: BrowserMessage[] = [];
   browser.onMessage((m) => fromPhone.push(m));
   phone.onMessage((m) => fromBrowser.push(m));
   return { r, browser, phone, fromPhone, fromBrowser, phonePc: pcs()[0]!, browserPc: pcs()[1]! };
@@ -433,9 +433,18 @@ describe('handshake', () => {
   it('drops invalid messages after the handshake and stays open', async () => {
     const { browser, fromPhone } = await pair();
     const { bdc } = await connect();
-    for (const junk of ['{"type":"command","id":"c1","cmd":"completeRound"}', '{not json', '{"type":"op","id":"x","kind":"allowNetworkVoices"}', '{"type":"futureThing","id":"x"}', '{"type":"hello","protocol":1,"side":"phone","appVersion":"2"}', 42]) bdc.onmessage?.({ data: junk });
+    for (const junk of ['{"type":"command","id":"c1","cmd":"completeRound"}', '{not json', '{"type":"op","kind":"allowNetworkVoices"}', '{"type":"futureThing","id":"x"}', '{"type":"hello","protocol":1,"side":"phone","appVersion":"2"}', 42]) bdc.onmessage?.({ data: junk });
     await tick();
     expect(fromPhone).toEqual([]);
+    expect(browser.state).toBe('open');
+  });
+
+  it('delivers an unknown op that has an id to the browser, so the host can answer it', async () => {
+    const { browser, fromPhone } = await pair();
+    const { bdc } = await connect();
+    bdc.onmessage?.({ data: '{"type":"op","id":"x","kind":"allowNetworkVoices","on":true}' });
+    await tick();
+    expect(fromPhone).toEqual([{ type: 'unknown', id: 'x' }]);
     expect(browser.state).toBe('open');
   });
 
