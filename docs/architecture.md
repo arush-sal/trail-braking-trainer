@@ -62,7 +62,8 @@ commands; it holds no session state (it reads `Snapshot` every step):
 - Countdown speech: a countdown line starts within 250 ms of its event or is
   dropped (never handed late to speechSynthesis); pause, stop, loss or a held
   lead-in drops any pending countdown line (ADR 0016). Set (the "2" light) and Go! (the "1" light, 1 s before lights out) are runner-timed (ADR 0015).
-- Commands: one `createDispatcher`; `allowed()` from `snapshot.state`, sink
+- Commands: one `createDispatcher` (sources keyboard, button, voice, UI and the companion
+  phone); `allowed()` from `snapshot.state`, sink
   -> `bridge.command` (`complete`/`skip` -> `completeRound`/`skipRound`);
   `start` outside PREPARE first calls `bridge.start(setup)` with the axes the
   live source provides. Rejections (state or core error) are spoken.
@@ -164,7 +165,7 @@ route (ADR 0021). The browser stays the single authority:
 
 Training history is browser-local IndexedDB (ADR 0023, implemented); the paired phone will read it over the link.
 
-**Implemented so far (not wired into the app, not verified on devices):**
+**Implemented so far (not verified on devices; only the browser host below is wired into the app):**
 the signaling relay (`apps/relay`, built by `cf build` in `deploy/relay/`;
 tested in local workerd, not deployed, not verified on Cloudflare) and the
 protocol and link modules in `apps/web/src/companion/`. `protocol.ts`
@@ -178,6 +179,30 @@ first selected-pair check and closes on a visible non-LAN address; the browser
 side enforces this (it holds the data and usually sees the phone's address),
 and `lanVerified` says whether a LAN address was actually seen. They are covered by unit tests
 with a fake RTCPeerConnection only.
+
+**Browser host (implemented and started by the app; unit-tested with fakes only, not verified
+with a phone or on devices).** `companion/host.ts` (`createCompanionHost`, made on first use by
+`services.companion()`; none without Web Locks) is started once by `App`:
+
+- Start: `GET /api/devices`. 404 (accounts off), 401 (signed out), no active device, or anything
+  unexpected leaves it idle: no lock, no relay socket, no WebRTC (R-001). `refresh()` re-checks.
+- One host tab: it runs only while holding the Web Lock `tbt.companion.host`; another tab shows
+  `other-tab` and waits for the lock. `pagehide` releases it.
+- Relay socket: `/api/relay` with subprotocol `tbt.companion.v1`. On an unexpected close it
+  re-checks the devices (a refused upgrade looks like a plain close), then reconnects with backoff;
+  never after 4001 `replaced`; 4003 stops it. `peer online` for an active device makes one
+  browser-role link; `peer offline` drops it. The relay carries no epoch, so the host numbers the
+  phone's offers per device and the following candidates take the latest one.
+- Lease (ADR 0021): while a phone is online it re-checks every 5 minutes, on a `revoked` push,
+  on `visibilitychange` (to visible), `online` and wake from sleep (a 200 ms poll firing more than
+  60 s late). A device no longer active loses its link; 401/403/404 stops the host. Network errors
+  never extend it: every link drops 10 minutes after the last successful check.
+- To the phone: `ready` and `snapshot` (runner snapshot, `allowed` per command, label) on change,
+  at most 5 per second, and a `result` for every `command` and `op`. Commands go through the
+  shared dispatcher as source `phone`; Start and Resume answer `hidden` or `audio-locked` first, and
+  a remote Start switches the PC to Train. Every op answers `unsupported` until Phases 5-6.
+- Settings shows a Phone row (Connected with Disconnect, Connected in another tab, Waiting for your
+  phone, Replaced by another tab) only when the host is not idle.
 
 ## Optional accounts API (ADR 0024)
 
