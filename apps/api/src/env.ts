@@ -29,4 +29,8 @@ export interface Env {
   /** Production origin, e.g. https://trail-braking-trainer.aru.sh. */
   SITE_ORIGIN?: string;
   ACCOUNTS_MODE?: 'off' | 'hidden' | 'on';
+  /** Per-IP limit on sign-in mail requests. */
+  RL_EMAIL?: RateLimit;
+  /** Total sign-in mails per 24 h (default 200). */
+  EMAIL_DAILY_CAP?: string;
 }
