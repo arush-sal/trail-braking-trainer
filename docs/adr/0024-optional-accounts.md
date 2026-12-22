@@ -85,8 +85,8 @@ on `/api/*`. Accounts build on that same Worker.
 Owner decision: v0.3.0 ships history, accounts, the relay and the Android app
 together, with `ACCOUNTS_MODE=on` and the Sign in link public. This replaces
 the dark launch above (hidden first, then on). The owner checks the live site
-right after approval, before announcing. The way back is a patch release with
-`ACCOUNTS_MODE=off`, or a rollback to v0.2.1; `docs/accounts-deploy.md` has the
+right after approval, before announcing. The way back is the
+`ACCOUNTS_MODE` variable (a redeploy of the same signed release), or a rollback to v0.2.1; `docs/accounts-deploy.md` has the
 consequences of each. Accepted risk: sign-in, pairing and mail delivery meet
 real services for the first time while already public.
 
@@ -98,8 +98,9 @@ the history up to `2e2acfb` has them. The first migration was edited in place,
 because no production database had run it.
 
 Consequence: sign-in depends on Mailgun and on the daily mail cap
-(`EMAIL_DAILY_CAP`, 200). When either runs out, nobody new can sign in; people
-already signed in are not affected.
+(`EMAIL_DAILY_CAP`, 200). When either fails, no new link can be
+sent; links already sent still work, and people already signed in are not
+affected.
 
 ## Evidence / validation
 None yet. Live sign-in and pairing are recorded in

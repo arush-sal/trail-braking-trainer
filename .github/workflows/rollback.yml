@@ -1,6 +1,7 @@
 name: Rollback
 
-# Redeploy an earlier, already-published release (no rebuild). See docs/release-process.md.
+# Redeploy an already-published release (no rebuild): an earlier one, or the current one with another
+# ACCOUNTS_MODE. See docs/release-process.md.
 on:
   workflow_dispatch:
     inputs:
@@ -68,5 +69,6 @@ jobs:
           MAILGUN_DOMAIN: ${{ secrets.MAILGUN_DOMAIN }}
           MAILGUN_API_BASE: ${{ secrets.MAILGUN_API_BASE }}
           FEEDBACK_TO: ${{ secrets.FEEDBACK_TO }}
+          ACCOUNTS_MODE: ${{ vars.ACCOUNTS_MODE }} # the same tag with `off` turns accounts off
           SITE: ${{ steps.assets.outputs.site }}
         run: scripts/deploy.sh "$SITE"

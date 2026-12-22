@@ -15,7 +15,7 @@ attested, published as a GitHub Release, and those exact bytes are deployed.
 | `build` | With `VERSION=X.Y.Z` (= `VITE_APP_VERSION`): `make build` **once** into `apps/web/dist`, then `cf build` in `deploy/` bundles the Worker (`apps/api`) with that directory copied unchanged as its assets into `deploy/.cloudflare/output/v1` (ADR 0020), gated by `scripts/check-build-output.sh`; `make test-dist` runs the hook-free Playwright gates (smoke, CSP, version, recovery; tests tagged `@hooks` excluded) against **that** directory (`E2E_DIST=dist` webServer, no rebuild, rejects `__tbtTest`); `make package verify-dist` packs that Build Output (refusing assets that differ from the tested `apps/web/dist`); `make scan-dist` runs blocking Trivy (vuln+secret, HIGH/CRITICAL) on the extracted tarball and `trivy sbom` on the web SBOM. Only then Cosign keyless `sign-blob --bundle` for tarball, both SBOMs and `checksums.txt`, `actions/attest-build-provenance` over `checksums.txt` subjects, `actions/attest-sbom` (web SBOM on the tarball; a separate attestation with a different predicate, not a duplicate of the provenance), then `scripts/verify-release.sh` against the workflow identity. Uploads `dist-release/`. | `contents: read`, `id-token: write`, `attestations: write` |
 | `release` | Re-checks `checksums.txt`, `gh release create vX.Y.Z` with all files. | `contents: write` |
 | `preview` | Environment `preview` (tags `v*`, no reviewer). Downloads the **Release assets** (not the build artifact, not a rebuild), runs `scripts/verify-release.sh`, extracts, `scripts/deploy.sh --preview` uploads them (`--prebuilt`, with the Worker secrets as `--secrets-file`) as a Worker version with **no production traffic** behind Cloudflare Access (ADR 0010). The preview URL is the environment URL and is in the run summary. | `contents: read`, `attestations: read` |
-| `deploy` | Environment `production` (required reviewer: review the preview first). `scripts/deploy.sh --promote <version id> X.Y.Z` checks the version tag, turns the public `workers.dev` route off (keeping version previews; fails unless Cloudflare reports it so) and routes 100% of traffic to exactly the previewed version. No upload. | `contents: read` |
+| `deploy` | Environment `production` (required reviewer: review the preview first). Verifies the release assets again, then `scripts/deploy.sh --promote <version id> X.Y.Z <bundle dir>` checks the version tag and bundle, deploys the relay Worker (if the bundle has one), applies the database migrations, sets the retention cron, turns the public `workers.dev` route off (keeping version previews) and routes 100% of traffic to exactly the previewed version. Each step is read back before the next; the site itself is never uploaded again. | `contents: read`, `attestations: read` |
 
 `scripts/deploy.sh [--dry-run] <bundle dir>` deploys the verified bundle with the
 lockfile-pinned `cf` CLI (ADR 0008, ADR 0020) to the Worker `trail-braking-trainer`
@@ -24,9 +24,10 @@ lockfile-pinned `cf` CLI (ADR 0008, ADR 0020) to the Worker `trail-braking-train
 404 for `/assets/*`); custom domain `trail-braking-trainer.aru.sh`
 (zone `aru.sh`, same account), no `workers.dev` route, version preview URLs on. It runs
 `cf ... --prebuilt --no-provision` from the bundle root, so the uploaded Worker script is
-the signed `bundle/index.js` byte for byte, and passes `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`,
-`MAILGUN_API_BASE` and `FEEDBACK_TO` as a 0600 `--secrets-file` (removed on exit; each
-required). Pre-Worker bundles (v0.1.x, `index.html` at the root) deploy assets-only from
+the signed `bundle/index.js` byte for byte, and passes the secrets the bundle declares
+(`MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `MAILGUN_API_BASE`, `FEEDBACK_TO`, and `ACCOUNTS_MODE` from
+v0.3.0) as a 0600 `--secrets-file` (removed on exit; each required). It also applies the bundle's
+migrations and sets its cron list. Pre-Worker bundles (v0.1.x, `index.html` at the root) deploy assets-only from
 `deploy/assets-only/` for rollback. The Worker version is tagged `vX.Y.Z`. It refuses a
 directory that is not a release bundle and requires `CLOUDFLARE_API_TOKEN` and
 `CLOUDFLARE_ACCOUNT_ID` (except `--dry-run`). cf telemetry is off. `make test-release`
@@ -39,7 +40,7 @@ test hooks (`window.__tbtTest`) must carry `{ tag: '@hooks' }`, or
 Release files (`dist-release/` locally):
 
 ```text
-trail-braking-trainer_X.Y.Z_web.tar.gz            bundle root trail-braking-trainer_X.Y.Z_web/: .cloudflare/output/v1/ (Worker + assets) + build-manifest.json
+trail-braking-trainer_X.Y.Z_web.tar.gz            bundle root trail-braking-trainer_X.Y.Z_web/: .cloudflare/output/v1/ (Worker + assets) + migrations/ (+ relay/ once the Worker binds it) + build-manifest.json
 trail-braking-trainer_X.Y.Z_web.spdx.json         shipped components: production npm deps + Go core module
 trail-braking-trainer_X.Y.Z_source.spdx.json      all npm (incl. dev), Go modules, GitHub Actions
 checksums.txt                                     sha256 of the three files above
@@ -92,8 +93,8 @@ verify`) are supported; no plan upgrade is needed.
 4. **Environment secrets** on `preview` and `production` only (never repository-wide, never
    to fork PR jobs): `MAILGUN_API_KEY` (key scoped to the app-mail sending subdomain),
    `MAILGUN_DOMAIN` (that subdomain), `MAILGUN_API_BASE` (`https://api.mailgun.net` or
-   `https://api.eu.mailgun.net`), `FEEDBACK_TO` (the owner's inbox), and `CLOUDFLARE_API_TOKEN` (minimum: Account > Workers Scripts: Edit; Zone aru.sh > Workers Routes: Edit + DNS: Edit for the custom domain; Account > Access: Apps and Policies: Read for the fail-closed preview check),
-   `CLOUDFLARE_ACCOUNT_ID`.
+   `https://api.eu.mailgun.net`), `FEEDBACK_TO` (the owner's inbox), and `CLOUDFLARE_API_TOKEN` (minimum: Account > Workers Scripts: Edit; Account > D1: Edit; Zone aru.sh > Workers Routes: Edit + DNS: Edit for the custom domain; Account > Access: Apps and Policies: Read for the fail-closed preview check),
+   `CLOUDFLARE_ACCOUNT_ID`. Environment **variable** on both: `ACCOUNTS_MODE` (`off`, `hidden` or `on`).
 5. Actions settings: workflow `GITHUB_TOKEN` default read-only; Actions may not
    create or approve PRs; immutable releases enabled if available.
 
@@ -113,7 +114,8 @@ differing from `build-manifest.json`.
 Actions -> Rollback -> Run workflow (branch `master`), input `tag: vX.Y.Z` of an
 earlier Release. It downloads that Release's assets, verifies them with
 `scripts/verify-release.sh`, and redeploys via `scripts/deploy.sh` under the
-`production` environment (same approval). No rebuild. Shares the `production`
+`production` environment (same approval). No rebuild. With the current tag and another
+`ACCOUNTS_MODE` it turns accounts off or on (`docs/accounts-deploy.md`). Shares the `production`
 concurrency group with the release deploy job. Rolling back to v0.2.0 or earlier also brings back the
 cached-HTML weakness fixed in v0.2.1 (ADR 0020 amendment).
 

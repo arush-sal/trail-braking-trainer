@@ -258,6 +258,7 @@ jobs:
     outputs:
       version_id: ${{ steps.upload.outputs.version_id }}
       preview_url: ${{ steps.upload.outputs.preview_url }}
+      accounts_mode: ${{ steps.upload.outputs.accounts_mode }}
     env:
       VERSION: ${{ needs.verify-tag.outputs.version }}
     steps:
@@ -301,6 +302,7 @@ jobs:
           MAILGUN_DOMAIN: ${{ secrets.MAILGUN_DOMAIN }}
           MAILGUN_API_BASE: ${{ secrets.MAILGUN_API_BASE }}
           FEEDBACK_TO: ${{ secrets.FEEDBACK_TO }}
+          ACCOUNTS_MODE: ${{ vars.ACCOUNTS_MODE }} # off | hidden | on (docs/accounts-deploy.md)
         run: scripts/deploy.sh --preview "$RUNNER_TEMP/site/trail-braking-trainer_${VERSION}_web"
 
       - name: Review link
@@ -318,12 +320,13 @@ jobs:
             echo "- Sign-in: Cloudflare Access (Zero Trust)"
           } >>"$GITHUB_STEP_SUMMARY"
 
-  # Promotes the reviewed version: no new upload, the bytes served are the ones previewed.
+  # Promotes the reviewed version: the site's bytes are the ones previewed, never uploaded again. Its
+  # relay, database migrations and cron come from the same verified release, first.
   deploy:
     name: Deploy release to production
     needs: [verify-tag, preview]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     environment:
       name: production
       url: https://trail-braking-trainer.aru.sh
@@ -332,6 +335,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
+      attestations: read # gh attestation verify
     env:
       VERSION: ${{ needs.verify-tag.outputs.version }}
       VERSION_ID: ${{ needs.preview.outputs.version_id }}
@@ -340,6 +344,21 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.4
+
+      - name: Download and verify release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/assets"
+          scripts/verify-release.sh "$VERSION" "$RUNNER_TEMP/assets"
+          mkdir "$RUNNER_TEMP/site"
+          tar -xzf "$RUNNER_TEMP/assets/trail-braking-trainer_${VERSION}_web.tar.gz" -C "$RUNNER_TEMP/site" --no-same-owner
 
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -355,4 +374,6 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: scripts/deploy.sh --promote "$VERSION_ID" "$VERSION"
+          ACCOUNTS_MODE: ${{ vars.ACCOUNTS_MODE }}
+          PREVIEWED_ACCOUNTS_MODE: ${{ needs.preview.outputs.accounts_mode }}
+        run: scripts/deploy.sh --promote "$VERSION_ID" "$VERSION" "$RUNNER_TEMP/site/trail-braking-trainer_${VERSION}_web"

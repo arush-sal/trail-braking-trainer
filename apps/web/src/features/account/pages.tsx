@@ -30,7 +30,7 @@ export function PrivacyContent({ accounts }: { accounts: boolean }) {
             <li>your email address</li>
             <li>the names of your paired phones and browsers, and when they were last used</li>
           </ul>
-          <p>We never store your training inputs or results.</p>
+          <p>We never store your training inputs or results. To limit sign-in emails, we also keep a scrambled copy of your address for up to two days.</p>
           <p>Cookies keep you signed in, and a note in this browser remembers that you have an account. Neither tracks you.</p>
           <p>Mailgun sends the sign-in emails. Cloudflare runs the site and its database.</p>
           <p>We delete an account after a year without use. Delete it yourself any time on <Link to="/account">Account</Link>.</p>

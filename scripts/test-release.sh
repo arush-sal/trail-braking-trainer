@@ -31,9 +31,22 @@ w="$BO/workers/default"
 mkdir -p "$w/bundle" && cp -R "$tmp/dist" "$w/assets"
 echo '{"producer":{"name":"@cloudflare/vite-plugin","version":"2.2.2"},"buildContext":{"isPreview":false,"mode":"production"}}' >"$BO/config.json"
 cat >"$w/worker.config.json" <<'JSON'
-{"name":"trail-braking-trainer","compatibilityDate":"2026-11-01","assets":{"notFoundHandling":"none","runWorkerFirst":["/api/*"]},"workersDev":false,"previewUrls":true,"env":{"ASSETS":{"type":"assets"},"APP_VERSION":{"type":"text","value":"9.8.7"}},"manifest":{"type":"partial","mainModule":"index.js","modules":{}}}
+{"name":"trail-braking-trainer","compatibilityDate":"2026-11-01","assets":{"notFoundHandling":"none","runWorkerFirst":["/api/*"]},"workersDev":false,"previewUrls":true,
+"triggers":[{"type":"scheduled","schedule":"17 3 * * *"}],
+"env":{"ASSETS":{"type":"assets"},"APP_VERSION":{"type":"text","value":"9.8.7"},"SITE_ORIGIN":{"type":"text","value":"https://trail-braking-trainer.aru.sh"},
+"DB":{"type":"d1","id":"0a1b2c3d-0000-4000-8000-000000000001"},"RELAY":{"type":"durable-object","worker":"trail-braking-trainer-relay","exportName":"Relay"},
+"RL_EMAIL":{"type":"rate-limit","namespace":"1003","simple":{"limit":5,"period":60}},"RL_PAIR":{"type":"rate-limit","namespace":"1004","simple":{"limit":120,"period":60}},
+"ACCOUNTS_MODE":{"type":"secret"},
+"MAILGUN_API_KEY":{"type":"secret"},"MAILGUN_DOMAIN":{"type":"secret"},"MAILGUN_API_BASE":{"type":"secret"},"FEEDBACK_TO":{"type":"secret"}},
+"manifest":{"type":"partial","mainModule":"index.js","modules":{}}}
 JSON
 echo 'export default { fetch: () => new Response("api") };' >"$w/bundle/index.js"
+RB="$tmp/relay-build/.cloudflare/output/v1"
+mkdir -p "$RB/workers/default/bundle" "$tmp/migrations" && cp "$BO/config.json" "$RB/"
+echo '{"name":"trail-braking-trainer-relay","compatibilityDate":"2026-11-01","workersDev":false,"previewUrls":false,"exports":{"Relay":{"type":"durable-object","storage":"sqlite"}},"manifest":{"type":"partial","mainModule":"index.js","modules":{}}}' >"$RB/workers/default/worker.config.json"
+echo 'export class Relay {} export default { fetch: () => new Response(null, { status: 404 }) };' >"$RB/workers/default/bundle/index.js"
+echo 'CREATE TABLE users (id TEXT PRIMARY KEY);' >"$tmp/migrations/0001_init.sql"
+export RELAY_OUTPUT="$RB" MIGRATIONS="$tmp/migrations"
 
 pkg() { # outdir
   mkdir -p "$1"
@@ -65,7 +78,11 @@ jq -e --arg v "$V" --arg c "$(git -C "$root" rev-parse HEAD)" \
      ".cloudflare/output/v1/workers/default/assets/assets/core-0123456789abcdef.wasm",
      ".cloudflare/output/v1/workers/default/assets/index.html",
      ".cloudflare/output/v1/workers/default/bundle/index.js",
-     ".cloudflare/output/v1/workers/default/worker.config.json"])
+     ".cloudflare/output/v1/workers/default/worker.config.json",
+     "migrations/0001_init.sql",
+     "relay/.cloudflare/output/v1/config.json",
+     "relay/.cloudflare/output/v1/workers/default/bundle/index.js",
+     "relay/.cloudflare/output/v1/workers/default/worker.config.json"])
    and (.files[0].sha256 | test("^[0-9a-f]{64}$"))' <<<"$m" >/dev/null &&
   ok "manifest fields" || bad "manifest: $m"
 [[ "$(od -An -tx1 -j4 -N4 "$tmp/a/$tb" | tr -d ' ')" == 00000000 ]] && ok "gzip -n (no mtime)" || bad "gzip mtime set"
@@ -164,6 +181,26 @@ o="$(bo)"; jq '.assets.notFoundHandling = "single-page-application"' "$o/workers
 expect_fail "check-build-output rejects index.html for missing assets" "not the trail-braking-trainer Worker" "$root/scripts/check-build-output.sh" "$o"
 o="$(bo)"; jq '.assets.runWorkerFirst = true' "$o/workers/default/worker.config.json" >"$tmp/wc" && mv "$tmp/wc" "$o/workers/default/worker.config.json"
 expect_fail "check-build-output rejects code on every path" "not the trail-braking-trainer Worker" "$root/scripts/check-build-output.sh" "$o"
+# Accounts and relay gates (ADR 0020 amendment, v0.3.0).
+edit_cfg() { jq "$2" "$1/workers/default/worker.config.json" >"$tmp/wc" && mv "$tmp/wc" "$1/workers/default/worker.config.json"; }
+gate_rejects() { # desc, message fragment, jq edit
+  o="$(bo)"; edit_cfg "$o" "$3"; expect_fail "$1" "$2" "$root/scripts/check-build-output.sh" "$o"
+}
+gate_rejects "gate: accounts need the sign-in mail limit" "RL_EMAIL" 'del(.env.RL_EMAIL)'
+gate_rejects "gate: accounts need the pairing limit" "RL_PAIR" 'del(.env.RL_PAIR)'
+gate_rejects "gate: accounts answer only on the production origin" "SITE_ORIGIN" '.env.SITE_ORIGIN.value = "http://localhost"'
+gate_rejects "gate: accounts need the retention cron" "daily cron" 'del(.triggers)'
+gate_rejects "gate: ACCOUNTS_MODE is set at upload, not baked in" "ACCOUNTS_MODE" '.env.ACCOUNTS_MODE = {type:"text",value:"on"}'
+o="$(bo)"; edit_cfg "$o" '.env.DB.id = "00000000-0000-0000-0000-000000000000"'
+"$root/scripts/check-build-output.sh" "$o" >/dev/null && ok "gate: a build with the placeholder database id is allowed" || bad "gate: placeholder id blocks ordinary builds"
+expect_fail "package refuses the placeholder database id" "placeholder" env DIST="$tmp/dist" BUILD_OUTPUT="$o" "$root/scripts/package-release.sh" "$V" "$tmp/p"
+expect_fail "package refuses a bound relay that was not built" "relay" env DIST="$tmp/dist" BUILD_OUTPUT="$BO" RELAY_OUTPUT="$tmp/none" "$root/scripts/package-release.sh" "$V" "$tmp/p"
+expect_fail "package refuses a database without migrations" "migrations" env DIST="$tmp/dist" BUILD_OUTPUT="$BO" MIGRATIONS="$tmp/none" "$root/scripts/package-release.sh" "$V" "$tmp/p"
+for bad_relay in '.previewUrls = true' '.workersDev = true' '.name = "x"' 'del(.exports)'; do
+  rm -rf "$tmp/rb" && cp -R "$RB" "$tmp/rb" && edit_cfg "$tmp/rb" "$bad_relay"
+  expect_fail "gate: relay rejected with $bad_relay" "is not the private relay Worker" "$root/scripts/check-build-output.sh" --relay "$tmp/rb"
+done
+
 if mk=$(make -s -C "$root" -n build 2>&1) && grep -q "check-dist.sh" <<<"$mk" && grep -q "check-build-output.sh" <<<"$mk"; then ok "make build runs the gates"; else bad "make build does not run check-dist.sh and check-build-output.sh"; fi
 
 # Signature mode needs the bundles before calling cosign.
@@ -203,41 +240,12 @@ fi
 # Worker secrets: required for every real Worker upload, passed as a 0600 file that is removed after.
 creds=(CLOUDFLARE_API_TOKEN=t CLOUDFLARE_ACCOUNT_ID=a)
 secrets=(MAILGUN_API_KEY=k MAILGUN_DOMAIN=mg.example.com MAILGUN_API_BASE=https://api.mailgun.net FEEDBACK_TO=o@example.com)
-unset_secrets=(-u MAILGUN_API_KEY -u MAILGUN_DOMAIN -u MAILGUN_API_BASE -u FEEDBACK_TO)
-expect_fail "preview without a Worker secret" "MAILGUN_API_KEY not set" env "${unset_secrets[@]}" "${creds[@]}" "${secrets[@]:1}" "$root/scripts/deploy.sh" --preview "$site"
-expect_fail "deploy without a Worker secret" "FEEDBACK_TO not set" env "${unset_secrets[@]}" "${creds[@]}" "${secrets[@]:0:3}" "$root/scripts/deploy.sh" "$site"
-cat >"$tmp/cf-stub" <<'STUB'
-#!/usr/bin/env bash
-# Records cwd and args; checks the secrets file while it exists.
-{ echo "cwd=$PWD"; printf 'arg=%s\n' "$@"; } >"$CF_STUB_LOG"
-for ((i = 1; i <= $#; i++)); do
-  if [[ ${!i} == --secrets-file ]]; then j=$((i + 1)); f=${!j}; echo "file=$f" >>"$CF_STUB_LOG"
-    echo "mode=$(stat -c %a "$f")" >>"$CF_STUB_LOG"; jq -c 'keys' "$f" >>"$CF_STUB_LOG"; fi
-done
-if [[ " $* " == *" versions create "* ]]; then
-  echo "Worker Version ID: 0123abcd-0000-4000-8000-000000000000"
-  echo "Version Preview URL: https://0123abcd-trail-braking-trainer.sub.workers.dev"
-  echo "Version Preview Alias URL: https://v9-8-7-trail-braking-trainer.sub.workers.dev"
-fi
-STUB
-chmod +x "$tmp/cf-stub"
-log="$tmp/cf-stub.log"
-if env "${creds[@]}" "${secrets[@]}" CF_BIN="$tmp/cf-stub" CF_STUB_LOG="$log" "$root/scripts/deploy.sh" "$site" >/dev/null 2>&1 &&
-  grep -qx "cwd=$site" "$log" && grep -qx 'arg=--prebuilt' "$log" && grep -qx 'arg=--no-provision' "$log" &&
-  grep -qx 'arg=v9.8.7' "$log" && grep -qx 'mode=600' "$log" &&
-  grep -qx '\["FEEDBACK_TO","MAILGUN_API_BASE","MAILGUN_API_KEY","MAILGUN_DOMAIN"\]' "$log" &&
-  f="$(sed -n 's/^file=//p' "$log")" && [[ -n $f && ! -e $f ]]; then
-  ok "deploy: prebuilt from the bundle root with a 0600 secrets file, removed afterwards"
-else
-  bad "deploy secrets handling: $(cat "$log" 2>/dev/null)"
-fi
-if env "${unset_secrets[@]}" "${creds[@]}" CF_BIN="$tmp/cf-stub" CF_STUB_LOG="$log" "$root/scripts/deploy.sh" "$tmp/legacy" >/dev/null 2>&1 &&
-  grep -qx "arg=$(cd "$tmp/legacy" && pwd)" "$log" && ! grep -q 'secrets-file\|prebuilt' "$log" && grep -q '^cwd=.*/deploy/assets-only$' "$log"; then
-  ok "deploy: assets-only bundle needs no secrets and uses deploy/assets-only"
-else
-  bad "assets-only deploy: $(cat "$log" 2>/dev/null)"
-fi
-
+accounts=(ACCOUNTS_MODE=on PREVIEWED_ACCOUNTS_MODE=on)
+unset_secrets=(-u MAILGUN_API_KEY -u MAILGUN_DOMAIN -u MAILGUN_API_BASE -u FEEDBACK_TO -u ACCOUNTS_MODE -u PREVIEWED_ACCOUNTS_MODE)
+expect_fail "preview without a Worker secret" "MAILGUN_API_KEY not set" env "${unset_secrets[@]}" "${creds[@]}" "${accounts[@]}" "${secrets[@]:1}" "$root/scripts/deploy.sh" --preview "$site"
+expect_fail "deploy without a Worker secret" "FEEDBACK_TO not set" env "${unset_secrets[@]}" "${creds[@]}" "${accounts[@]}" "${secrets[@]:0:3}" "$root/scripts/deploy.sh" "$site"
+expect_fail "deploy without ACCOUNTS_MODE" "ACCOUNTS_MODE not set" env "${unset_secrets[@]}" "${creds[@]}" "${secrets[@]}" "$root/scripts/deploy.sh" "$site"
+expect_fail "deploy with a bad ACCOUNTS_MODE" "must be off, hidden or on" env "${unset_secrets[@]}" "${creds[@]}" "${secrets[@]}" ACCOUNTS_MODE=true "$root/scripts/deploy.sh" "$site"
 # Access gate predicate: a domain-based app or a dashboard "preview_worker" app for this Worker.
 gate() { "$root/scripts/deploy.sh" --access-check "$1" "$2" "$3"; }
 D='*-trail-braking-trainer.sub.workers.dev'
@@ -246,67 +254,157 @@ gate '[{"domain":null,"destinations":[{"type":"preview_worker","worker_id":"tag1
 gate '[{"domain":null,"destinations":[{"type":"preview_worker","worker_id":"other"}]},{"domain":"x.aru.sh/admin"}]' "$D" tag1 && bad "access: other worker accepted" || ok "access: other worker rejected"
 gate '[]' "$D" tag1 && bad "access: none accepted" || ok "access: none rejected"
 
-# Preview and promote end to end against stub cf and stub Cloudflare API (curl on PATH).
+# Deploy, preview, promote and rollback end to end against a stub cf and a stub Cloudflare API (curl
+# on PATH). Both append to one ordered log ($seq). STUB_FAIL=<regex> breaks the matching step.
 mkdir -p "$tmp/bin"
-cat >"$tmp/bin/curl" <<'STUB'
+cat >"$tmp/cf-stub" <<'STUB'
 #!/usr/bin/env bash
-url="" method=GET
+at=main; [[ $PWD == */relay ]] && at=relay; [[ $PWD == */assets-only ]] && at=tool
+line="cf@$at $*"
 for ((i = 1; i <= $#; i++)); do
-  case ${!i} in https://*) url=${!i} ;; -X) j=$((i + 1)); method=${!j} ;; esac
+  [[ ${!i} == --secrets-file ]] || continue
+  j=$((i + 1)); f=${!j}; line="${line/ $f/ FILE}"
+  { echo "$f"; stat -c %a "$f"; jq -c . "$f"; } >"$STUB_DIR/secrets"
 done
-echo "$method ${url#*/accounts/a/}" >>"$CURL_STUB_LOG"
-r() { printf '{"success":true,"result":%s}\n' "$1"; }
-access=${CURL_STUB_ACCESS:-'[{"domain":"*-trail-braking-trainer.sub.workers.dev"}]'}
-subdomain=${CURL_STUB_SUBDOMAIN:-'{"enabled":false,"previews_enabled":true}'}
-case "$method $url" in
-  "GET "*/workers/subdomain) r '{"subdomain":"sub"}' ;;
-  "GET "*/workers/scripts) r '[{"id":"trail-braking-trainer","tag":"tag1"}]' ;;
-  "GET "*/access/apps) r "$access" ;;
-  "GET "*/workers/scripts/trail-braking-trainer/versions/*) r "{\"metadata\":{\"annotations\":{\"workers/tag\":\"${CURL_STUB_TAG:-v9.8.7}\"}}}" ;;
-  "POST "*/workers/scripts/trail-braking-trainer/subdomain) r '{"enabled":false,"previews_enabled":true}' ;;
-  "GET "*/workers/scripts/trail-braking-trainer/subdomain) r "$subdomain" ;;
-  *) echo "unexpected $method $url" >&2; exit 22 ;;
+echo "$line" >>"$STUB_DIR/seq"
+[[ -z ${STUB_FAIL:-} || ! $line =~ $STUB_FAIL ]] || { echo "stub: broken on purpose" >&2; exit 1; }
+case " $* " in
+  *" versions create "*)
+    echo "Worker Version ID: 0123abcd-0000-4000-8000-000000000000"
+    echo "Version Preview URL: https://0123abcd-trail-braking-trainer.sub.workers.dev"
+    echo "Version Preview Alias URL: https://v9-8-7-trail-braking-trainer.sub.workers.dev" ;;
+  *" migrations list "*) echo "${STUB_PENDING:-[]}" ;;
 esac
 STUB
-chmod +x "$tmp/bin/curl"
-clog="$tmp/curl.log"
-stubbed() { rm -f "$log" "$clog"; env "${creds[@]}" "${secrets[@]}" PATH="$tmp/bin:$PATH" CF_BIN="$tmp/cf-stub" CF_STUB_LOG="$log" CURL_STUB_LOG="$clog" "$@"; }
+cat >"$tmp/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+url="" method=GET data=""
+for ((i = 1; i <= $#; i++)); do
+  j=$((i + 1))
+  case ${!i} in https://*) url=${!i} ;; -X) method=${!j} ;; --data) data=${!j} ;; esac
+done
+path=${url#*/accounts/a/}
+echo "api $method $path${data:+ $data}" >>"$STUB_DIR/seq"
+[[ -z ${STUB_FAIL:-} || ! "api $method $path" =~ $STUB_FAIL ]] || { echo "stub: HTTP 500" >&2; exit 22; }
+r() { printf '{"success":true,"result":%s}\n' "$1"; }
+m=workers/scripts/trail-braking-trainer
+default_scripts='[{"id":"trail-braking-trainer","tag":"tag1"},{"id":"trail-braking-trainer-relay","tag":"tag2"}]'
+default_access='[{"domain":"*-trail-braking-trainer.sub.workers.dev"}]'
+case "$method $path" in
+  "GET workers/subdomain") r '{"subdomain":"sub"}' ;;
+  "GET workers/scripts") r "${STUB_SCRIPTS:-$default_scripts}" ;;
+  "GET access/apps") r "${STUB_ACCESS:-$default_access}" ;;
+  "GET $m/versions/"*) r "{\"metadata\":{\"annotations\":{\"workers/tag\":\"${STUB_TAG:-v9.8.7}\"}}}" ;;
+  "POST $m/subdomain") r '{}' ;;
+  "GET $m/subdomain") r "{\"enabled\":${STUB_MAIN_PUBLIC:-false},\"previews_enabled\":true}" ;;
+  "GET $m-relay/subdomain") r "{\"enabled\":false,\"previews_enabled\":${STUB_RELAY_PUBLIC:-false}}" ;;
+  "GET d1/database/"*) r '{"name":"accounts"}' ;;
+  "PUT $m/schedules") echo "$data" >"$STUB_DIR/crons"; r '{}' ;;
+  "GET $m/schedules") if [[ -n ${STUB_NO_CRON:-} ]]; then r '{"schedules":[]}'; else r "{\"schedules\":$(cat "$STUB_DIR/crons")}"; fi ;;
+  *) echo "unexpected $method $path" >&2; exit 22 ;;
+esac
+STUB
+chmod +x "$tmp/cf-stub" "$tmp/bin/curl"
+export STUB_DIR="$tmp/stub"
+seq="$STUB_DIR/seq"
 VID=0123abcd-0000-4000-8000-000000000000
-if out=$(stubbed "$root/scripts/deploy.sh" --preview "$site" 2>&1) &&
-  grep -qx "version_id=$VID" <<<"$out" && grep -qx 'preview_url=https://0123abcd-trail-braking-trainer.sub.workers.dev' <<<"$out" &&
-  grep -qx 'alias_url=https://v9-8-7-trail-braking-trainer.sub.workers.dev' <<<"$out" &&
-  grep -qx "cwd=$site" "$log" && grep -qx 'arg=versions' "$log" && grep -qx 'arg=--prebuilt' "$log" &&
-  grep -qx 'arg=--preview-alias' "$log" && grep -qx 'arg=v9-8-7' "$log" && grep -qx 'mode=600' "$log" &&
-  grep -qx 'GET access/apps' "$clog" && f="$(sed -n 's/^file=//p' "$log")" && [[ -n $f && ! -e $f ]]; then
-  ok "preview: Access gate checked, prebuilt version uploaded with secrets, ids and URLs parsed"
-else
-  bad "preview end to end: $out $(cat "$log" "$clog" 2>/dev/null)"
-fi
-if ! out=$(CURL_STUB_ACCESS='[]' stubbed "$root/scripts/deploy.sh" --preview "$site" 2>&1) &&
-  grep -q "no Cloudflare Access application protects" <<<"$out" && [[ ! -e $log ]]; then
-  ok "preview: refuses without an Access app, before any upload"
-else
-  bad "preview without Access: $out"
-fi
-if out=$(stubbed "$root/scripts/deploy.sh" --promote "$VID" 9.8.7 2>&1) &&
-  [[ "$(cat "$clog")" == "GET workers/scripts/trail-braking-trainer/versions/$VID"$'\n'"POST workers/scripts/trail-braking-trainer/subdomain"$'\n'"GET workers/scripts/trail-braking-trainer/subdomain" ]] &&
-  grep -qx 'arg=deployments' "$log" && grep -Fqx "arg=[{\"version_id\":\"$VID\",\"percentage\":100}]" "$log"; then
-  ok "promote: checks the tag, turns workers.dev off and verifies, then routes 100% to the version"
-else
-  bad "promote end to end: $out $(cat "$log" "$clog" 2>/dev/null)"
-fi
-if ! out=$(CURL_STUB_SUBDOMAIN='{"enabled":true,"previews_enabled":true}' stubbed "$root/scripts/deploy.sh" --promote "$VID" 9.8.7 2>&1) &&
-  grep -q "still on" <<<"$out" && [[ ! -e $log ]]; then
-  ok "promote: refuses while workers.dev is still on, before routing traffic"
-else
-  bad "promote with workers.dev on: $out"
-fi
-if ! out=$(CURL_STUB_TAG=v1.0.0 stubbed "$root/scripts/deploy.sh" --promote "$VID" 9.8.7 2>&1) &&
-  grep -q "is tagged 'v1.0.0', expected v9.8.7" <<<"$out" && [[ ! -e $log ]] && ! grep -q POST "$clog"; then
-  ok "promote: refuses a version with another tag, changing nothing"
-else
-  bad "promote with wrong tag: $out"
-fi
+DB=0a1b2c3d-0000-4000-8000-000000000001
+M=workers/scripts/trail-braking-trainer
+run() { # [VAR=value...] deploy.sh args... -> out, rc; fresh logs, and a cron already set in production
+  local env=(); while [[ ${1:-} == *=* && ${1:-} != --* ]]; do env+=("$1"); shift; done
+  rm -rf "$STUB_DIR" && mkdir -p "$STUB_DIR" && echo '[{"cron":"9 9 * * *"}]' >"$STUB_DIR/crons" && : >"$seq"
+  rc=0; out="$(env "${unset_secrets[@]}" "${creds[@]}" "${secrets[@]}" "${accounts[@]}" PATH="$tmp/bin:$PATH" CF_BIN="$tmp/cf-stub" "${env[@]}" "$root/scripts/deploy.sh" "$@" 2>&1)" || rc=$?
+}
+passes() { ((rc == 0)) && ok "$1" || bad "$1 (rc $rc): $out | $(tr '\n' ';' <"$seq")"; }
+steps() { # desc, expected full sequence
+  if ((rc == 0)) && [[ "$(cat "$seq")" == "$2" ]]; then ok "$1"; else bad "$1 (rc $rc): $out"; diff <(echo "$2") "$seq" >&2 || true; fi
+}
+stops() { # desc, message fragment, regex that must NOT appear in the log
+  if ((rc != 0)) && [[ $out == *"$2"* ]] && ! grep -qE -- "$3" "$seq"; then ok "$1"; else bad "$1 (rc $rc): $out | $(tr '\n' ';' <"$seq")"; fi
+}
+ROUTE='workers deployments create|cf@main deploy' # anything that sends production traffic to new code
+MSG="--message release v9.8.7"
+MIGRATE="cf@tool d1 migrations apply $DB --dir $site/migrations
+cf@tool d1 migrations list $DB --dir $site/migrations"
+CRON="api PUT $M/schedules [{\"cron\":\"17 3 * * *\"}]
+api GET $M/schedules"
+
+# Preview: Access gate, relay present, prebuilt upload with exactly the declared secrets, nothing else.
+run --preview "$site"
+steps "preview: checks Access and the relay, uploads once, changes nothing in production" "api GET workers/subdomain
+api GET workers/scripts
+api GET access/apps
+cf@main workers versions create --prebuilt --tag v9.8.7 --secrets-file FILE $MSG (preview) --preview-alias v9-8-7"
+{ read -r f; read -r fmode; read -r fjson; } <"$STUB_DIR/secrets"
+if [[ $fmode == 600 && ! -e $f ]] && jq -e 'keys == ["ACCOUNTS_MODE","FEEDBACK_TO","MAILGUN_API_BASE","MAILGUN_API_KEY","MAILGUN_DOMAIN"]
+  and .ACCOUNTS_MODE == "on"' <<<"$fjson" >/dev/null; then ok "preview: 0600 secrets file with every declared value, removed afterwards"; else bad "secrets file: $fmode $fjson"; fi
+for l in "version_id=$VID" preview_url=https://0123abcd-trail-braking-trainer.sub.workers.dev alias_url=https://v9-8-7-trail-braking-trainer.sub.workers.dev accounts_mode=on; do
+  grep -qx "$l" <<<"$out" && ok "preview: outputs ${l%%=*}" || bad "preview output lacks $l: $out"
+done
+run STUB_ACCESS='[]' --preview "$site"; stops "preview: refuses without an Access app, before any upload" "no Cloudflare Access application protects" '^cf'
+run STUB_SCRIPTS='[{"id":"trail-braking-trainer","tag":"tag1"}]' --preview "$site"
+stops "preview: says the relay must be deployed first, before any upload" "trail-braking-trainer-relay is not deployed yet" '^cf'
+
+# Promote: relay, database, cron, then traffic; each step is confirmed before the next.
+run --promote "$VID" 9.8.7 "$site"
+steps "promote: relay -> migrations -> cron -> traffic, each read back" "api GET $M/versions/$VID
+api GET d1/database/$DB
+cf@relay deploy --prebuilt --no-provision --tag v9.8.7 $MSG (relay)
+api GET $M-relay/subdomain
+$MIGRATE
+$CRON
+api POST $M/subdomain {\"enabled\":false,\"previews_enabled\":true}
+api GET $M/subdomain
+cf@tool workers deployments create --worker trail-braking-trainer --strategy percentage --versions [{\"version_id\":\"$VID\",\"percentage\":100}]
+api GET $M/schedules"
+CHANGES='^cf|PUT|POST'
+run STUB_TAG=v1.0.0 --promote "$VID" 9.8.7 "$site"; stops "promote: refuses a version with another tag, changing nothing" "is tagged 'v1.0.0', expected v9.8.7" "$CHANGES"
+run --promote "$VID" 9.8.8 "$site"; stops "promote: refuses another release's bundle, changing nothing" "bundle is v9.8.7, expected v9.8.8" "$CHANGES"
+run ACCOUNTS_MODE=off --promote "$VID" 9.8.7 "$site"; stops "promote: refuses when the previewed accounts mode is not production's" "previewed with ACCOUNTS_MODE=on" "$CHANGES"
+run ACCOUNTS_MODE= --promote "$VID" 9.8.7 "$site"; stops "promote: needs production's ACCOUNTS_MODE" "ACCOUNTS_MODE" "$CHANGES"
+run STUB_FAIL='api GET d1' --promote "$VID" 9.8.7 "$site"; stops "promote: stops before any change when the database is unreachable" "D1 Edit" "$CHANGES"
+run --promote "$VID" 9.8.7; stops "promote: needs the bundle" "usage" "$CHANGES"
+variant() { rm -rf "$tmp/v" && cp -R "$site" "$tmp/v" && edit_cfg "$tmp/v/.cloudflare/output/v1" "$1"; }
+variant '.env.DB.id = "00000000-0000-0000-0000-000000000000"'
+run --promote "$VID" 9.8.7 "$tmp/v"; stops "promote: refuses the placeholder database, changing nothing" "placeholder" "$CHANGES"
+variant 'del(.env.RL_PAIR)'
+run --promote "$VID" 9.8.7 "$tmp/v"; stops "promote: refuses a build without a rate limit, changing nothing" "RL_PAIR" "$CHANGES"
+variant '.'; rm -rf "$tmp/v/relay"
+run --promote "$VID" 9.8.7 "$tmp/v"; stops "promote: refuses a bound relay missing from the bundle" "relay" "$CHANGES"
+# Failures between steps: traffic never moves, and the message says what was left behind.
+run STUB_FAIL='cf@relay deploy' --promote "$VID" 9.8.7 "$site"; stops "promote: relay deploy fails" "the site and the database are unchanged" "$ROUTE|migrations|PUT"
+run STUB_RELAY_PUBLIC=true --promote "$VID" 9.8.7 "$site"; stops "promote: relay with a public address" "public address" "$ROUTE|migrations|PUT"
+run STUB_FAIL='migrations apply' --promote "$VID" 9.8.7 "$site"; stops "promote: a migration fails" "some database migrations may be applied; the site still runs the previous version" "$ROUTE|PUT"
+run STUB_PENDING='[{"Name":"0001_init.sql"}]' --promote "$VID" 9.8.7 "$site"; stops "promote: migrations still pending after apply" "still pending" "$ROUTE|PUT"
+run STUB_NO_CRON=1 --promote "$VID" 9.8.7 "$site"; stops "promote: the cron is missing after it was set" "cron" "$ROUTE"
+run STUB_MAIN_PUBLIC=true --promote "$VID" 9.8.7 "$site"; stops "promote: workers.dev still on" "still on" "$ROUTE"
+run STUB_FAIL='deployments create' --promote "$VID" 9.8.7 "$site"; stops "promote: routing traffic fails" "the site still runs the previous version" 'nothing-to-exclude'
+
+# Rollback / redeploy. Same tag with ACCOUNTS_MODE=off is the accounts off switch: same bytes, nothing
+# pending in the database, the retention cron stays.
+run ACCOUNTS_MODE=off PREVIEWED_ACCOUNTS_MODE= "$site"
+steps "redeploy the current tag: migrations (none pending), deploy, cron kept, relay untouched" "$MIGRATE
+cf@main deploy --prebuilt --no-provision --tag v9.8.7 --secrets-file FILE $MSG
+$CRON"
+sed -n 3p "$STUB_DIR/secrets" | jq -e '.ACCOUNTS_MODE == "off"' >/dev/null && ok "turn accounts off: the new mode is uploaded with the same bundle" || bad "off switch: $(cat "$STUB_DIR/secrets")"
+run STUB_NO_CRON=1 "$site"; [[ $rc != 0 && $out == *cron* ]] && ok "redeploy: reports a missing cron" || bad "redeploy without cron: $out"
+# A v0.2.x bundle: Worker and feedback secrets only. Its cron list is empty, so a leftover cron is cleared.
+rm -rf "$tmp/v02" && cp -R "$site" "$tmp/v02" && rm -rf "$tmp/v02/relay" "$tmp/v02/migrations"
+edit_cfg "$tmp/v02/.cloudflare/output/v1" 'del(.triggers, .env.DB, .env.RELAY, .env.RL_EMAIL, .env.RL_PAIR, .env.SITE_ORIGIN, .env.ACCOUNTS_MODE)'
+run ACCOUNTS_MODE= PREVIEWED_ACCOUNTS_MODE= "$tmp/v02"
+steps "rollback to v0.2.x: no accounts settings needed, no migrations, leftover cron cleared" "cf@main deploy --prebuilt --no-provision --tag v9.8.7 --secrets-file FILE $MSG
+api PUT $M/schedules []
+api GET $M/schedules"
+sed -n 3p "$STUB_DIR/secrets" | jq -e 'keys == ["FEEDBACK_TO","MAILGUN_API_BASE","MAILGUN_API_KEY","MAILGUN_DOMAIN"]' >/dev/null && ok "rollback to v0.2.x: uploads only the secrets that bundle declares" || bad "v0.2.x secrets: $(cat "$STUB_DIR/secrets")"
+run MAILGUN_API_KEY= "$tmp/legacy"
+steps "rollback to v0.1.x: assets-only, no secrets, leftover cron cleared" "cf@tool deploy $(cd "$tmp/legacy" && pwd) --tag v0.1.2 --message release v0.1.2
+api PUT $M/schedules []
+api GET $M/schedules"
+# One-time relay bootstrap (owner-approved): the relay alone, from a verified bundle.
+run --relay "$site"
+steps "relay: deploys only the relay and confirms it has no public address" "cf@relay deploy --prebuilt --no-provision --tag v9.8.7 $MSG (relay)
+api GET $M-relay/subdomain"
+run --relay "$tmp/v02"; stops "relay: refuses a bundle without one" "no relay" '.'
 
 # Promote turns the public workers.dev route off (a trigger setting that version uploads and
 # deployments never apply) and fails closed unless Cloudflare reports it off with previews on.

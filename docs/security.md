@@ -138,7 +138,7 @@ No session results, input traces or history ever reach the server (spec 1.1 as a
 | Account enumeration | 6 | Identical 202 for every email-link request; no "user exists" responses | Timing (D1 write either way) |
 | Email flood / quota abuse | 6, 7 | Per-IP rate limit (approximate, per location), 5 per email per hour, a global daily cap | Distributed abuse can use up the cap, which stops new sign-ins for up to a day (the email link is the only way in) |
 | Privileged action after session theft | 6 | Deleting the account needs a sign-in within 15 minutes | - |
-| Data retention | - | Daily job deletes accounts idle for 1 year; account deletion cascades every row | - |
+| Data retention | - | Daily job deletes accounts idle for 1 year; account deletion cascades every row, except `email_sends`: a SHA-256 of the address and the send time stay until the next daily clean-up after 24 h, so that deleting an account does not reset the mail limit | - |
 
 ## Planned: Android companion (ADR 0021-0023, not implemented)
 

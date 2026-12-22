@@ -112,6 +112,16 @@ and runs in Chromium and Firefox. Pages served through
 the Worker carried the same CSP and `no-cache` as `/`, plus Referrer-Policy,
 Permissions-Policy, COOP and nosniff; missing assets returned 404 `no-store`.
 
+## Amendment (2026-12-23): accounts in the release (v0.3.0)
+- The signed bundle also carries the database `migrations/`, and the relay's
+  Build Output once the Worker binds it. The build and packaging gates refuse
+  accounts without their origin, rate limits, cron or migrations.
+- The approved job now changes more than traffic: relay, migrations, cron, then
+  traffic, each confirmed before the next. Preview still changes nothing.
+- `ACCOUNTS_MODE` is a GitHub environment variable given at upload, so the same
+  signed bundle can be redeployed with accounts off. `cf` 1.1.0 takes upload-time
+  values only as declared secrets.
+
 ## Evidence / validation
 Throwaway Workers on the owner's account, 2026-12-22, `cf` 1.1.0,
 `@cloudflare/vite-plugin` 2.2.2, Vite 8.4.2, compatibility date 2026-11-01,
