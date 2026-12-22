@@ -291,11 +291,16 @@ jobs:
       - name: Install pinned cf CLI (lockfile)
         run: npm ci --ignore-scripts
 
+      # The Worker's secrets travel with every upload (--secrets-file, ADR 0020); a missing one fails here.
       - name: Upload version (preview URL, Access-protected)
         id: upload
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MAILGUN_API_KEY: ${{ secrets.MAILGUN_API_KEY }}
+          MAILGUN_DOMAIN: ${{ secrets.MAILGUN_DOMAIN }}
+          MAILGUN_API_BASE: ${{ secrets.MAILGUN_API_BASE }}
+          FEEDBACK_TO: ${{ secrets.FEEDBACK_TO }}
         run: scripts/deploy.sh --preview "$RUNNER_TEMP/site/trail-braking-trainer_${VERSION}_web"
 
       - name: Review link

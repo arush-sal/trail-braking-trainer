@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Assertions for package-release.sh / verify-release.sh / deploy.sh (run: make test-release).
-# Uses a synthetic dist so it needs neither a web build nor syft/cosign.
+# Uses a synthetic dist and cf Build Output (ADR 0020), so it needs neither a web build nor syft/cosign.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,16 +24,26 @@ mkdir -p "$tmp/dist/assets"
 echo '<html></html>' >"$tmp/dist/index.html"
 echo 'console.log(1)' >"$tmp/dist/assets/app.js"
 printf '\0asm' >"$tmp/dist/assets/core-0123456789abcdef.wasm"
+printf '/*\n  X-Content-Type-Options: nosniff\n' >"$tmp/dist/_headers"
+# Synthetic cf Build Output: the Worker plus a copy of the dist above as its assets.
+BO="$tmp/build/.cloudflare/output/v1"
+w="$BO/workers/default"
+mkdir -p "$w/bundle" && cp -R "$tmp/dist" "$w/assets"
+echo '{"producer":{"name":"@cloudflare/vite-plugin","version":"2.2.2"},"buildContext":{"isPreview":false,"mode":"production"}}' >"$BO/config.json"
+cat >"$w/worker.config.json" <<'JSON'
+{"name":"trail-braking-trainer","compatibilityDate":"2026-11-01","assets":{"notFoundHandling":"single-page-application","runWorkerFirst":["/api/*"]},"workersDev":false,"previewUrls":true,"env":{"APP_VERSION":{"type":"text","value":"9.8.7"}},"manifest":{"type":"partial","mainModule":"index.js","modules":{}}}
+JSON
+echo 'export default { fetch: () => new Response("api") };' >"$w/bundle/index.js"
 
 pkg() { # outdir
   mkdir -p "$1"
   echo '{"spdxVersion":"SPDX-2.3"}' >"$1/${name}_web.spdx.json"
   echo '{"spdxVersion":"SPDX-2.3"}' >"$1/${name}_source.spdx.json"
-  DIST="$tmp/dist" "$root/scripts/package-release.sh" "$V" "$1" >/dev/null
+  DIST="$tmp/dist" BUILD_OUTPUT="$BO" "$root/scripts/package-release.sh" "$V" "$1" >/dev/null
 }
 
 pkg "$tmp/a"
-touch -d '2001-01-01' "$tmp/dist/index.html" # mtime must not leak into the archive
+touch -d '2001-01-01' "$w/assets/index.html" "$w/bundle/index.js" # mtime must not leak into the archive
 pkg "$tmp/b"
 tb="${name}_web.tar.gz"
 if cmp -s "$tmp/a/$tb" "$tmp/b/$tb"; then ok "tarball reproducible"; else bad "tarball differs between builds"; fi
@@ -49,7 +59,13 @@ mt="$(tar -xOzf "$tmp/a/$tb" "${name}_web/build-manifest.json" | jq -r '.build_t
 m="$(tar -xOzf "$tmp/a/$tb" "${name}_web/build-manifest.json")"
 jq -e --arg v "$V" --arg c "$(git -C "$root" rev-parse HEAD)" \
   '.version == $v and .commit == $c and (.go | length > 0) and (.node | length > 0)
-   and ([.files[].path] == ["assets/app.js", "assets/core-0123456789abcdef.wasm", "index.html"])
+   and ([.files[].path] == [".cloudflare/output/v1/config.json",
+     ".cloudflare/output/v1/workers/default/assets/_headers",
+     ".cloudflare/output/v1/workers/default/assets/assets/app.js",
+     ".cloudflare/output/v1/workers/default/assets/assets/core-0123456789abcdef.wasm",
+     ".cloudflare/output/v1/workers/default/assets/index.html",
+     ".cloudflare/output/v1/workers/default/bundle/index.js",
+     ".cloudflare/output/v1/workers/default/worker.config.json"])
    and (.files[0].sha256 | test("^[0-9a-f]{64}$"))' <<<"$m" >/dev/null &&
   ok "manifest fields" || bad "manifest: $m"
 [[ "$(od -An -tx1 -j4 -N4 "$tmp/a/$tb" | tr -d ' ')" == 00000000 ]] && ok "gzip -n (no mtime)" || bad "gzip mtime set"
@@ -70,10 +86,15 @@ expect_fail "checksums.txt omits tarball" "checksums.txt lacks $tb" verify "$V" 
 
 # Tampered bundle with recomputed checksums: manifest must catch it.
 mkdir "$tmp/x" && tar -xzf "$tmp/a/$tb" -C "$tmp/x"
-echo evil >>"$tmp/x/${name}_web/assets/app.js"
+echo evil >>"$tmp/x/${name}_web/.cloudflare/output/v1/workers/default/assets/assets/app.js"
 cp -r "$tmp/a" "$tmp/f" && tar -czf "$tmp/f/$tb" -C "$tmp/x" "${name}_web"
 (cd "$tmp/f" && sha256sum "$tb" "${name}_web.spdx.json" "${name}_source.spdx.json" >checksums.txt)
 expect_fail "tampered bundle file" "manifest mismatch" verify "$V" "$tmp/f"
+mkdir "$tmp/xw" && tar -xzf "$tmp/a/$tb" -C "$tmp/xw"
+echo 'fetch("https://evil.example")' >>"$tmp/xw/${name}_web/.cloudflare/output/v1/workers/default/bundle/index.js"
+cp -r "$tmp/a" "$tmp/fw" && tar -czf "$tmp/fw/$tb" -C "$tmp/xw" "${name}_web"
+(cd "$tmp/fw" && sha256sum "$tb" "${name}_web.spdx.json" "${name}_source.spdx.json" >checksums.txt)
+expect_fail "tampered Worker script" "manifest mismatch" verify "$V" "$tmp/fw"
 mkdir "$tmp/y" && tar -xzf "$tmp/a/$tb" -C "$tmp/y" && echo extra >"$tmp/y/${name}_web/extra.js"
 cp -r "$tmp/a" "$tmp/g" && tar -czf "$tmp/g/$tb" -C "$tmp/y" "${name}_web"
 (cd "$tmp/g" && sha256sum "$tb" "${name}_web.spdx.json" "${name}_source.spdx.json" >checksums.txt)
@@ -123,8 +144,25 @@ voice_bundle "$GOOD_JS;function g(){const a=\`/assets/go-go-Zz9_0-yQ.mp3\`}" go-
 expect_fail "check-dist fails closed on an ambiguous URL variable" "go.mp3 (Go): ambiguous URL" cd_check
 rm -rf "$tmp/t" && cp -r "$tmp/dist" "$tmp/t" && echo 'w.__tbtTest=h' >>"$tmp/t/assets/app.js"
 mkdir -p "$tmp/p" && cp "$tmp/a/${name}_web.spdx.json" "$tmp/a/${name}_source.spdx.json" "$tmp/p/"
-expect_fail "package refuses a bundle with test hooks" "test-only code" env DIST="$tmp/t" "$root/scripts/package-release.sh" "$V" "$tmp/p"
-if out=$(make -s -C "$root" -n build 2>&1) && grep -q "check-dist.sh" <<<"$out"; then ok "make build runs the gate"; else bad "make build does not run check-dist.sh"; fi
+expect_fail "package refuses a bundle with test hooks" "test-only code" env DIST="$tmp/t" BUILD_OUTPUT="$BO" "$root/scripts/package-release.sh" "$V" "$tmp/p"
+
+# Build Output gate (ADR 0020): packaged assets are byte-identical to the tested dist; the Worker
+# script is never served; security headers ship; it is this Worker with /api/* routed to code.
+bo() { rm -rf "$tmp/bo" && cp -R "$tmp/build" "$tmp/bo" && echo "$tmp/bo/.cloudflare/output/v1"; }
+"$root/scripts/check-build-output.sh" "$BO" >/dev/null && ok "check-build-output: clean output passes" || bad "check-build-output rejected a clean output"
+o="$(bo)"; echo changed >>"$o/workers/default/assets/index.html"
+expect_fail "package refuses assets that differ from the tested dist" "differ from" env DIST="$tmp/dist" BUILD_OUTPUT="$o" "$root/scripts/package-release.sh" "$V" "$tmp/p"
+o="$(bo)"; cp "$o/workers/default/bundle/index.js" "$o/workers/default/assets/worker.js"
+expect_fail "check-build-output rejects a served Worker script" "Worker script is served as an asset" "$root/scripts/check-build-output.sh" "$o"
+o="$(bo)"; rm "$o/workers/default/assets/_headers"
+expect_fail "check-build-output requires _headers" "lacks workers/default/assets/_headers" "$root/scripts/check-build-output.sh" "$o"
+o="$(bo)"; rm "$o/workers/default/bundle/index.js"
+expect_fail "check-build-output requires the Worker" "lacks workers/default/bundle/index.js" "$root/scripts/check-build-output.sh" "$o"
+o="$(bo)"; jq '.name = "other" ' "$o/workers/default/worker.config.json" >"$tmp/wc" && mv "$tmp/wc" "$o/workers/default/worker.config.json"
+expect_fail "check-build-output rejects another Worker" "not the trail-braking-trainer Worker" "$root/scripts/check-build-output.sh" "$o"
+o="$(bo)"; jq '.assets.runWorkerFirst = true' "$o/workers/default/worker.config.json" >"$tmp/wc" && mv "$tmp/wc" "$o/workers/default/worker.config.json"
+expect_fail "check-build-output rejects code on every path" "not the trail-braking-trainer Worker" "$root/scripts/check-build-output.sh" "$o"
+if mk=$(make -s -C "$root" -n build 2>&1) && grep -q "check-dist.sh" <<<"$mk" && grep -q "check-build-output.sh" <<<"$mk"; then ok "make build runs the gates"; else bad "make build does not run check-dist.sh and check-build-output.sh"; fi
 
 # Signature mode needs the bundles before calling cosign.
 expect_fail "missing sigstore bundle" "missing $tb.sigstore.json" "$root/scripts/verify-release.sh" "$V" "$tmp/a"
@@ -150,6 +188,48 @@ fi
 expect_fail "promote bad version id" "invalid version id" "$root/scripts/deploy.sh" --promote 'x;rm' 9.8.7
 expect_fail "promote bad version" "invalid version" "$root/scripts/deploy.sh" --promote 0123abcd-0000-4000-8000-000000000000 '1.0;rm'
 expect_fail "promote without token" "CLOUDFLARE_API_TOKEN not set" env -u CLOUDFLARE_API_TOKEN "$root/scripts/deploy.sh" --promote 0123abcd-0000-4000-8000-000000000000 9.8.7
+
+# Pre-Worker (v0.1.x) bundles roll back through the assets-only path (ADR 0020).
+mkdir -p "$tmp/legacy/assets" && cp "$tmp/dist/index.html" "$tmp/legacy/" && cp "$tmp/dist/assets/core-0123456789abcdef.wasm" "$tmp/legacy/assets/"
+echo '{"version":"0.1.2","files":[]}' >"$tmp/legacy/build-manifest.json"
+if out=$(env -u CLOUDFLARE_API_TOKEN "$root/scripts/deploy.sh" --dry-run "$tmp/legacy" 2>&1) && grep -q "dry-run: exiting now" <<<"$out"; then
+  ok "deploy dry-run of an assets-only (v0.1.x) bundle"
+else
+  bad "assets-only dry-run: $out"
+fi
+
+# Worker secrets: required for every real Worker upload, passed as a 0600 file that is removed after.
+creds=(CLOUDFLARE_API_TOKEN=t CLOUDFLARE_ACCOUNT_ID=a)
+secrets=(MAILGUN_API_KEY=k MAILGUN_DOMAIN=mg.example.com MAILGUN_API_BASE=https://api.mailgun.net FEEDBACK_TO=o@example.com)
+unset_secrets=(-u MAILGUN_API_KEY -u MAILGUN_DOMAIN -u MAILGUN_API_BASE -u FEEDBACK_TO)
+expect_fail "preview without a Worker secret" "MAILGUN_API_KEY not set" env "${unset_secrets[@]}" "${creds[@]}" "${secrets[@]:1}" "$root/scripts/deploy.sh" --preview "$site"
+expect_fail "deploy without a Worker secret" "FEEDBACK_TO not set" env "${unset_secrets[@]}" "${creds[@]}" "${secrets[@]:0:3}" "$root/scripts/deploy.sh" "$site"
+cat >"$tmp/cf-stub" <<'STUB'
+#!/usr/bin/env bash
+# Records cwd and args; checks the secrets file while it exists.
+{ echo "cwd=$PWD"; printf 'arg=%s\n' "$@"; } >"$CF_STUB_LOG"
+for ((i = 1; i <= $#; i++)); do
+  if [[ ${!i} == --secrets-file ]]; then j=$((i + 1)); f=${!j}; echo "file=$f" >>"$CF_STUB_LOG"
+    echo "mode=$(stat -c %a "$f")" >>"$CF_STUB_LOG"; jq -c 'keys' "$f" >>"$CF_STUB_LOG"; fi
+done
+STUB
+chmod +x "$tmp/cf-stub"
+log="$tmp/cf-stub.log"
+if env "${creds[@]}" "${secrets[@]}" CF_BIN="$tmp/cf-stub" CF_STUB_LOG="$log" "$root/scripts/deploy.sh" "$site" >/dev/null 2>&1 &&
+  grep -qx "cwd=$site" "$log" && grep -qx 'arg=--prebuilt' "$log" && grep -qx 'arg=--no-provision' "$log" &&
+  grep -qx 'arg=v9.8.7' "$log" && grep -qx 'mode=600' "$log" &&
+  grep -qx '\["FEEDBACK_TO","MAILGUN_API_BASE","MAILGUN_API_KEY","MAILGUN_DOMAIN"\]' "$log" &&
+  f="$(sed -n 's/^file=//p' "$log")" && [[ -n $f && ! -e $f ]]; then
+  ok "deploy: prebuilt from the bundle root with a 0600 secrets file, removed afterwards"
+else
+  bad "deploy secrets handling: $(cat "$log" 2>/dev/null)"
+fi
+if env "${unset_secrets[@]}" "${creds[@]}" CF_BIN="$tmp/cf-stub" CF_STUB_LOG="$log" "$root/scripts/deploy.sh" "$tmp/legacy" >/dev/null 2>&1 &&
+  grep -qx "arg=$(cd "$tmp/legacy" && pwd)" "$log" && ! grep -q 'secrets-file\|prebuilt' "$log" && grep -q '^cwd=.*/deploy/assets-only$' "$log"; then
+  ok "deploy: assets-only bundle needs no secrets and uses deploy/assets-only"
+else
+  bad "assets-only deploy: $(cat "$log" 2>/dev/null)"
+fi
 
 # Access gate predicate: a domain-based app or a dashboard "preview_worker" app for this Worker.
 gate() { "$root/scripts/deploy.sh" --access-check "$1" "$2" "$3"; }

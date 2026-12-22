@@ -11,6 +11,6 @@ coverage/
 test-results/
 playwright-report/
 dist-release/
-deploy/.cloudflare/
+.cloudflare/
 tools/voice/.cache/
 __pycache__/

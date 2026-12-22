@@ -6,7 +6,8 @@
     "npm": "11.21.3"
   },
   "workspaces": [
-    "apps/*"
+    "apps/*",
+    "deploy"
   ],
   "scripts": {
     "dev": "npm run dev -w apps/web",

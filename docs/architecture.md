@@ -127,6 +127,18 @@ and fails if the production `dist` contains the hook.
   becomes `invalidSourceLost` (SOURCE_LOST). Overlap/fluctuation alert state
   resets on every state change.
 
+## Server code: `/api/*` Worker (ADR 0020)
+
+Training needs no server (R-001). From v0.2.0 the site's Cloudflare Worker also runs a small,
+dependency-free TypeScript program (`apps/api`) for `/api/*` only; every other path is a static
+asset. `apps/api/src/index.ts` matches exact paths from a route table (`routes.ts`), answers
+404/405/500 itself and gives every response the API headers (`http.ts`). The first route is
+`POST /api/feedback` (`feedback/feedback.ts`), which mails the owner through Mailgun
+(`mail/mailgun.ts`). `make build` bundles it with `cf build` in `deploy/` (Cloudflare Vite plugin,
+the built site copied unchanged as assets); the signed release ships that Build Output and
+`scripts/deploy.sh` uploads it with `--prebuilt`. Later features (accounts, ADR 0024; the Android
+relay, ADRs 0021-0023) add routes and bindings to the same program.
+
 ## Planned: Android companion (ADR 0021-0023, not implemented)
 
 Accepted design, no code yet (R-044..R-050). An Android Capacitor app

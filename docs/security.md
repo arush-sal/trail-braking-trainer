@@ -54,11 +54,40 @@ amended for ADR 0014. Hardware and real-browser behavior is still unverified
 | **R**epudiation | - | Not applicable: no accounts and no server-side actions | - |
 | **I**nformation disclosure: telemetry or session data leaves the device | 1, 3 | Results, traces and metrics are never stored. The only storage is the device setup under one `localStorage` key, `tbt.setup.v1` (no results, no PII beyond the browser's device id string; never sent; cleared by Forget saved setup; ADR 0014). No network calls from app code except same-origin assets and the user-initiated WS. Production only: Cloudflare Web Analytics beacon, injected at the edge, page-load metrics only (ADR 0009). CSP `connect-src 'self' ws: wss: https://cloudflareinsights.com` blocks all other third-party HTTP. `Referrer-Policy: no-referrer` | `ws:`/`wss:` lets injected code open a WebSocket to any host (trade-off below) |
 | **I**nformation disclosure: microphone | 5 | Voice is off by default. A privacy notice must be acknowledged before enabling. On-device recognition is used only when the browser reports it. Status shows whether processing may be remote. `Permissions-Policy: microphone=(self)` | Browser vendor processing (disclosed) |
-| **I**nformation disclosure: secrets in the bundle | 3, 4 | No secrets exist client-side. The Cloudflare token lives only in the `production` environment. Bundle scan below | - |
+| **I**nformation disclosure: secrets in the bundle | 3, 4 | No secrets exist client-side or in the signed bundle (the Worker's are uploaded separately, see Feedback Worker). The Cloudflare token and Worker secrets live only in the `preview`/`production` environments. Bundle scan below | - |
 | **D**oS: collector flood, huge frames | 2 | Message size cap. Bounded reconnect backoff. UI refreshes at 4-10 Hz, not per sample. Session memory is capped in the core (`maxSamplesPerRound`) | - |
 | **E**levation: XSS leading to script execution | 1 | React escaping. No `dangerouslySetInnerHTML`, `eval` or `new Function`. CSP without `'unsafe-inline'` or `'unsafe-eval'`. `object-src`/`base-uri` `'none'` | Trusted Types not enforced (see gaps) |
 | **E**levation: clickjacking | 1 | `frame-ancestors 'none'` | - |
 | **E**levation: CI/release compromise | 4 | Actions pinned by SHA, per-job least-privilege tokens, zizmor, protected tag + environment (`docs/release-process.md`) | Branch and tag protection settings live in GitHub and are owner-managed |
+
+## Feedback Worker (ADR 0020)
+
+From v0.2.0 the site's Worker runs code on `/api/*` only (`runWorkerFirst`); every other path is
+still served as static assets. The first and only route at launch is `POST /api/feedback`.
+
+**Data flow.** Browser (feedback page) -> `POST /api/feedback` (same origin) -> Worker -> Mailgun
+HTTP API (plain text, tracking off) -> the owner's inbox (`FEEDBACK_TO`). A report holds the kind,
+the message, an optional reply email and, if the visitor leaves "Include these details" ticked,
+app version, user agent, input source, device ids/mappings and calibration ranges. Never input
+traces or results.
+
+**Retention.** The Worker stores nothing and logs no message content or emails. Copies exist only
+in the owner's inbox and in Mailgun's and Cloudflare's own logs under their policies.
+
+**Secrets.** `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `MAILGUN_API_BASE`, `FEEDBACK_TO` live in the GitHub
+`preview` and `production` environment secrets and reach Cloudflare only with each version upload
+(`--secrets-file`, a 0600 temp file removed on exit). Declared with `bindings.secret()`, so `cf`
+refuses an upload without them. The key is only ever sent to `api.mailgun.net` or
+`api.eu.mailgun.net` (`mailConfig` rejects any other base).
+
+| Threat | Mitigation | Residual / owner |
+|---|---|---|
+| Spam or quota abuse | Per-IP (5/60 s) and global (30/60 s) rate limits; hidden honeypot field; 32 KiB body cap counted while streaming; one recipient fixed by config | Limits are approximate and per Cloudflare location (cf 1.1.0 drops `scope`); IPv6 clients can rotate; Mailgun's account quota is the hard ceiling. Add Turnstile if spam appears |
+| Cross-site posting (another page submitting on a visitor's behalf) | `Origin` must equal the request's own origin, else 403; `Content-Type: application/json` required (415), which a cross-site form cannot send without a preflight | - |
+| Header injection into the mail | Reply email must be exactly one plain address (no commas, angle brackets or control characters); subject strips C0/C1 controls and line separators and is capped at 60 code points; parameters sent with `URLSearchParams`; body is plain text, never HTML | - |
+| Using the Worker to mail third parties | `to` is always `FEEDBACK_TO`; the visitor's email is only `Reply-To` | - |
+| Second, unprotected endpoint | `workersDev: false` removes the public `workers.dev` route; preview URLs stay behind Cloudflare Access (ADR 0010) | Preview versions run with the real secrets, so a preview report reaches the owner (intended pre-approval check) |
+| Error detail leaks | Unhandled errors answer a generic 500; API responses carry `no-store`, `nosniff`, `default-src 'none'; frame-ancestors 'none'`, `no-referrer` | - |
 
 ## Optional accounts (ADR 0024): planned threat model
 

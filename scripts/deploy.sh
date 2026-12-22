@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Cloudflare Workers Static Assets deploys with the cf CLI (ADR 0008, ADR 0010). Never builds.
+# Cloudflare Workers deploys with the cf CLI (ADR 0008, ADR 0010, ADR 0020). Never builds.
 #
-#   scripts/deploy.sh [--dry-run] SITE_DIR
+#   scripts/deploy.sh [--dry-run] BUNDLE_DIR
 #       Upload and deploy an extracted, verified release bundle in one step (rollback).
-#   scripts/deploy.sh --preview [--dry-run] SITE_DIR
+#   scripts/deploy.sh --preview [--dry-run] BUNDLE_DIR
 #       Upload the bundle as a new Worker version WITHOUT routing traffic to it. Prints
 #       version_id=, preview_url= and alias_url= (also appended to $GITHUB_OUTPUT when set).
 #       Refuses to upload unless a Cloudflare Access application protects the Worker's
@@ -11,12 +11,21 @@
 #   scripts/deploy.sh --promote VERSION_ID X.Y.Z
 #       Route 100% of traffic to an uploaded version, after checking it is tagged vX.Y.Z.
 #
-# Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (not for --dry-run).
+# Worker bundles (v0.2.0+) hold a cf Build Output in .cloudflare/output/v1 and upload it from the
+# bundle root with --prebuilt (the signed bytes, unchanged) plus a 0600 --secrets-file built from
+# MAILGUN_API_KEY, MAILGUN_DOMAIN, MAILGUN_API_BASE and FEEDBACK_TO (all required except with
+# --dry-run; the file is removed on exit). Assets-only bundles (v0.1.x: index.html at the root)
+# deploy from deploy/assets-only, for rollback.
+# Needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (not for --dry-run). CF_BIN overrides the
+# cf executable (tests).
 set -euo pipefail
+export CF_SEND_TELEMETRY=false DO_NOT_TRACK=1
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 worker=trail-braking-trainer
 api=https://api.cloudflare.com/client/v4
+cf="${CF_BIN:-$root/node_modules/.bin/cf}"
+secrets=""
 
 need_creds() {
   : "${CLOUDFLARE_API_TOKEN:?deploy.sh: CLOUDFLARE_API_TOKEN not set}"
@@ -26,11 +35,27 @@ cfapi() { # path -> JSON result (fails on success=false)
   curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/accounts/$CLOUDFLARE_ACCOUNT_ID/$1" |
     jq -e 'if .success then .result else error("Cloudflare API: \(.errors)") end'
 }
-bundle() { # dir -> absolute dir; exits unless it is a release bundle
-  local d=$1
-  [[ -f $d/index.html && -f $d/build-manifest.json ]] && compgen -G "$d/assets/core-*.wasm" >/dev/null ||
-    { echo "deploy.sh: $d is not a release bundle (index.html, assets/core-*.wasm, build-manifest.json)" >&2; exit 2; }
-  (cd "$d" && pwd)
+bundle() { # dir -> sets site (absolute dir) and kind (worker | assets); exits unless it is a release bundle
+  local d=$1 o=$1/.cloudflare/output/v1/workers/default
+  if [[ -f $d/build-manifest.json && -f $o/bundle/index.js && -f $o/assets/index.html ]] &&
+    compgen -G "$o/assets/assets/core-*.wasm" >/dev/null; then
+    kind=worker
+  elif [[ -f $d/build-manifest.json && -f $d/index.html ]] && compgen -G "$d/assets/core-*.wasm" >/dev/null; then
+    kind=assets
+  else
+    echo "deploy.sh: $d is not a release bundle (build-manifest.json plus a Worker Build Output or index.html, assets/core-*.wasm)" >&2
+    exit 2
+  fi
+  site="$(cd "$d" && pwd)"
+}
+secrets_file() { # -> secrets: a 0600 JSON file (mktemp) with the Worker secrets from the environment
+  local k
+  for k in MAILGUN_API_KEY MAILGUN_DOMAIN MAILGUN_API_BASE FEEDBACK_TO; do
+    [[ -n ${!k:-} ]] || { echo "deploy.sh: $k not set" >&2; exit 1; }
+  done
+  secrets="$(mktemp)"
+  trap 'rm -f "$secrets"' EXIT
+  jq -n '$ENV | {MAILGUN_API_KEY, MAILGUN_DOMAIN, MAILGUN_API_BASE, FEEDBACK_TO}' >"$secrets"
 }
 # Access apps JSON, preview domain, Worker tag -> exit 0 if an app protects the preview URLs:
 # either a self-hosted app on the wildcard domain, or the dashboard's "preview_worker" destination.
@@ -54,20 +79,29 @@ if [[ $mode == promote ]]; then
   need_creds
   tag="$(cfapi "workers/scripts/$worker/versions/$id" | jq -r '.metadata.annotations["workers/tag"] // .annotations["workers/tag"] // empty')"
   [[ $tag == "v$version" ]] || { echo "deploy.sh: version $id is tagged '$tag', expected v$version" >&2; exit 1; }
-  cd "$root/deploy"
-  exec npx --no-install cf workers deployments create --worker "$worker" --strategy percentage \
+  cd "$root/deploy/assets-only" # an API call: no Worker config needs loading
+  exec "$cf" workers deployments create --worker "$worker" --strategy percentage \
     --versions "[{\"version_id\":\"$id\",\"percentage\":100}]"
 fi
 
 dry=()
 if [[ ${1:-} == --dry-run ]]; then dry=(--dry-run); shift; fi
-site="$(bundle "${1:?usage: scripts/deploy.sh [--preview] [--dry-run] SITE_DIR}")"
+bundle "${1:?usage: scripts/deploy.sh [--preview] [--dry-run] BUNDLE_DIR}"
 ((${#dry[@]})) || need_creds
+[[ $kind == worker ]] && ((${#dry[@]} == 0)) && secrets_file # fail before any network call
 version="$(manifest_version "$site")"
-cd "$root/deploy"
+upload=(--tag "v$version")
+[[ -n $secrets ]] && upload+=(--secrets-file "$secrets")
 
 if [[ $mode == deploy ]]; then
-  exec npx --no-install cf deploy "$site" "${dry[@]}" --tag "v$version" --message "release v$version"
+  if [[ $kind == worker ]]; then
+    cd "$site"
+    "$cf" deploy --prebuilt --no-provision "${dry[@]}" "${upload[@]}" --message "release v$version"
+  else
+    cd "$root/deploy/assets-only"
+    "$cf" deploy "$site" "${dry[@]}" "${upload[@]}" --message "release v$version"
+  fi
+  exit
 fi
 
 # --preview
@@ -79,7 +113,14 @@ if ((${#dry[@]} == 0)); then
   access_covers "$(cfapi access/apps)" "$domain" "$tag" ||
     { echo "deploy.sh: no Cloudflare Access application protects $domain; refusing to publish a preview" >&2; exit 1; }
 fi
-out="$(npx --no-install cf workers versions create "$site" "${dry[@]}" --tag "v$version" \
+if [[ $kind == worker ]]; then
+  cd "$site"
+  src=(--prebuilt)
+else
+  cd "$root/deploy/assets-only"
+  src=("$site")
+fi
+out="$("$cf" workers versions create "${src[@]}" "${dry[@]}" "${upload[@]}" \
   --message "release v$version (preview)" --preview-alias "$alias" 2>&1)" || { echo "$out" >&2; exit 1; }
 echo "$out"
 ((${#dry[@]} == 0)) || exit 0

@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Assets-only rollback config (ADR 0020). Used by scripts/deploy.sh only."
+}

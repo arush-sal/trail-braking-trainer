@@ -1,5 +1,10 @@
 {
+  "name": "@tbt/deploy",
   "private": true,
   "type": "module",
-  "description": "Cloudflare Workers Static Assets deploy config (ADR 0008). Used by scripts/deploy.sh only."
+  "description": "Cloudflare Worker build + deploy config (ADR 0008, ADR 0020). `cf build` here bundles apps/api with the built apps/web/dist as its assets; scripts/deploy.sh deploys the signed result.",
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.2.2",
+    "vite": "8.4.2"
+  }
 }

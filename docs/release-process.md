@@ -12,18 +12,24 @@ attested, published as a GitHub Release, and those exact bytes are deployed.
 |---|---|---|
 | `verify-tag` | Tag matches `v[0-9]+.[0-9]+.[0-9]+` (no leading zeros); tag commit is an ancestor of `origin/master` (`git merge-base --is-ancestor`); `apps/web/package.json` `version` equals the tag without `v`. | `contents: read` |
 | `gates` | No caches (setup-go/setup-node/golangci-lint caching off, Trivy DB fetched fresh): `make security setup lint test test-wasm test-e2e`. `test-e2e` is an **additional** gate: the full hook-based Playwright suite runs on an e2e-mode build (`dist-e2e`, test hooks) of the same commit, so it tests a different build from the one released. | `contents: read` |
-| `build` | With `VERSION=X.Y.Z` (= `VITE_APP_VERSION`): `make build` **once** into `apps/web/dist`; `make test-dist` runs the hook-free Playwright gates (smoke, CSP, version, recovery; tests tagged `@hooks` excluded) against **that** directory (`E2E_DIST=dist` webServer, no rebuild, rejects `__tbtTest`); `make package verify-dist` packs that same directory; `make scan-dist` runs blocking Trivy (vuln+secret, HIGH/CRITICAL) on the extracted tarball and `trivy sbom` on the web SBOM. Only then Cosign keyless `sign-blob --bundle` for tarball, both SBOMs and `checksums.txt`, `actions/attest-build-provenance` over `checksums.txt` subjects, `actions/attest-sbom` (web SBOM on the tarball; a separate attestation with a different predicate, not a duplicate of the provenance), then `scripts/verify-release.sh` against the workflow identity. Uploads `dist-release/`. | `contents: read`, `id-token: write`, `attestations: write` |
+| `build` | With `VERSION=X.Y.Z` (= `VITE_APP_VERSION`): `make build` **once** into `apps/web/dist`, then `cf build` in `deploy/` bundles the Worker (`apps/api`) with that directory copied unchanged as its assets into `deploy/.cloudflare/output/v1` (ADR 0020), gated by `scripts/check-build-output.sh`; `make test-dist` runs the hook-free Playwright gates (smoke, CSP, version, recovery; tests tagged `@hooks` excluded) against **that** directory (`E2E_DIST=dist` webServer, no rebuild, rejects `__tbtTest`); `make package verify-dist` packs that Build Output (refusing assets that differ from the tested `apps/web/dist`); `make scan-dist` runs blocking Trivy (vuln+secret, HIGH/CRITICAL) on the extracted tarball and `trivy sbom` on the web SBOM. Only then Cosign keyless `sign-blob --bundle` for tarball, both SBOMs and `checksums.txt`, `actions/attest-build-provenance` over `checksums.txt` subjects, `actions/attest-sbom` (web SBOM on the tarball; a separate attestation with a different predicate, not a duplicate of the provenance), then `scripts/verify-release.sh` against the workflow identity. Uploads `dist-release/`. | `contents: read`, `id-token: write`, `attestations: write` |
 | `release` | Re-checks `checksums.txt`, `gh release create vX.Y.Z` with all files. | `contents: write` |
-| `preview` | Environment `preview` (tags `v*`, no reviewer). Downloads the **Release assets** (not the build artifact, not a rebuild), runs `scripts/verify-release.sh`, extracts, `scripts/deploy.sh --preview` uploads them as a Worker version with **no production traffic** behind Cloudflare Access (ADR 0010). The preview URL is the environment URL and is in the run summary. | `contents: read`, `attestations: read` |
+| `preview` | Environment `preview` (tags `v*`, no reviewer). Downloads the **Release assets** (not the build artifact, not a rebuild), runs `scripts/verify-release.sh`, extracts, `scripts/deploy.sh --preview` uploads them (`--prebuilt`, with the Worker secrets as `--secrets-file`) as a Worker version with **no production traffic** behind Cloudflare Access (ADR 0010). The preview URL is the environment URL and is in the run summary. | `contents: read`, `attestations: read` |
 | `deploy` | Environment `production` (required reviewer: review the preview first). `scripts/deploy.sh --promote <version id> X.Y.Z` checks the version tag and routes 100% of traffic to exactly the previewed version. No upload. | `contents: read` |
 
-`scripts/deploy.sh [--dry-run] <bundle dir>` deploys the verified bundle to
-Cloudflare **Workers Static Assets** with the lockfile-pinned `cf` CLI
-(ADR 0008): assets-only Worker `trail-braking-trainer` (config:
-`deploy/cloudflare.config.ts`), no Worker code, single-page-app fallback,
-custom domain `trail-braking-trainer.aru.sh` (zone `aru.sh`, same account) plus the `workers.dev` route. The Worker version is tagged `vX.Y.Z`. It refuses a
+`scripts/deploy.sh [--dry-run] <bundle dir>` deploys the verified bundle with the
+lockfile-pinned `cf` CLI (ADR 0008, ADR 0020) to the Worker `trail-braking-trainer`
+(config: `deploy/cloudflare.config.ts`): static assets with single-page-app fallback,
+code from `apps/api` on `/api/*` only, custom domain `trail-braking-trainer.aru.sh`
+(zone `aru.sh`, same account), no `workers.dev` route, version preview URLs on. It runs
+`cf ... --prebuilt --no-provision` from the bundle root, so the uploaded Worker script is
+the signed `bundle/index.js` byte for byte, and passes `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`,
+`MAILGUN_API_BASE` and `FEEDBACK_TO` as a 0600 `--secrets-file` (removed on exit; each
+required). Pre-Worker bundles (v0.1.x, `index.html` at the root) deploy assets-only from
+`deploy/assets-only/` for rollback. The Worker version is tagged `vX.Y.Z`. It refuses a
 directory that is not a release bundle and requires `CLOUDFLARE_API_TOKEN` and
-`CLOUDFLARE_ACCOUNT_ID` (except `--dry-run`). `make test-release` dry-runs it.
+`CLOUDFLARE_ACCOUNT_ID` (except `--dry-run`). cf telemetry is off. `make test-release`
+dry-runs both bundle kinds and checks the secrets file with a stub `cf`.
 
 Tests in `smoke`, `csp`, `version` or `recovery` specs that need the e2e
 test hooks (`window.__tbtTest`) must carry `{ tag: '@hooks' }`, or
@@ -32,7 +38,7 @@ test hooks (`window.__tbtTest`) must carry `{ tag: '@hooks' }`, or
 Release files (`dist-release/` locally):
 
 ```text
-trail-braking-trainer_X.Y.Z_web.tar.gz            bundle root trail-braking-trainer_X.Y.Z_web/ + build-manifest.json
+trail-braking-trainer_X.Y.Z_web.tar.gz            bundle root trail-braking-trainer_X.Y.Z_web/: .cloudflare/output/v1/ (Worker + assets) + build-manifest.json
 trail-braking-trainer_X.Y.Z_web.spdx.json         shipped components: production npm deps + Go core module
 trail-braking-trainer_X.Y.Z_source.spdx.json      all npm (incl. dev), Go modules, GitHub Actions
 checksums.txt                                     sha256 of the three files above
@@ -83,7 +89,9 @@ verify`) are supported; no plan upgrade is needed.
    self-review" off while there is a single maintainer); deployment branches
    and tags limited to tags `v*` and branch `master` (for `rollback.yml`).
 4. **Environment secrets** on `preview` and `production` only (never repository-wide, never
-   to fork PR jobs): `CLOUDFLARE_API_TOKEN` (minimum: Account > Workers Scripts: Edit; Zone aru.sh > Workers Routes: Edit + DNS: Edit for the custom domain; Account > Access: Apps and Policies: Read for the fail-closed preview check),
+   to fork PR jobs): `MAILGUN_API_KEY` (key scoped to the app-mail sending subdomain),
+   `MAILGUN_DOMAIN` (that subdomain), `MAILGUN_API_BASE` (`https://api.mailgun.net` or
+   `https://api.eu.mailgun.net`), `FEEDBACK_TO` (the owner's inbox), and `CLOUDFLARE_API_TOKEN` (minimum: Account > Workers Scripts: Edit; Zone aru.sh > Workers Routes: Edit + DNS: Edit for the custom domain; Account > Access: Apps and Policies: Read for the fail-closed preview check),
    `CLOUDFLARE_ACCOUNT_ID`.
 5. Actions settings: workflow `GITHUB_TOKEN` default read-only; Actions may not
    create or approve PRs; immutable releases enabled if available.
