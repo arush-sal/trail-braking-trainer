@@ -3,6 +3,7 @@
 import type { Env } from './env';
 import { handleMe, handleSignout } from './auth/account';
 import { accountRoute } from './auth/gate';
+import { handleDevices, handleRelay } from './auth/relay';
 import { handleFeedback } from './feedback/feedback';
 
 export type Handler = (req: Request, env: Env) => Promise<Response>;
@@ -13,4 +14,6 @@ export const routes: Route[] = [
   // Optional accounts (ADR 0024): every entry goes through accountRoute (ACCOUNTS_MODE + origin gate).
   { path: '/api/me', methods: ['GET'], handler: accountRoute(handleMe) },
   { path: '/api/auth/signout', methods: ['POST'], handler: accountRoute(handleSignout) },
+  { path: '/api/devices', methods: ['GET'], handler: accountRoute(handleDevices) },
+  { path: '/api/relay', methods: ['GET'], handler: accountRoute(handleRelay) },
 ];
