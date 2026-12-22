@@ -218,7 +218,7 @@ export function createServices(o: ServicesOptions = {}) {
   const owned = (i: number) => padNav && sheetOpen() && !learningPad() && SHEET_BUTTONS.includes(i) && (i === B_BUTTON || !learningKey());
   const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const nav = createPadNav({
-    go: (d) => { const r = NAV_ROUTES[NAV_ROUTES.findIndex((x) => x.path === toPath(location.pathname)) + d]; if (r) navigate(r.path); },
+    go: (d) => { const i = NAV_ROUTES.findIndex((x) => x.path === toPath(location.pathname)); const r = i < 0 ? undefined : NAV_ROUTES[i + d]; if (r) navigate(r.path); }, // off-nav views (Feedback): L1/R1 do nothing
     scroll: scrollPage,
     focus: (d) => moveFocus(d, !reduced()),
     press: pressFocused,

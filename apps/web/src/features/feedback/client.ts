@@ -27,7 +27,10 @@ const fail = (reason: keyof typeof MESSAGES): SubmitResult => ({ ok: false, reas
 export async function submitFeedback(p: FeedbackPayload, fetchImpl: typeof fetch = fetch): Promise<SubmitResult> {
   let res: Response;
   try {
-    res = await fetchImpl('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) });
+    res = await fetchImpl('/api/feedback', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p),
+      signal: AbortSignal.timeout(20_000), // a stalled network ends as 'network', not an endless "Sending..."
+    });
   } catch {
     return fail('network');
   }

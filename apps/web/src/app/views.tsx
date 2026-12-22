@@ -6,17 +6,17 @@ import { LED_ZONES, ledStates, type Values } from '../features/train/live';
 import type { Snapshot } from '../wasm/sessionBridge';
 
 /** A real link (works in a new tab / without JS) that navigates client-side on a plain click. */
-export function Link({ to, children, current, className, label, onNavigate }: {
-  to: Path; children: ReactNode; current?: boolean; className?: string; label?: string; onNavigate?: () => void;
+export function Link({ to, search = '', children, current, className, label, onNavigate }: {
+  to: Path; search?: string; children: ReactNode; current?: boolean; className?: string; label?: string; onNavigate?: () => void;
 }) {
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     onNavigate?.();
-    navigate(to);
+    navigate(to, search);
   };
   return (
-    <a href={href(to)} onClick={onClick} aria-current={current ? 'page' : undefined} className={className} aria-label={label}>
+    <a href={href(to) + search} onClick={onClick} aria-current={current ? 'page' : undefined} className={className} aria-label={label}>
       {children}
     </a>
   );

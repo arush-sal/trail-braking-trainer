@@ -16,7 +16,6 @@ import { DeviceList, GamepadAlerts } from './gamepad';
 import { stepsDone, type SourceKind } from './summaries';
 import { useCurrentStep } from './useCurrentStep';
 import type { GamepadState } from './useGamepad';
-import { navigate } from '../../app/route';
 
 const NAME: Record<Axis, string> = { brake: 'Brake', steering: 'Steering', throttle: 'Throttle' };
 const SOURCES: { value: 'gamepad' | 'gt7'; name: string; sub: string; tag: string }[] = [
@@ -189,10 +188,7 @@ export function DeviceView(p: DeviceViewProps) {
       <p className="setline dvhint"><span className="setline__text">Keys, voice and speech are in Settings</span>
         <Button variant="outline" onClick={p.onOpenSettings}>Open Settings</Button></p>
       <p className="setline dvhint"><span className="setline__text">Tell us how your wheel, pedals or controller work here</span>
-        <a className="btn btn--outline" href="/feedback?kind=hardware" onClick={(e) => {
-          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-          e.preventDefault(); navigate('/feedback', '?kind=hardware');
-        }}>Report this device</a></p>
+        <Link to="/feedback" search="?kind=hardware" className="btn btn--outline">Report this device</Link></p>
     </div>
   );
 }

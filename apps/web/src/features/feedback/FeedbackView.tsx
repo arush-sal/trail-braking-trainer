@@ -14,26 +14,32 @@ const KINDS: { value: Kind; label: string }[] = [
 ];
 const codePoints = (s: string) => [...s].length;
 
-export function FeedbackView({ details, initialKind = 'bug', submit = submitFeedback }: {
+export function FeedbackView({ details, initialKind, submit = submitFeedback }: {
   details: FeedbackDetails | null;
+  /** From a `?kind=` link. Undefined leaves the visitor's choice alone. */
   initialKind?: Kind;
   submit?: (p: FeedbackPayload) => Promise<SubmitResult>;
 }) {
   const id = useId();
-  const [kind, setKind] = useState<Kind>(initialKind);
+  const [kind, setKind] = useState<Kind>(initialKind ?? 'bug');
   // The view stays mounted; a later link such as "Report this device" changes only the kind, never
   // the typed text (state adjusted during render, React's pattern for a prop change).
   const [lastInitial, setLastInitial] = useState(initialKind);
-  if (initialKind !== lastInitial) { setLastInitial(initialKind); setKind(initialKind); }
+  if (initialKind !== lastInitial) {
+    setLastInitial(initialKind);
+    if (initialKind) setKind(initialKind);
+  }
   const [message, setMessage] = useState('');
   const [email, setEmail] = useState('');
   const [include, setInclude] = useState(true);
-  const [website, setWebsite] = useState(''); // honeypot: people never see or fill it
+  const [website, setWebsite] = useState(''); // honeypot: inert, so people never reach or fill it
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState<SubmitResult | null>(null);
+  const [copy, setCopy] = useState('');
   const count = codePoints(message);
-  const canSend = !sending && message.trim() !== '' && count <= MAX;
+  const ready = message.trim() !== '' && count <= MAX;
   const detailsText = details ? formatDetails(details) : '';
+  const edit = (set: (v: string) => void) => (v: string) => { set(v); if (result?.ok) setResult(null); };
 
   const payload = (): FeedbackPayload => ({
     kind,
@@ -51,13 +57,27 @@ export function FeedbackView({ details, initialKind = 'bug', submit = submitFeed
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSend) return;
+    if (sending || !ready) return;
+    const sent = payload();
     setSending(true);
     setResult(null);
-    const r = await submit(payload());
+    setCopy('');
+    const r = await submit(sent);
     setSending(false);
     setResult(r);
-    if (r.ok) { setMessage(''); setEmail(''); }
+    if (r.ok) { // clear only what was sent: text typed while sending stays
+      setMessage((m) => (m === sent.message ? '' : m));
+      setEmail((v) => (v.trim() === (sent.email ?? '') ? '' : v));
+    }
+  };
+  const onCopy = async () => {
+    try {
+      if (!navigator.clipboard) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(reportText());
+      setCopy('Copied.');
+    } catch {
+      setCopy('Could not copy. Select your text above and copy it.');
+    }
   };
 
   return (
@@ -67,12 +87,12 @@ export function FeedbackView({ details, initialKind = 'bug', submit = submitFeed
       <div className="field">
         <label className="label" htmlFor={`${id}-msg`}>Message</label>
         <textarea id={`${id}-msg`} className="input feedback__msg" rows={7} value={message}
-          onChange={(e) => setMessage(e.target.value)} aria-describedby={`${id}-count`} />
+          onChange={(e) => edit(setMessage)(e.target.value)} aria-describedby={`${id}-count`} />
         <span id={`${id}-count`} className={`hint tnum${count > MAX ? ' feedback__over' : ''}`}>{count} / {MAX}</span>
       </div>
       <div className="field">
         <label className="label" htmlFor={`${id}-email`}>Reply email (optional)</label>
-        <input id={`${id}-email`} className="input" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input id={`${id}-email`} className="input" type="email" autoComplete="email" value={email} onChange={(e) => edit(setEmail)(e.target.value)} />
       </div>
       {details && (
         <div className="field">
@@ -82,16 +102,17 @@ export function FeedbackView({ details, initialKind = 'bug', submit = submitFeed
           <pre className={`feedback__details${include ? '' : ' is-off'}`}>{detailsText}</pre>
         </div>
       )}
-      <div className="feedback__hp" aria-hidden="true">
+      <div className="feedback__hp" aria-hidden="true" inert>
         <label>Website <input name="website" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label>
       </div>
       <p className="hint">Sent to the developer's inbox by email (Mailgun). Nothing is stored on this site. Your email is used only to reply.</p>
       <div className="feedback__actions">
-        <Button type="submit" disabled={!canSend}>{sending ? 'Sending...' : 'Send'}</Button>
-        {result && !result.ok && <Button variant="outline" onClick={() => void navigator.clipboard?.writeText(reportText())}>Copy report</Button>}
+        <Button type="submit" aria-disabled={sending || !ready}>{sending ? 'Sending...' : 'Send'}</Button>
+        {result && !result.ok && <Button variant="outline" onClick={() => void onCopy()}>Copy report</Button>}
+        {copy && <span className="hint">{copy}</span>}
       </div>
-      {result?.ok && <p role="status" className="feedback__ok">Thanks. Your report was sent.</p>}
-      {result && !result.ok && <p role="alert" className="feedback__err">{result.message}</p>}
+      <p role="status" className="feedback__ok">{result?.ok ? 'Thanks. Your report was sent.' : ''}</p>
+      <p role="alert" className="feedback__err">{result && !result.ok ? result.message : ''}</p>
     </form>
   );
 }

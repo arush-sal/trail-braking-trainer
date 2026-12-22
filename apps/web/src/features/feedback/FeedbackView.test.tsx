@@ -32,16 +32,16 @@ describe('FeedbackView', () => {
     render(<FeedbackView details={details} submit={submitWith({ ok: true })} />);
     type(message(), '\u{1F600}'.repeat(4000));
     expect(screen.getByText('4000 / 4000')).toBeTruthy();
-    expect((send() as HTMLButtonElement).disabled).toBe(false);
+    expect(send().getAttribute('aria-disabled')).toBe('false');
     type(message(), '\u{1F600}'.repeat(4001));
-    expect((send() as HTMLButtonElement).disabled).toBe(true);
+    expect(send().getAttribute('aria-disabled')).toBe('true');
   });
 
   it('cannot send an empty message', () => {
     render(<FeedbackView details={details} submit={submitWith({ ok: true })} />);
-    expect((send() as HTMLButtonElement).disabled).toBe(true);
+    expect(send().getAttribute('aria-disabled')).toBe('true');
     type(message(), '   ');
-    expect((send() as HTMLButtonElement).disabled).toBe(true);
+    expect(send().getAttribute('aria-disabled')).toBe('true');
   });
 
   it('sends the payload with details, and without them when unticked', async () => {
@@ -97,5 +97,68 @@ describe('FeedbackView', () => {
     expect(hp.tabIndex).toBe(-1);
     expect(hp.autocomplete).toBe('off');
     expect(hp.closest('[aria-hidden="true"]')).toBeTruthy();
+  });
+});
+
+describe('FeedbackView review fixes', () => {
+  it('success clears only what was sent, not text typed while sending', async () => {
+    let resolve!: (r: SubmitResult) => void;
+    const submit = vi.fn<(p: FeedbackPayload) => Promise<SubmitResult>>(() => new Promise((r) => { resolve = r; }));
+    render(<FeedbackView details={null} submit={submit} />);
+    type(message(), 'First');
+    await act(async () => { fireEvent.click(send()); });
+    type(message(), 'First, and a second thought');
+    await act(async () => { resolve({ ok: true }); });
+    expect(message().value).toBe('First, and a second thought');
+  });
+
+  it('keeps Send focusable while sending (aria-disabled, not disabled)', async () => {
+    let resolve!: (r: SubmitResult) => void;
+    render(<FeedbackView details={null} submit={() => new Promise((r) => { resolve = r; })} />);
+    type(message(), 'x');
+    await act(async () => { fireEvent.click(send()); });
+    const b = screen.getByRole('button', { name: 'Sending...' }) as HTMLButtonElement;
+    expect(b.disabled).toBe(false);
+    expect(b.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => { resolve({ ok: true }); });
+  });
+
+  it('keeps the status region mounted and clears the confirmation when a new draft starts', async () => {
+    render(<FeedbackView details={null} submit={submitWith({ ok: true })} />);
+    expect(screen.getByRole('status').textContent).toBe('');
+    type(message(), 'One');
+    await act(async () => { fireEvent.click(send()); });
+    expect(screen.getByRole('status').textContent).toBe('Thanks. Your report was sent.');
+    type(message(), 'Two');
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('makes the honeypot inert, so keyboard, controller and AT never reach it', () => {
+    const { container } = render(<FeedbackView details={null} submit={submitWith({ ok: true })} />);
+    expect(container.querySelector('input[name="website"]')!.closest('[inert]')).toBeTruthy();
+  });
+
+  it('keeps the chosen kind when the initial kind goes away', () => {
+    const { rerender } = render(<FeedbackView details={null} initialKind="hardware" submit={submitWith({ ok: true })} />);
+    rerender(<FeedbackView details={null} initialKind={undefined} submit={submitWith({ ok: true })} />);
+    expect((screen.getByRole('radio', { name: 'Hardware report' }) as HTMLInputElement).checked).toBe(true);
+    rerender(<FeedbackView details={null} initialKind="idea" submit={submitWith({ ok: true })} />);
+    expect((screen.getByRole('radio', { name: 'Idea' }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('says whether Copy report worked', async () => {
+    const fail: SubmitResult = { ok: false, reason: 'server', message: 'x' };
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn(async () => { throw new Error('denied'); }) }, configurable: true });
+    render(<FeedbackView details={null} submit={submitWith(fail)} />);
+    type(message(), 'Keep me');
+    await act(async () => { fireEvent.click(send()); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy report' })); });
+    expect(screen.getByText('Could not copy. Select your text above and copy it.')).toBeTruthy();
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn(async () => {}) }, configurable: true });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy report' })); });
+    expect(screen.getByText('Copied.')).toBeTruthy();
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy report' })); });
+    expect(screen.getByText('Could not copy. Select your text above and copy it.')).toBeTruthy();
   });
 });

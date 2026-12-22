@@ -14,6 +14,7 @@ describe('submitFeedback', () => {
     expect(init.method).toBe('POST');
     expect(new Headers(init.headers).get('content-type')).toBe('application/json');
     expect(JSON.parse(init.body)).toEqual(payload);
+    expect(init.signal).toBeInstanceOf(AbortSignal); // a stalled network ends in an error, not a spinner
   });
 
   it.each([

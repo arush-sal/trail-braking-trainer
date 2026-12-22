@@ -199,7 +199,7 @@ it('details over 8192 bytes -> 400', ...);
 
 **Files:**
 - Create: `apps/web/src/features/feedback/details.ts`, `client.ts`, `FeedbackView.tsx`, `feedback.css`
-- Modify: `apps/web/src/app/route.ts` (add `{ path: '/feedback', label: 'Feedback', nav: false }`; header nav and menu render only entries without `nav: false`), `apps/web/src/app/App.tsx` (new `View at="/feedback"`; footer links Feedback, GitHub, Licence, Privacy -> `/guide#privacy`), `apps/web/src/features/device/DeviceView.tsx` (link `Report how this device works` -> `/feedback?kind=hardware`)
+- Modify: `apps/web/src/app/route.ts` (add `{ path: '/feedback', label: 'Feedback', nav: false }`; header nav and menu render only entries without `nav: false`), `apps/web/src/app/App.tsx` (new `View at="/feedback"`; footer links Feedback, GitHub, Licence, Privacy -> `/guide#privacy`), `apps/web/src/features/device/DeviceView.tsx` (link `Report this device` -> `/feedback?kind=hardware`)
 - Test: `details.test.ts`, `client.test.ts`, `FeedbackView.test.tsx`, `tests/e2e/feedback.spec.ts`
 
 **Interfaces:**
