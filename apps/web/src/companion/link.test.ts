@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ATTEMPT_TIMEOUT_MS, BACKOFF_MS, UNREACHABLE_MS, createLink, type LinkState, type SignalMsg, type SignalTransport } from './link';
+import { ATTEMPT_TIMEOUT_MS, BACKOFF_MS, CHECK_WAIT_MS, RECHECK_MS, UNREACHABLE_MS, createLink, type LinkState, type SignalMsg, type SignalTransport } from './link';
 import { FRAME_MAX_BYTES, HIGH_WATER } from './framing';
 import { PROTOCOL, type BrowserMessage, type PhoneMessage } from './protocol';
 
@@ -66,8 +66,12 @@ class FakePC {
   added: RTCIceCandidateInit[] = [];
   closed = false;
   stats: Record<string, unknown>[] = [];
+  /** getStats waits for this when set (a slow or hanging getStats). */
+  statsGate: Promise<void> | null = null;
+  sctp = { transport: { iceTransport: { onselectedcandidatepairchange: null as (() => void) | null } } };
   constructor(readonly config?: RTCConfiguration) {
     FakePC.all.push(this);
+    this.selectRemote(''); // default: the remote address is hidden (mDNS / prflx), as the phone side sees it
   }
   createDataChannel(label: string, init?: RTCDataChannelInit) {
     const c = new FakeDC(label, init);
@@ -79,7 +83,15 @@ class FakePC {
   async setLocalDescription(d: RTCSessionDescriptionInit) { this.localDescription = d; }
   async setRemoteDescription(d: RTCSessionDescriptionInit) { this.remoteDescription = d; }
   async addIceCandidate(c: RTCIceCandidateInit) { this.added.push(c); }
-  async getStats() { return new Map(this.stats.map((s) => [s.id as string, s])); }
+  async getStats() {
+    if (this.statsGate) await this.statsGate;
+    return new Map(this.stats.map((s) => [s.id as string, s]));
+  }
+  /** The browser picked another pair (RTCIceTransport selectedcandidatepairchange). */
+  pairChanged(address: string) {
+    this.selectRemote(address);
+    this.sctp.transport.iceTransport.onselectedcandidatepairchange?.();
+  }
   close() {
     this.closed = true;
     this.connectionState = 'closed';
@@ -261,24 +273,89 @@ describe('LAN enforcement', () => {
     expect(pcs()[0]!.added.map((c) => c.candidate)).toEqual([cand('10.0.0.3')]);
   });
 
-  it('closes when the selected pair has a visible non-LAN remote address', async () => {
-    const { browser, phone, phonePc, browserPc } = await pair();
+  it('closes on a visible non-LAN selected pair before ever opening or dispatching', async () => {
+    const { browser, phone, browserPc, fromPhone } = await pair();
+    const seen = states(browser);
     browserPc.selectRemote('81.2.69.160');
-    phonePc.selectRemote(''); // hidden: no verdict
     await connect();
+    phone.send(command);
     await tick();
     expect(browserPc.closed).toBe(true);
-    expect(browser.state).toBe('idle');
+    expect(seen).toEqual(['idle']);
+    expect(fromPhone).toEqual([]);
     expect(phone.state).toBe('connecting'); // the phone sees its channel close and reconnects
   });
 
-  it('stays open when the selected remote address is LAN or hidden', async () => {
+  it('holds open and all app-message dispatch until the first selected-pair check resolves', async () => {
+    const { browser, phone, browserPc, fromPhone } = await pair();
+    let release = () => {};
+    browserPc.statsGate = new Promise((r) => (release = r));
+    browserPc.selectRemote('192.168.240.112');
+    await connect();
+    expect(phone.state).toBe('open'); // hidden address on the phone side: not blocked
+    expect(phone.lanVerified).toBe(false);
+    expect(phone.send(command)).toBe(true);
+    await tick(CHECK_WAIT_MS / 2);
+    expect(browser.state).toBe('connecting');
+    expect(browser.send(snapshot)).toBe(false);
+    expect(fromPhone).toEqual([]);
+    release();
+    await tick();
+    expect(browser.state).toBe('open');
+    expect(browser.lanVerified).toBe(true);
+    expect(fromPhone).toEqual([command]); // held, then delivered in order
+  });
+
+  it('proceeds unverified when no pair is selected within 2 s', async () => {
+    const { browser, browserPc } = await pair();
+    browserPc.stats = [];
+    await connect();
+    await tick(CHECK_WAIT_MS - 1);
+    expect(browser.state).toBe('connecting');
+    await tick(1);
+    expect(browser.state).toBe('open');
+    expect(browser.lanVerified).toBe(false);
+  });
+
+  it('proceeds unverified when getStats hangs past 2 s', async () => {
+    const { browser, browserPc } = await pair();
+    browserPc.statsGate = new Promise(() => {});
+    await connect();
+    await tick(CHECK_WAIT_MS);
+    expect(browser.state).toBe('open');
+    expect(browser.lanVerified).toBe(false);
+  });
+
+  it('opens with lanVerified false when the remote address is hidden, true when it is LAN', async () => {
+    const { browser, phone, browserPc } = await pair();
+    browserPc.selectRemote('192.168.240.112');
+    await connect();
+    expect(browser.state).toBe('open');
+    expect(browser.lanVerified).toBe(true);
+    expect(phone.state).toBe('open');
+    expect(phone.lanVerified).toBe(false);
+  });
+
+  it('closes when a later selected-pair change is not LAN', async () => {
     const { browser, browserPc } = await pair();
     browserPc.selectRemote('192.168.240.112');
     await connect();
+    browserPc.pairChanged('203.0.113.50');
     await tick();
+    expect(browserPc.closed).toBe(true);
+    expect(browser.state).toBe('idle');
+    expect(browser.lanVerified).toBe(false);
+  });
+
+  it('re-checks the selected pair every 30 s while open', async () => {
+    const { browser, browserPc } = await pair();
+    browserPc.selectRemote('192.168.240.112');
+    await connect();
+    browserPc.selectRemote('2001:db8::7'); // changed without an event (no RTCIceTransport support)
+    await tick(RECHECK_MS - 1);
     expect(browser.state).toBe('open');
-    expect(browserPc.closed).toBe(false);
+    await tick(1);
+    expect(browser.state).toBe('idle');
   });
 
   it('ignores malformed and stale signaling', async () => {

@@ -3,6 +3,13 @@
 // both directions, the selected pair checked once after connect, messages framed (framing.ts) and
 // validated (protocol.ts). The phone offers and reconnects; the browser answers. There is never a
 // cloud fallback: signaling (SDP, candidates) goes through the injected relay transport, data never does.
+//
+// Selected-pair check: the link stays 'connecting' (no app message is dispatched or sent) until the first
+// check resolves, at most CHECK_WAIT_MS; it re-runs on RTCIceTransport selectedcandidatepairchange and every
+// RECHECK_MS, and a visible non-LAN remote address closes the link at once. A hidden address (remote mDNS
+// or peer-reflexive) does not block; lanVerified stays false. The browser side is the enforcing side: it is
+// the data authority (session, results, history) and usually sees the phone's address, while the phone
+// side usually sees only a hidden one (Phase 1 spike).
 import { filterCandidate, filterSdp, isLanAddress, selectedRemoteAddress, type LanOptions } from './candidates';
 import { createReassembler, createSender, type Reassembler, type Sender } from './framing';
 import { PROTOCOL, PROTOCOL_VERSION, parseBrowserMessage, parsePhoneMessage, type BrowserMessage, type Hello, type Incompatible, type PhoneMessage, type Side } from './protocol';
@@ -13,8 +20,14 @@ export const BACKOFF_MS = [1000, 2000, 5000, 10_000];
 export const ATTEMPT_TIMEOUT_MS = 10_000;
 /** Phone: no open link for this long -> state 'failed' ("Can't reach your PC on this network"); retries continue. */
 export const UNREACHABLE_MS = 15_000;
+/** Longest wait for a selected pair before opening unverified (lanVerified false). */
+export const CHECK_WAIT_MS = 2000;
+/** Selected-pair re-check period while connected. */
+export const RECHECK_MS = 30_000;
+const CHECK_POLL_MS = 250;
 const MAX_SDP = 16 * 1024; // the relay's per-message cap
 const MAX_PENDING = 64;
+const MAX_HELD = 64; // app messages received while the first check runs
 
 /** Relay payloads. epoch numbers the phone's attempts, so late signals of an old attempt are ignored. */
 export type SignalMsg =
@@ -31,7 +44,7 @@ export type SignalTransport = {
 
 /**
  * idle: browser waiting for an offer. connecting: an attempt is in progress or waiting for its retry.
- * open: channel open and hello exchanged. failed: phone only, no open link for UNREACHABLE_MS (retries
+ * open: channel open, hello exchanged and the first selected-pair check resolved. failed: phone only, no open link for UNREACHABLE_MS (retries
  * continue). closed: terminal (close(), or the phone met another protocol major).
  */
 export type LinkState = 'idle' | 'connecting' | 'open' | 'closed' | 'failed';
@@ -53,6 +66,8 @@ export type Link<R extends Side> = {
   readonly state: LinkState;
   /** The peer's protocol major after a mismatch (UI: "Update the app" / "Reload the site"); null otherwise. */
   readonly incompatible: number | null;
+  /** The last selected-pair check saw a LAN remote address. False when hidden (mDNS/prflx) or unknown. */
+  readonly lanVerified: boolean;
   /** False unless open, or when the message is over the 8 MB framing cap. */
   send(m: Out<R>): boolean;
   onMessage(cb: (m: In<R>) => void): () => void;
@@ -83,6 +98,10 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
   let epoch = 0;
   let pending: RTCIceCandidateInit[] = [];
   let greeted = false;
+  let checked = false;
+  let lanVerified = false;
+  let held: In<R>[] = [];
+  let recheckTimer: ReturnType<typeof setInterval> | undefined;
   let retries = 0;
   let incompatible: number | null = null;
   const timers: Record<'attempt' | 'retry' | 'unreachable', ReturnType<typeof setTimeout> | undefined> = { attempt: undefined, retry: undefined, unreachable: undefined };
@@ -98,6 +117,7 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
 
   function teardown() {
     stop('attempt');
+    clearInterval(recheckTimer);
     sender?.clear();
     rx?.clear();
     sender = rx = null;
@@ -106,12 +126,15 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
       dc.close();
     }
     if (pc) {
+      const ice = pc.sctp?.transport?.iceTransport;
+      if (ice) ice.onselectedcandidatepairchange = null;
       pc.onicecandidate = pc.ondatachannel = pc.onconnectionstatechange = null;
       pc.close();
     }
     dc = pc = null;
     pending = [];
-    greeted = false;
+    held = [];
+    greeted = checked = lanVerified = false;
   }
 
   function shutdown() {
@@ -175,17 +198,65 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
     sender = createSender(ch, lost);
     rx = createReassembler({ onMessage: receive });
     sender.send(JSON.stringify({ type: 'hello', protocol: PROTOCOL_VERSION, side: o.role, appVersion: o.appVersion } satisfies Hello));
-    if (pc) void checkPair(pc);
+    const p = pc;
+    if (!p) return;
+    firstCheck(p);
+    const ice = p.sctp?.transport?.iceTransport;
+    if (ice) ice.onselectedcandidatepairchange = () => void recheck(p);
+    recheckTimer = setInterval(() => void recheck(p), RECHECK_MS);
   }
 
-  /** Selected-pair check (once): close if the remote address is visible and not LAN. */
-  async function checkPair(p: RTCPeerConnection) {
+  type Verdict = 'lan' | 'hidden' | 'none' | 'bad';
+  async function inspect(p: RTCPeerConnection): Promise<Verdict> {
+    let addr: string | null = null;
     try {
-      const addr = selectedRemoteAddress(await p.getStats());
-      if (pc === p && addr && !isLanAddress(addr, o.lan)) lost(); // '' = hidden, null = none
+      addr = selectedRemoteAddress(await p.getStats());
     } catch {
-      // No stats: the candidate filter plus iceServers: [] remains the control.
+      // no stats: treated as no selected pair
     }
+    return addr === null ? 'none' : addr === '' ? 'hidden' : isLanAddress(addr, o.lan) ? 'lan' : 'bad';
+  }
+
+  /** Polls for the selected pair; opening waits for the verdict, or CHECK_WAIT_MS without one. */
+  function firstCheck(p: RTCPeerConnection) {
+    let done = false;
+    const finish = (v: Verdict) => {
+      if (done || pc !== p) return;
+      done = true;
+      clearTimeout(deadline);
+      if (v === 'bad') return lost();
+      lanVerified = v === 'lan';
+      checked = true;
+      maybeOpen();
+    };
+    const deadline = setTimeout(() => finish('none'), CHECK_WAIT_MS);
+    void (async () => {
+      while (!done && pc === p) {
+        const v = await inspect(p);
+        if (v !== 'none') return finish(v);
+        await new Promise((r) => setTimeout(r, CHECK_POLL_MS));
+      }
+    })();
+  }
+
+  async function recheck(p: RTCPeerConnection) {
+    const v = await inspect(p);
+    if (pc !== p) return;
+    if (v === 'bad') return lost();
+    if (v !== 'none') lanVerified = v === 'lan';
+  }
+
+  /** Open once the peer said hello and the first pair check resolved; deliver what arrived meanwhile. */
+  function maybeOpen() {
+    if (!greeted || !checked || state === 'open' || state === 'closed') return;
+    retries = 0;
+    incompatible = null;
+    stop('attempt');
+    stop('unreachable');
+    set('open');
+    const q = held;
+    held = [];
+    for (const m of q) if ((state as LinkState) === 'open') msgSubs.forEach((f) => f(m)); // a subscriber may close()
   }
 
   function receive(text: string) {
@@ -202,13 +273,11 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
       if (greeted) return;
       if (m.protocol !== PROTOCOL_VERSION) return mismatch(m.protocol, true);
       greeted = true;
-      retries = 0;
-      incompatible = null;
-      stop('attempt');
-      stop('unreachable');
-      return set('open');
+      return maybeOpen();
     }
-    if (greeted) msgSubs.forEach((f) => f(m));
+    if (!greeted) return;
+    if (state === 'open') msgSubs.forEach((f) => f(m));
+    else if (held.length < MAX_HELD) held.push(m);
   }
 
   /** Another protocol major: tell the peer (best effort; it also sees our hello) and stop. */
@@ -314,6 +383,9 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
     },
     get incompatible() {
       return incompatible;
+    },
+    get lanVerified() {
+      return lanVerified;
     },
     send: (m) => state === 'open' && sender !== null && sender.send(JSON.stringify(m)),
     onMessage(cb) {

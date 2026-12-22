@@ -173,7 +173,10 @@ schema in `tests/contracts/companion/v1/`). `framing.ts` caps frames at
 16 KB, chunks bigger messages, reassembles up to 8 MB and applies
 backpressure. `candidates.ts` filters candidates and SDP to LAN addresses and
 checks the selected pair. `link.ts` is the shared WebRTC link: the phone
-offers and reconnects, the browser answers. They are covered by unit tests
+offers and reconnects, the browser answers. The link opens only after the
+first selected-pair check and closes on a visible non-LAN address; the browser
+side enforces this (it holds the data and usually sees the phone's address),
+and `lanVerified` says whether a LAN address was actually seen. They are covered by unit tests
 with a fake RTCPeerConnection only.
 
 ## Optional accounts API (ADR 0024)
