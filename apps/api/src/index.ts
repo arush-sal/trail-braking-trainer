@@ -1,6 +1,7 @@
 // Worker entry for trail-braking-trainer (ADR 0020). Files that exist are served as static assets
 // without running this code. It handles /api/* and requests that match no file: page paths get the
 // site's index.html, and a missing /assets/* file gets an uncached 404.
+import { runRetention } from './auth/retention';
 import type { Env } from './env';
 import { API_HEADERS, apiJson } from './http';
 import { routes, type Route } from './routes';
@@ -35,5 +36,9 @@ export async function handle(req: Request, env: Env, table: readonly Route[]): P
 export default {
   fetch(req: Request, env: Env): Promise<Response> {
     return handle(req, env, routes);
+  },
+  /** Daily cron trigger: account retention and pruning (ADR 0024). */
+  scheduled(_event: unknown, env: Env, ctx: { waitUntil(p: Promise<unknown>): void }): void {
+    ctx.waitUntil(runRetention(env, Date.now()));
   },
 };
