@@ -33,6 +33,12 @@ export async function startD1(): Promise<TestD1> {
     }),
   );
   const db = (await mf.getD1Database('DB')) as unknown as D1Database;
+  await migrate(db);
+  return { db, close: () => mf.dispose() };
+}
+
+/** Applies every migration, in order. */
+export async function migrate(db: D1Database): Promise<void> {
   const files = readdirSync(MIGRATIONS_DIR)
     .filter((name) => name.endsWith('.sql'))
     .sort();
@@ -40,5 +46,4 @@ export async function startD1(): Promise<TestD1> {
     const statements = migrationStatements(readFileSync(MIGRATIONS_DIR + file, 'utf8'));
     await db.batch(statements.map((s) => db.prepare(s)));
   }
-  return { db, close: () => mf.dispose() };
 }
