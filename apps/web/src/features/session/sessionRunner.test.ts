@@ -195,6 +195,53 @@ describe('sessionRunner source loss', () => {
     expect(s.texts()).toContain('Input source restored.');
   });
 
+  it.each(['COUNTDOWN', 'REST', 'PAUSED'] as const)('%s: after the page itself froze, the next reading decides, not the silence of the freeze', (state) => {
+    const s = setup();
+    const at = (t: number) => { s.setNow(t); s.step([], { ...active, state }); };
+    s.runner.pushFrame(frame(1000));
+    at(1000);
+    at(1900); // 900 ms without a turn: nothing could be read either
+    expect(s.commands).toEqual([]);
+    s.runner.pushFrame(frame(1910, {}, false, true));
+    at(1916);
+    expect(s.commands).toEqual([]);
+    // The device is really gone: said on the step after the freeze.
+    at(2900);
+    expect(s.commands).toEqual([]);
+    at(2916);
+    expect(s.commands).toEqual(['sourceLost']);
+  });
+
+  it('a second freeze right after a good reading is excused like the first', () => {
+    const s = setup();
+    const at = (t: number) => { s.setNow(t); s.step([], { ...active, state: 'PAUSED' }); };
+    s.runner.pushFrame(frame(1000));
+    at(1000);
+    at(1900);
+    s.runner.pushFrame(frame(1910, {}, false, true)); // read, but the page freezes again before the next step
+    at(2500);
+    expect(s.commands).toEqual([]);
+    at(2516);
+    expect(s.commands).toEqual(['sourceLost']);
+  });
+
+  it('a device reported missing right after a freeze is lost at once', () => {
+    const s = setup();
+    s.runner.pushFrame(frame(1000));
+    s.step([], active);
+    s.setNow(1900);
+    s.runner.pushFrame(frame(1900, { brake: null }));
+    s.step([], active);
+    expect(s.commands).toEqual(['sourceLost']);
+  });
+
+  it('steps that are always slow (a hidden tab) still notice silence', () => {
+    const s = setup();
+    s.runner.pushFrame(frame(1000));
+    for (const t of [1000, 2000, 3000]) { s.setNow(t); s.step([], active); }
+    expect(s.commands).toEqual(['sourceLost']);
+  });
+
   it('no frames for longer than the stale threshold -> sourceLost; stale-flagged frames too', () => {
     const s = setup();
     s.runner.pushFrame(frame(1000));
@@ -395,7 +442,10 @@ describe('sessionRunner retry (discard the attempt, restart the round)', () => {
 
   it('R-005: if the pause it issues ends in a source loss, the retry is abandoned: no lead-in, no lines over the loss alert, no core retry', () => {
     const s = at('COUNTDOWN');
-    s.setNow(5000); // the last frame (1000) is stale: the step published by the pause reports the loss
+    s.setNow(1490);
+    s.step([], { ...active, state: 'COUNTDOWN' }); // the page is running, the last frame (1000) still counts
+    expect(s.commands).toEqual([]);
+    s.setNow(1510); // now it is stale: the step published by the pause reports the loss
     s.runner.dispatcher.dispatch('retry', 'keyboard');
     expect(s.commands).toEqual(['pause', 'sourceLost']);
     expect(s.alerts.map((a) => a.kind)).toContain('source-lost');
@@ -794,6 +844,23 @@ describe('sessionRunner Get ready lead-in', () => {
     vi.advanceTimersByTime(LEAD_IN_MS);
     expect(s.commands).toEqual(['start']);
     expect(countdowns(s)).toEqual(['Get ready']);
+  });
+
+  it('the first lead-in never starts the core on a controller that went missing during a freeze', () => {
+    const s = started();
+    s.step([], { state: 'PREPARE', controls: ['brake'] });
+    s.setNow(4000); // frozen past the end of the lead-in
+    s.step([], { state: 'PREPARE', controls: ['brake'] });
+    expect(s.runner.leadIn).not.toBe('held'); // silence of the freeze: not a loss yet
+    s.runner.pushFrame(frame(4000, { brake: null })); // unplugged meanwhile
+    vi.advanceTimersByTime(LEAD_IN_MS); // the overdue start
+    expect(s.commands).toEqual([]);
+    expect(s.runner.leadIn).toBe('held');
+    expect(s.texts().at(-1)).toBe('Input source lost.');
+    for (let i = 0; i < 3; i++) s.runner.pushFrame(frame(4000 + i));
+    s.step([], { state: 'PREPARE', controls: ['brake'] });
+    vi.advanceTimersByTime(LEAD_IN_MS);
+    expect(s.commands).toEqual(['start']); // a fresh lead-in, then the start
   });
 
   it('a late-poll gap frame during the first lead-in does not hold it: Get ready and start run on time', () => {

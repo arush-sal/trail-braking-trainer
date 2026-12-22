@@ -31,7 +31,7 @@ export type AdapterOptions = {
   onFrame?: (f: InputFrame) => void;
   onEvent?: (e: AdapterEvent) => void;
   now?: () => number;
-  /** setInterval cadence. Also the only poller while hidden, so hidden behavior is measured. */
+  /** setInterval cadence. The only poller while hidden, so hidden behavior is measured; also steps in when drawing stops. */
   intervalMs?: number;
   /** A poll interval above this is a gap (quality.gap). Default: the core's MaxFrameGapMs, so main-thread stalls are not a gap. */
   gapMs?: number;
@@ -44,6 +44,7 @@ export type AdapterOptions = {
 
 export const AXES: Axis[] = ['brake', 'steering', 'throttle'];
 const MAX_KEEP = 600;
+const UNDRAWN_MS = 100; // several missed frames even at 30 Hz, well under the 500 ms that count as a loss
 const keep = <T,>(a: T[], v: T, n = MAX_KEEP) => { a.push(v); if (a.length > n) a.shift(); };
 
 export function createGamepadAdapter(opts: AdapterOptions) {
@@ -220,8 +221,9 @@ export function createGamepadAdapter(opts: AdapterOptions) {
       target?.addEventListener('gamepadconnected', onPad);
       target?.addEventListener('gamepaddisconnected', onPad);
       if (raf) rafId = raf(loop);
-      // Interval polls only when rAF is not driving (hidden tab or rAF disabled), so hidden cadence is measured.
-      timer = setInterval(() => { if (!raf || hidden()) poll(); }, intervalMs);
+      // Interval polls only when rAF is not driving: hidden tab (so its cadence is measured), rAF disabled, or
+      // a visible page the browser has stopped drawing. The pedals are still there, so that is no source loss.
+      timer = setInterval(() => { if (!raf || hidden() || now() - (last ?? 0) > UNDRAWN_MS) poll(); }, intervalMs);
     },
     /** Also discards any range capture in progress (the source changed): nothing partial is applied. */
     stop() {

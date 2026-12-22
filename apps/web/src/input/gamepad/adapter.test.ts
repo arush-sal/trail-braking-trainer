@@ -99,6 +99,22 @@ describe('adapter', () => {
     s.a.stop();
   });
 
+  it('keeps reading when a visible page stops drawing, and leaves the reading to drawing otherwise', () => {
+    let draw: (() => void) | null = null;
+    const s = setup({ raf: (cb: () => void) => { draw = cb; return 1; }, caf: () => { draw = null; } });
+    s.pads.push(pad('W', 0, [0]));
+    s.a.setMapping('steering', defaultMapping('W#0', 'axis', 0));
+    s.a.start();
+    for (let i = 0; i < 10; i++) { s.tick(); draw!(); }
+    expect(s.frames).toHaveLength(10); // one per drawn frame, none from the timer
+    for (let i = 1; i <= 50; i++) { // a second without drawing: the newest reading never gets old
+      s.tick();
+      expect(200 + i * 20 - s.frames.at(-1)!.receivedMonoMs).toBeLessThanOrEqual(120);
+    }
+    expect(s.frames.some((f) => f.quality.gap)).toBe(false);
+    s.a.stop();
+  });
+
   it('a connected pedal at rest (timestamp frozen, values constant for seconds) is never lost', () => {
     const s = setup();
     s.pads.push(pad('Pedals', 0, [-1], [], 42)); // Chrome on Linux: no new reports while the pedal rests

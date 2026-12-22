@@ -190,9 +190,16 @@ export function createSessionRunner(o: RunnerOptions) {
     clearTimers();
     leadInRun(BRIEF_GAP_MS);
   }
+  /** The source went away in the round-1 lead-in: hold it, aloud. */
+  function loseLead() {
+    hold('loss');
+    alert({ kind: 'source-lost', atMs: now() });
+    speak(line('sourceLost', say.sourceLost()), { priority: 'critical' });
+  }
   function leadInRun(pause: number) {
     later(pause, sayGetReady);
     later(pause + GET_READY_MS + LEAD_BEAT_MS, () => {
+      if (latest && !complete(latest)) return loseLead(); // read as missing since the last step
       cancelLead();
       const r = bridge.command('start');
       if (r.error) { lastError = r.error; failures++; speak(commandFailed('start', r.error), { category: 'alerts' }); }
@@ -384,6 +391,9 @@ export function createSessionRunner(o: RunnerOptions) {
     return { ...base, mode: setup?.audioMode === 'deviation' ? 'guided-deviation' : 'guided-dual', desired: s.target?.values, tolerance: s.tolerance };
   }
 
+  let lastStep: number | null = null;
+  let excused = false; // this silence was already put down to a frozen page
+
   function onStep({ events, snapshot: s }: { events: SessionEvent[]; snapshot: Snapshot }) {
     for (const e of events) onEvent(e, s);
     const f = fresh();
@@ -398,12 +408,18 @@ export function createSessionRunner(o: RunnerOptions) {
     // here we also cover silence (no frames) and non-ACTIVE states, and report recovery.
     // A gap frame only means samples are missing (e.g. a late poll): the source is still there.
     const ok = complete(recent());
+    // While the page itself was frozen nothing could be read, so that silence says nothing about the device:
+    // the next step decides. Once only, so steps that are always slow (a hidden tab) still notice silence.
+    const froze = lastStep !== null && now() - lastStep > staleMs / 2;
+    lastStep = now();
+    if (!ok && froze && !excused && complete(latest)) {
+      excused = true;
+      return;
+    }
     if (s.state === 'PREPARE' && (firstLead || heldBy === 'loss')) {
       // Round-1 lead-in: the core is not running yet, so loss and recovery are handled here.
       if (!ok && firstLead) {
-        hold('loss');
-        alert({ kind: 'source-lost', atMs: now() });
-        speak(line('sourceLost', say.sourceLost()), { priority: 'critical' });
+        loseLead();
       } else if (ok && heldBy === 'loss' && goodStreak >= RESTORE_FRAMES) {
         speak(line('sourceRestored', say.sourceRestored()), { priority: 'critical' });
         leadInStart();
@@ -498,6 +514,7 @@ export function createSessionRunner(o: RunnerOptions) {
     pushFrame(f: InputFrame) {
       latest = f;
       goodStreak = usable(f) && complete(f) ? goodStreak + 1 : 0;
+      if (complete(f)) excused = false; // the next silence is a new one
       bridge.pushFrame(f);
     },
     /** The core snapshot; held marks a runner hold (round-1 lead-in, or a restore held out of view): controls show Resume (isPaused). */
