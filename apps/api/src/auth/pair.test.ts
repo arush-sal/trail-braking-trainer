@@ -121,6 +121,33 @@ describe('pairing', () => {
     expect(await count('SELECT count(*) AS n FROM devices')).toBe(1);
   });
 
+  it('a repeated claim (same code, same token hash) returns the same confirm, also in parallel', async () => {
+    const { codeId, code } = await startCode();
+    const tokenHash = await sha256(randomSecret());
+    const again = () => phone('/api/pair/claim', { code, deviceName: 'Pixel 9', tokenHash });
+    const results = [...(await Promise.all([again(), again(), again()])), await again()];
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+    const confirms = new Set(await Promise.all(results.map(async (r) => ((await r.json()) as { confirm: string }).confirm)));
+    expect(confirms.size).toBe(1);
+    expect(await count('SELECT count(*) AS n FROM devices')).toBe(1);
+    // Another phone on the same code stays 404; the same hash on another open code stays 409.
+    expect((await claim(code)).r.status).toBe(404);
+    const other = await startCode(S2);
+    expect((await phone('/api/pair/claim', { code: other.code, deviceName: 'P', tokenHash })).status).toBe(409);
+    expect(await t.db.prepare('SELECT state FROM pairing_codes WHERE id = ?').bind(other.codeId).first()).toEqual({ state: 'open' });
+    // Once decided or expired, a repeat no longer answers.
+    expect((await browser('/api/pair/approve', { codeId })).status).toBe(204);
+    expect((await again()).status).toBe(404);
+  });
+
+  it('a repeated claim after the code expired is 404', async () => {
+    const { code } = await startCode();
+    const body = { code, deviceName: 'P', tokenHash: await sha256(randomSecret()) };
+    expect((await phone('/api/pair/claim', body)).status).toBe(200);
+    await t.db.prepare('UPDATE pairing_codes SET expires_at = ?').bind(Date.now() - 1).run();
+    expect((await phone('/api/pair/claim', body)).status).toBe(404);
+  });
+
   it('poll shows the device name and confirm number to the starting browser only', async () => {
     const { codeId, code } = await startCode();
     expect(await (await poll(codeId)).json()).toMatchObject({ state: 'open', deviceName: null, confirm: null });

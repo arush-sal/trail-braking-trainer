@@ -64,30 +64,33 @@ export async function handlePairClaim(req: Request, env: AccountEnv): Promise<Re
     return apiJson({ error: 'bad_request' }, 400);
   }
   const now = Date.now();
-  const open = await env.DB.prepare("SELECT id, user_id, browser_id FROM pairing_codes WHERE code_hash = ? AND state = 'open' AND expires_at > ?")
-    .bind(await sha256(body.code), now)
-    .first<{ id: string; user_id: string; browser_id: string }>();
-  if (!open) return notFound();
+  const codeHash = await sha256(body.code);
   const deviceId = crypto.randomUUID();
-  const device = await env.DB.prepare(
-    `INSERT INTO devices (id, user_id, browser_id, name, token_hash, status, created_at, last_seen_at)
-     VALUES (?, ?, ?, ?, ?, 'pending', ?, ?) ON CONFLICT(token_hash) DO NOTHING RETURNING id`,
-  )
-    .bind(deviceId, open.user_id, open.browser_id, name, body.tokenHash, now, now)
-    .first();
-  if (!device) return apiJson({ error: 'conflict' }, 409);
   const confirm = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0');
-  const claimed = await env.DB.prepare(
-    "UPDATE pairing_codes SET state = 'claimed', device_id = ?, confirm = ? WHERE id = ? AND state = 'open' AND expires_at > ? RETURNING id",
-  )
-    .bind(deviceId, confirm, open.id, now)
-    .first();
-  if (!claimed) {
-    // Another phone claimed the code between our read and this update.
-    await env.DB.prepare('DELETE FROM devices WHERE id = ?').bind(deviceId).run();
-    return notFound();
-  }
-  return apiJson({ confirm }, 200);
+  // One transaction: the device exists only if the code was open, and the code is claimed only
+  // if the device was created. The final read also answers a repeat of the same claim (its first
+  // 200 may have been lost), so the phone still learns its confirm number.
+  const [, , claimed, stillOpen] = await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO devices (id, user_id, browser_id, name, token_hash, status, created_at, last_seen_at)
+       SELECT ?1, user_id, browser_id, ?2, ?3, 'pending', ?4, ?4 FROM pairing_codes
+        WHERE code_hash = ?5 AND state = 'open' AND expires_at > ?4
+       ON CONFLICT(token_hash) DO NOTHING`,
+    ).bind(deviceId, name, body.tokenHash, now, codeHash),
+    env.DB.prepare(
+      `UPDATE pairing_codes SET state = 'claimed', device_id = ?1, confirm = ?2
+        WHERE code_hash = ?3 AND state = 'open' AND expires_at > ?4 AND EXISTS (SELECT 1 FROM devices WHERE id = ?1)`,
+    ).bind(deviceId, confirm, codeHash, now),
+    env.DB.prepare(
+      `SELECT p.confirm FROM pairing_codes p JOIN devices d ON d.id = p.device_id
+        WHERE p.code_hash = ? AND p.state = 'claimed' AND p.expires_at > ? AND d.token_hash = ? AND d.status = 'pending'`,
+    ).bind(codeHash, now, body.tokenHash),
+    env.DB.prepare("SELECT 1 FROM pairing_codes WHERE code_hash = ? AND state = 'open' AND expires_at > ?").bind(codeHash, now),
+  ]);
+  const mine = claimed.results[0] as { confirm: string } | undefined;
+  if (mine) return apiJson({ confirm: mine.confirm }, 200);
+  // Still open means only the token hash was refused: it belongs to another device.
+  return stillOpen.results.length > 0 ? apiJson({ error: 'conflict' }, 409) : notFound();
 }
 
 /** The starting browser's view of its code: state, and once claimed the device name + confirm. */
