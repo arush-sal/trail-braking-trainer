@@ -1,7 +1,10 @@
 package sh.aru.trailbrakingtrainer;
 
 import android.Manifest;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.Settings;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -43,6 +46,14 @@ public class LocalNetworkPlugin extends Plugin {
     public void request(PluginCall call) {
         if (state().equals("granted")) check(call);
         else requestPermissionForAlias(ALIAS, call, "onRequested");
+    }
+
+    /** This app's page in Android's settings: Permissions, Nearby devices. */
+    @PluginMethod
+    public void openSettings(PluginCall call) {
+        Uri app = Uri.fromParts("package", getContext().getPackageName(), null);
+        getActivity().startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app));
+        call.resolve();
     }
 
     @PermissionCallback
