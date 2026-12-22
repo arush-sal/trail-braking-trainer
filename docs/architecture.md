@@ -165,7 +165,7 @@ route (ADR 0021). The browser stays the single authority:
 
 Training history is browser-local IndexedDB (ADR 0023, implemented); the paired phone will read it over the link.
 
-**Implemented so far (not deployed, not verified on a physical phone):**
+**Implemented so far (the relay is deployed, but no released site uses it yet; not verified on a physical phone):**
 the signaling relay (`apps/relay`, built by `cf build` in `deploy/relay/`;
 tested in local workerd and on Cloudflare) and the
 protocol and link modules in `apps/web/src/companion/`. `protocol.ts`

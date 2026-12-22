@@ -1,6 +1,6 @@
 # 0021. Companion pairing link: LAN-only WebRTC with relay-Worker signaling
 
-- Status: accepted; implemented on both ends (Phases 3 and 4), not deployed. The whole flow ran on an Android 17 emulator; physical-phone and real Wi-Fi runs pending
+- Status: accepted; implemented on both ends (Phases 3 and 4), relay deployed on 2026-12-23. The whole flow ran on an Android 17 emulator; physical-phone and real Wi-Fi runs pending
 - Date: 2026-12-22
 - Requirements: R-044, R-045, R-046
 
