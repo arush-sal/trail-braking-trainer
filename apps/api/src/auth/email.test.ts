@@ -88,6 +88,12 @@ describe('POST /api/auth/email/start', () => {
     expect(mails).toHaveLength(5);
   });
 
+  it('holds the per-address limit under parallel requests', async () => {
+    const statuses = await Promise.all(Array.from({ length: 12 }, () => start('me@x.test')));
+    expect(statuses.every((r) => r.status === 202)).toBe(true);
+    expect(mails).toHaveLength(5);
+  });
+
   it('skips mail past the daily cap, still 202', async () => {
     const env = { ...base, EMAIL_DAILY_CAP: '2' } as Env;
     for (const e of ['a@x.test', 'b@x.test', 'c@x.test']) expect((await start(e, { env })).status).toBe(202);
@@ -115,3 +121,80 @@ describe('POST /api/auth/email/start', () => {
   });
 });
 
+
+describe('POST /api/auth/email/peek and /finish', () => {
+  const linkFor = async (email: string) => {
+    await start(email);
+    return tokenFrom(mails[mails.length - 1]);
+  };
+  const peek = (token: unknown, opts?: Parameters<typeof post>[2]) => post('/api/auth/email/peek', { token }, opts);
+  const finish = (token: unknown, opts?: Parameters<typeof post>[2]) => post('/api/auth/email/finish', { token }, opts);
+
+  it('peek shows the email and purpose without consuming the link', async () => {
+    const token = await linkFor('me@x.test');
+    for (let i = 0; i < 2; i++) {
+      const r = await peek(token);
+      expect(r.status).toBe(200);
+      expect(await r.json()).toEqual({ email: 'me@x.test', purpose: 'signin' });
+    }
+    expect(await count('SELECT count(*) AS n FROM email_links')).toBe(1);
+  });
+
+  it('finish creates the user once and signs in; the link then dies', async () => {
+    const token = await linkFor('new@x.test');
+    const r = await finish(token);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true });
+    const cookies = r.headers.getSetCookie();
+    expect(cookies.some((c) => c.startsWith('__Host-tbt_session='))).toBe(true);
+    expect(cookies.some((c) => c.startsWith('__Host-tbt_browser='))).toBe(true);
+    expect(await count("SELECT count(*) AS n FROM users WHERE email = 'new@x.test'")).toBe(1);
+    expect(await count('SELECT count(*) AS n FROM web_sessions')).toBe(1);
+    expect((await finish(token)).status).toBe(404);
+    expect((await peek(token)).status).toBe(404);
+  });
+
+  it('parallel finishes of one link yield exactly one session', async () => {
+    const token = await linkFor('me@x.test');
+    const statuses = (await Promise.all([finish(token), finish(token), finish(token)])).map((r) => r.status).sort();
+    expect(statuses).toEqual([200, 404, 404]);
+    expect(await count('SELECT count(*) AS n FROM web_sessions')).toBe(1);
+  });
+
+  it('an expired or unknown link is 404', async () => {
+    const token = await linkFor('me@x.test');
+    await t.db.prepare('UPDATE email_links SET expires_at = ?').bind(Date.now() - 1).run();
+    expect((await peek(token)).status).toBe(404);
+    expect((await finish(token)).status).toBe(404);
+    expect((await finish('x'.repeat(43))).status).toBe(404);
+    expect((await finish(42)).status).toBe(400);
+  });
+
+  it('a mixed-case address signs in to the same account', async () => {
+    await t.db.prepare('INSERT INTO users (id, email, created_at, last_active_at) VALUES (?, ?, ?, ?)').bind('u1', 'me@x.test', 0, 0).run();
+    const r = await finish(await linkFor('  ME@X.test'));
+    expect(r.status).toBe(200);
+    expect(await count('SELECT count(*) AS n FROM users')).toBe(1);
+    expect(await count("SELECT count(*) AS n FROM web_sessions WHERE user_id = 'u1'")).toBe(1);
+  });
+
+  it('a google-confirm link without the challenge cookie is 404 and stays unused', async () => {
+    const { sha256 } = await import('./crypto');
+    const token = 'g'.repeat(43);
+    await t.db
+      .prepare('INSERT INTO email_links (token_hash, email, purpose, expires_at) VALUES (?, ?, ?, ?)')
+      .bind(await sha256(token), 'me@x.test', 'google-confirm', Date.now() + 60_000)
+      .run();
+    expect((await finish(token)).status).toBe(404);
+    expect(await count('SELECT count(*) AS n FROM email_links')).toBe(1);
+    expect(await count('SELECT count(*) AS n FROM web_sessions')).toBe(0);
+  });
+
+  it('peek and finish require the exact Origin and JSON', async () => {
+    const token = await linkFor('me@x.test');
+    expect((await peek(token, { headers: { Origin: 'https://evil.test' } })).status).toBe(403);
+    expect((await finish(token, { headers: { Origin: 'https://evil.test' } })).status).toBe(403);
+    expect((await finish(token, { headers: { 'Content-Type': 'text/plain' } })).status).toBe(415);
+    expect(await count('SELECT count(*) AS n FROM web_sessions')).toBe(0);
+  });
+});
