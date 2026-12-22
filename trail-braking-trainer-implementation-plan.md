@@ -17,7 +17,7 @@
 2. Read the existing collector repository before editing it. Preserve its existing UDP ingest, decryption, transport modes, public API, release policy, and normal behavior. Add browser streaming as an opt-in, backward-compatible capability.
 3. Implement **one phase at a time**, ending each phase with passing tests, an evidence-based review, updated documentation, and a concise completion report. Never represent untested wheel or browser behavior as verified.
 4. The primary agent is the orchestrator. It may delegate independent, bounded work to subagents chosen for complexity. It must integrate their outputs, run the full phase test suite, and have Codex/Claude peer-review the completed **phase**, not each trivial subtask. Resolve findings before advancing. Do not merge conflicting modifications blindly.
-5. Prefer conventional, maintainable solutions. Avoid introducing services, databases, orchestration, analytics, auth accounts, or dependencies that the browser-only application does not need.
+5. Prefer conventional, maintainable solutions. Avoid introducing services, databases, orchestration, analytics, auth accounts (except the optional companion accounts of ADR 0024), or dependencies that the browser-only application does not need.
 6. Preserve traceability: every implementation issue/PR should reference requirement IDs and acceptance criteria. Put open test questions in `docs/validation-log.md` with observed evidence, machine/browser/controller context, and next action.
 7. The user is planning and delegating engineering work. Do not create external repositories, publish releases, change Cloudflare resources, or modify the existing collector without the required permissions and explicit execution instructions. This specification authorizes planning, not arbitrary deployment.
 
@@ -31,7 +31,7 @@
 - **Audio-first and screen-optional in use.** Beginner training must work with eyes away from the display. Setup and post-session review may use a screen.
 - **Skill progression.** Precise and controlled at slow speeds first, then faster execution without loss of control. Deliberate fast movement is not inherently a mistake.
 - **No overall performance score.** Report accuracy, smoothness, timing (when relevant), and consistency separately.
-- **No permanent training history.** Keep current session results and input traces in memory. Do not create a backend, account system, results database, automatic analytics uploads, or cross-session training history.
+- **No permanent training history.** Keep current session results and input traces in memory. Do not create a results database, automatic analytics uploads (except ADR 0009), or server-side training history. The only backend is the optional account and pairing API (ADR 0024, amended 2026-12-22): the trainer works fully logged out, and no session results or input traces reach the server.
 - **User discretion.** Choose practice modes, feedback presentation, drill patterns, difficulty presets and overrides, timing mode, control selection, and rounds. Never auto-increase difficulty; suggest changes after analysis.
 
 ## 1.2 Core success scenarios
@@ -89,6 +89,10 @@
 | R-035 | P2 | Native desktop application using reusable core |
 | R-036 | P2 | GT7-specific mobile application using reusable core and collector connection |
 | R-037 | P0 | Hardware and browser compatibility tested rather than assumed |
+| R-040 | P0 | Optional accounts (ADR 0024): website sign-in with Google, passkey or email link; every account has a verified email; the trainer works logged out |
+| R-041 | P0 | Account device list: browsers and their paired phones, each revocable; sign-out; account deletion |
+| R-042 | P0 | Phone pairing without an app login: single-use QR code from a signed-in browser, browser approval with a matching confirmation number, phone bound to that browser |
+| R-043 | P0 | Accounts privacy: public privacy notice, data minimization (no results on the server), hashed secrets, deletion after 1 year idle |
 
 **Meaning of P0/P1/P2 here:** P0 is the agreed initial product scope, with some P0 platform capabilities gated on hardware/browser feasibility. P1 is enhancement; P2 is a future platform project. Do not silently omit P0 features from the release; report blocked features explicitly when a validation gate fails.
 

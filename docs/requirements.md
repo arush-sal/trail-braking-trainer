@@ -5,7 +5,7 @@ Statuses: Not started / Partial / Done. "Mock" means verified only against synth
 
 | ID | Priority | Requirement | Target phase | Status |
 |---|---|---|---|---|
-| R-001 | P0 | Browser-first, no trainer application backend required for direct hardware use | 0-1 | Partial: static bundle, no backend; served with security headers (`apps/web/public/_headers`). Cockpit v3 shell (ADR 0013): self-hosted fonts and plain CSS under the same CSP (e2e `csp.spec.ts`). Direct Device (gamepad / wheel) is the default source. Hardware path implemented but unverified. |
+| R-001 | P0 | Browser-first, no trainer application backend required for direct hardware use | 0-1 | Partial: static bundle, no backend; served with security headers (`apps/web/public/_headers`). Cockpit v3 shell (ADR 0013): self-hosted fonts and plain CSS under the same CSP (e2e `csp.spec.ts`). Direct Device (gamepad / wheel) is the default source. Hardware path implemented but unverified. The optional accounts API (ADR 0024) is never required for direct hardware use. |
 | R-002 | P0 | Go core compiled to WASM; React + TypeScript frontend; browser APIs remain in TypeScript adapters | 0-2 | Partial: Go core WASM loaded in browser via `coreBridge` facade; contract fixtures checked in Go and via built WASM (`make test-wasm`). |
 | R-003 | P0 | Read actual B/S/T controls from browser Gamepad API when available | 1 | Partial (unverified on hardware): Gamepad adapter reads axes + analog buttons, per-control device mapping, diagnostics screen. |
 | R-004 | P0 | GT7 collector supported through its new optional WebSocket endpoint; separate repo | 5 | Partial: client consumes the collector-owned `gt7.inputs.v1` from gt7-telemetry-collector v0.3.0 (ADR 0011, supersedes ADR 0005); verified against all v0.3.0 contract fixtures/transcripts and a test collector server (`tests/mock-collector/`; Node + Chromium/Firefox/WebKit e2e). Not yet verified against a live PS5, from an HTTPS page, over LAN/`wss://`, or in Safari. |
@@ -42,6 +42,10 @@ Statuses: Not started / Partial / Done. "Mock" means verified only against synth
 | R-035 | P2 | Native desktop application using reusable core | future | Not started |
 | R-036 | P2 | GT7-specific mobile application using reusable core and collector connection | future | Not started |
 | R-037 | P0 | Hardware and browser compatibility tested rather than assumed | 1-6 | Partial: manual protocol `docs/hardware-test-protocol.md`; automated e2e matrix (Chromium; Firefox/WebKit in CI) covers synthetic input paths only (e2e test driver; fake gamepad for production-bundle gates). CSP verified in headless Chromium + Firefox (`tests/e2e/csp.spec.ts`). **No hardware or real-browser manual evidence recorded yet**: every wheel/pedal/browser/GT7 claim stays unverified until the final manual run. |
+| R-040 | P0 | Optional accounts (ADR 0024): website sign-in with Google, passkey or email link; every account has a verified email; the trainer works logged out | accounts 2-4 | Not started |
+| R-041 | P0 | Account device list: browsers and their paired phones, each revocable; sign-out; account deletion | accounts 2, 5 | Not started |
+| R-042 | P0 | Phone pairing without an app login: single-use QR code from a signed-in browser, browser approval with a matching confirmation number, phone bound to that browser | accounts 2, 5 | Not started |
+| R-043 | P0 | Accounts privacy: public privacy notice, data minimization (no results on the server), hashed secrets, deletion after 1 year idle | accounts 2-6 | Not started |
 
 ## Spec 13 agent completion checklist (status 2026-11-14)
 
@@ -79,3 +83,4 @@ Statuses: Not started / Partial / Done. "Mock" means verified only against synth
 
 - Default branch `master`, not `main` (ADR 0001).
 - License: Business Source License 1.1 (ADR 0002). Repository visibility still open.
+- Optional user accounts and an `/api/*` Worker for companion pairing (ADR 0024, narrows spec 1.1 and instruction 5).
