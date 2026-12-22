@@ -141,11 +141,10 @@ the built site copied unchanged as assets); the signed release ships that Build 
 `scripts/deploy.sh` uploads it with `--prebuilt`. Later features (accounts, ADR 0024; the Android
 relay, ADRs 0021-0023) add routes and bindings to the same program.
 
-## Planned: Android companion (ADR 0021-0023, mostly not implemented)
+## Planned: Android companion (ADR 0021-0023, in progress)
 
-Accepted design (R-044..R-050). Only the signaling relay is implemented
-(`apps/relay`, built by `cf build` in `deploy/relay/`): tested in local workerd,
-not deployed and not verified on Cloudflare. An Android Capacitor app
+Accepted design (R-044..R-050); only the modules listed at the end of this
+section exist so far. An Android Capacitor app
 (`apps/companion`, ADR 0022) pairs with one signed-in browser through a QR
 code, a matching confirm number and an explicit Allow. The two peers talk over
 a LAN-only WebRTC data channel (`tbt.companion.v1`). A Cloudflare relay Worker
@@ -164,6 +163,18 @@ route (ADR 0021). The browser stays the single authority:
   (`liveIdle`).
 
 Training history is browser-local IndexedDB (ADR 0023, implemented); the paired phone will read it over the link.
+
+**Implemented so far (not wired into the app, not verified on devices):**
+the signaling relay (`apps/relay`, built by `cf build` in `deploy/relay/`;
+tested in local workerd, not deployed, not verified on Cloudflare) and the
+protocol and link modules in `apps/web/src/companion/`. `protocol.ts`
+holds the `tbt.companion.v1` messages and strict validators (fixtures and
+schema in `tests/contracts/companion/v1/`). `framing.ts` caps frames at
+16 KB, chunks bigger messages, reassembles up to 8 MB and applies
+backpressure. `candidates.ts` filters candidates and SDP to LAN addresses and
+checks the selected pair. `link.ts` is the shared WebRTC link: the phone
+offers and reconnects, the browser answers. They are covered by unit tests
+with a fake RTCPeerConnection only.
 
 ## Optional accounts API (ADR 0024)
 
