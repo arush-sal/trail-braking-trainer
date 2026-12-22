@@ -73,8 +73,9 @@ on `/api/*`. Accounts build on that same Worker.
 - New outside processors: Mailgun (sign-in mail) and Google (when chosen).
   They are disclosed on `/privacy`, along with the contact `tbt-admin@aru.sh`.
 - The production database changes only after the owner approves a release
-  (owner decision, 2026-12-22, in line with ADR 0010). Previews use a separate,
-  empty preview database. Migrations stay expand-only, so old code keeps
+  (owner decision, 2026-12-22, in line with ADR 0010). A preview
+  runs no migrations and cannot reach the database, because account routes
+  answer only on the production origin. Migrations stay expand-only, so old code keeps
   working during promotion and after a rollback.
 - Cron triggers are not applied by promoting a version, so the approved job
   must deploy them; the one-year retention depends on it.

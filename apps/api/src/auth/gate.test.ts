@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../env';
 import { API_HEADERS, apiEmpty } from '../http';
 import { handle } from '../index';
-import type { Route } from '../routes';
+import { routes, type Route } from '../routes';
 import { accountRoute, accountsMode } from './gate';
 
 const ok: Route['handler'] = async () => new Response('ok', { status: 200 });
@@ -71,5 +71,45 @@ describe('apiEmpty', () => {
     expect(await r.text()).toBe('');
     for (const [k, v] of Object.entries(API_HEADERS)) expect(r.headers.get(k)).toBe(v);
     expect(r.headers.get('set-cookie')).toBe('a=b');
+  });
+});
+
+// Release previews bind the production database (docs/accounts-deploy.md), so no request to a
+// preview host may ever touch it. Covers every route in the table, including future ones.
+describe('the database is out of reach on any other host', () => {
+  const touched: string[] = [];
+  const DB = new Proxy({}, { get: (_t, key) => { touched.push(String(key)); throw new Error(`DB.${String(key)} used`); } });
+  const env = envWith({ ACCOUNTS_MODE: 'on', DB, RELAY: DB } as unknown as Partial<Env>);
+  const call = (origin: string, r: Route, method: string) =>
+    handle(
+      new Request(`${origin}${r.path}`, {
+        method,
+        headers: {
+          Origin: origin, 'Content-Type': 'application/json', Upgrade: 'websocket', Authorization: 'Bearer t',
+          'Sec-WebSocket-Protocol': 'tbt.companion.v1, bearer.t', Cookie: '__Host-tbt_session=s; __Host-tbt_browser=b; __Host-tbt_chal=c; __Host-tbt_gconf=g',
+        },
+        ...(method === 'POST' ? { body: '{"code":"c","token":"t"}' } : {}),
+      }),
+      env,
+      routes,
+    );
+  const ungated = ['/api/feedback'];
+
+  it.each(routes.filter((r) => !ungated.includes(r.path)).flatMap((r) => r.methods.map((m) => [m, r.path, r] as const)))('%s %s', async (method, _path, route) => {
+    for (const origin of ['https://v0-3-0-trail-braking-trainer.x.workers.dev', 'https://trail-braking-trainer.x.workers.dev', 'http://tbt.test']) {
+      expect((await call(origin, route, method)).status, origin).toBe(404);
+    }
+    expect(touched).toEqual([]);
+  });
+
+  it('feedback, the only ungated route, does not use it either', async () => {
+    const feedback = routes.find((r) => r.path === '/api/feedback')!;
+    await call('https://v0-3-0-trail-braking-trainer.x.workers.dev', feedback, 'POST');
+    expect(touched).toEqual([]);
+  });
+
+  it('the probe works: on the real origin the same request does reach the database', async () => {
+    await call('https://tbt.test', routes.find((r) => r.path === '/api/me')!, 'GET');
+    expect(touched).not.toEqual([]);
   });
 });
