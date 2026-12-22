@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Pairing and signaling over HTTPS; also needed to open any socket. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The direct link to the PC. Android 17+ blocks the local network without it; LocalNetworkPlugin asks for it. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Without it the WebView never hears that Wi-Fi changed: no online/offline events, stale WebRTC addresses. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Scanning the pairing code. The scanner asks for it when it opens. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Any camera will do: a front-only tablet can pair too. -->
+    <uses-feature android:name="android.hardware.camera.any" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <!-- The scanner library adds this for its `vibrateOnScan` option, which the app does not use (it would crash). -->
+    <uses-permission
+        android:name="android.permission.VIBRATE"
+        tools:node="remove" />
+
+    <!-- No backup of any kind: the device token belongs to this phone only (ADR 0022). -->
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme.NoActionBar"
+        android:usesCleartextTraffic="false">
+
+        <!-- No screenOrientation: portrait and landscape are both fine. -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/AppTheme.Splash">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

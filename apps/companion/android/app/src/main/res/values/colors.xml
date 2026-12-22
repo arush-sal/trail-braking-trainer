@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From apps/web/src/styles/tokens.css: bg, divider and grad-1 to grad-4. -->
+<resources>
+    <color name="bg">#10221D</color>
+    <color name="divider">#2B463C</color>
+    <color name="grad_1">#F2685F</color>
+    <color name="grad_2">#F59A4A</color>
+    <color name="grad_3">#F3D76B</color>
+    <color name="grad_4">#B793F5</color>
+</resources>

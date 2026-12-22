@@ -1,0 +1,10 @@
+// Read by the app and by every Capacitor plugin. A library version not listed here is the one
+// Capacitor and its plugins were released with, so it moves with the npm packages.
+ext {
+    minSdkVersion = 26
+    compileSdkVersion = 37
+    targetSdkVersion = 37
+    androidxAppCompatVersion = '1.8.0'
+    coreSplashScreenVersion = '1.2.0'
+    junitVersion = '4.13.2'
+}

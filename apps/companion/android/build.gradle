@@ -1,0 +1,19 @@
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        // Also wins over the version each Capacitor plugin asks for.
+        classpath 'com.android.tools.build:gradle:9.5.3'
+    }
+}
+
+apply from: 'variables.gradle'
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}

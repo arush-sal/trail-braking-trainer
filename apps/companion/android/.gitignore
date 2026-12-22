@@ -1,0 +1,18 @@
+# Build output and local settings
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+
+# Never commit a signing key
+*.jks
+*.keystore
+
+# Written by `npx cap sync android`
+capacitor-cordova-android-plugins/
+app/src/main/assets/
+app/src/main/res/xml/config.xml

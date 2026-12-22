@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon (Android 13+): the launcher tints it and only its alpha counts, so the road is faint. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="62"
+    android:viewportHeight="62">
+    <group
+        android:translateX="15"
+        android:translateY="15">
+        <path
+            android:pathData="M5,27 C5,15 10,8 27,6"
+            android:strokeWidth="6"
+            android:strokeAlpha="0.3"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M5,27 C5,25.23 5.11,23.57 5.35,22.02 M6.15,18.61 C6.69,16.98 7.43,15.51 8.41,14.18 M10.81,11.64 C12,10.65 13.41,9.77 15.05,9.01 M18.31,7.76 C19.78,7.29 21.4,6.9 23.17,6.57 M26.63,6.04 C26.75,6.03 26.88,6.01 27,6"
+            android:strokeWidth="2.25"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M24.4,6 a2.6,2.6 0 1,0 5.2,0 a2.6,2.6 0 1,0 -5.2,0" />
+    </group>
+</vector>

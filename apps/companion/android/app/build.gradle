@@ -1,0 +1,46 @@
+apply plugin: 'com.android.application'
+
+// versionName is the version in apps/companion/package.json. versionCode comes from it and only
+// grows with it: 1.2.3 -> 1002003. A prerelease would get its release's code, so it fails here.
+def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+def semver = appVersion =~ /(\d+)\.(\d{1,3})\.(\d{1,3})/
+if (!semver.matches()) {
+    throw new GradleException("apps/companion/package.json: version '$appVersion' must be X.Y.Z, Y and Z below 1000")
+}
+
+android {
+    namespace = 'sh.aru.trailbrakingtrainer'
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId = 'sh.aru.trailbrakingtrainer'
+        minSdk = rootProject.ext.minSdkVersion
+        targetSdk = rootProject.ext.targetSdkVersion
+        versionName = appVersion
+        versionCode = semver.group(1).toInteger() * 1_000_000 + semver.group(2).toInteger() * 1000 + semver.group(3).toInteger()
+    }
+    signingConfigs {
+        // Phase 7: `release`, with its keystore path, alias and passwords from environment variables.
+    }
+    buildTypes {
+        release {
+            // Unsigned until Phase 7 sets signingConfig here.
+            minifyEnabled = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+        }
+    }
+    // The page for a System WebView that is too old (capacitor.config.ts `errorPath`). It lives
+    // outside assets/public because `cap sync` replaces that folder with the web build.
+    sourceSets.main.assets.srcDir 'src/main/webview-error'
+    lint {
+        abortOnError = true
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:${rootProject.ext.androidxAppCompatVersion}"
+    implementation "androidx.core:core-splashscreen:${rootProject.ext.coreSplashScreenVersion}"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:${rootProject.ext.junitVersion}"
+}
+
+apply from: 'capacitor.build.gradle'
