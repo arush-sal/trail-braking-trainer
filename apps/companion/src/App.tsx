@@ -19,6 +19,7 @@ const PROBLEM: Record<Problem, string> = {
   camera: `Camera access is off. Turn it on in Android ${APP_SETTINGS} > Camera.`,
   scanner: "The camera didn't start. Try again.",
   storage: "This phone couldn't save the pairing. Scan a new code.",
+  unreadable: "This phone couldn't read its pairing. Retry, or scan a new code.",
   removed: 'Unpaired.',
   left: 'Unpaired here. Also remove this phone from your account on the PC.',
 };

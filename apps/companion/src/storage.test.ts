@@ -1,86 +1,49 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 
-/** The plugin as it behaves on Android (SecureStoragePluginPlugin, PasswordStorageHelper 0.15.0). */
-const { data, broken, plugin } = vi.hoisted(() => {
+const { data, broken, store } = vi.hoisted(() => {
   const data = new Map<string, string>();
-  // keystore: nothing can be read or written, but get and remove only say "does not exist" and set says it worked.
-  const broken = { keystore: false, remove: 0, set: false, keys: false };
-  const missing = () => Promise.reject(new Error('Item with given key does not exist'));
-  const readable = (key: string) => data.has(key) && !broken.keystore;
+  const broken = { on: false };
+  const op = async <T>(f: () => T) => {
+    if (broken.on) throw new Error('keystore');
+    return f();
+  };
   return {
-    data,
-    broken,
-    plugin: {
-      get: vi.fn(({ key }: { key: string }) => (readable(key) ? Promise.resolve({ value: data.get(key)! }) : missing())),
-      set: vi.fn(async ({ key, value }: { key: string; value: string }) => {
-        if (!broken.keystore && !broken.set) data.set(key, value);
-        return { value: true };
-      }),
-      remove: vi.fn(({ key }: { key: string }) => {
-        if (!readable(key)) return missing();
-        if (broken.remove > 0) return broken.remove--, Promise.reject(new Error('remove failed'));
-        data.delete(key);
-        return Promise.resolve({ value: true });
-      }),
-      keys: vi.fn(() => (broken.keys ? Promise.reject(new Error('keys failed')) : Promise.resolve({ value: [...data.keys()] }))),
+    data, broken,
+    store: {
+      get: ({ key }: { key: string }) => op(() => ({ value: data.get(key) ?? null })),
+      set: ({ key, value }: { key: string; value: string }) => op(() => void data.set(key, value)),
+      remove: ({ key }: { key: string }) => op(() => void data.delete(key)),
     },
   };
 });
-vi.mock('capacitor-secure-storage-plugin', () => ({ SecureStoragePlugin: plugin }));
+vi.mock('./native/tokenStore', () => ({ TokenStore: store }));
 const { storage } = await import('./storage');
 
 beforeEach(() => {
   data.clear();
-  Object.assign(broken, { keystore: false, remove: 0, set: false, keys: false });
+  broken.on = false;
 });
 const TOKEN = 't'.repeat(43);
 
-it('keeps the token and the name in secure storage only', async () => {
+it('keeps the token and the name in the encrypted store only', async () => {
   expect(await storage.token()).toBeNull();
   await storage.setToken(TOKEN);
   await storage.setName('Rig phone');
   expect(await storage.token()).toBe(TOKEN);
   expect(await storage.name()).toBe('Rig phone');
   expect(localStorage).toHaveLength(0);
+  await storage.clearToken();
+  expect(await storage.token()).toBeNull();
+  await storage.clearToken(); // nothing to delete is fine
 });
 it('a damaged token counts as none', async () => {
   data.set('token', 'short');
   expect(await storage.token()).toBeNull();
 });
-it('saving a token that was not really written fails', async () => {
-  broken.keystore = true;
-  await expect(storage.setToken(TOKEN)).rejects.toThrow();
-});
-
-describe('forgetting the token', () => {
-  it('deletes it, and is fine when there is none', async () => {
-    await storage.setToken(TOKEN);
-    await storage.clearToken();
-    expect(data.has('token')).toBe(false);
-    await storage.clearToken();
-  });
-  it('tries again when the delete fails', async () => {
-    await storage.setToken(TOKEN);
-    broken.remove = 1;
-    await storage.clearToken();
-    expect(data.has('token')).toBe(false);
-  });
-  it('else overwrites it with a value that start-up rejects', async () => {
-    await storage.setToken(TOKEN);
-    broken.remove = Infinity;
-    await storage.clearToken();
-    expect(data.get('token')).not.toBe(TOKEN);
-    expect(await storage.token()).toBeNull();
-  });
-  it.each([
-    ['the overwrite did not happen either', { remove: Infinity, set: true }],
-    ['the Keystore is unavailable, though the plugin says "does not exist"', { keystore: true }],
-    ['nobody can tell', { keystore: true, keys: true }],
-  ])('fails while a working token may remain: %s', async (_n, how) => {
-    await storage.setToken(TOKEN);
-    Object.assign(broken, how);
-    const e: Error = await storage.clearToken().then(() => Promise.reject(new Error('it claimed success')), (x) => x);
-    expect(e.message).toBe('token not deleted');
-    expect(data.get('token')).toBe(TOKEN);
-  });
+it('every failure is passed on: a working token may still be there', async () => {
+  await storage.setToken(TOKEN);
+  broken.on = true;
+  await expect(storage.token()).rejects.toThrow('keystore');
+  await expect(storage.setToken(TOKEN)).rejects.toThrow('keystore');
+  await expect(storage.clearToken()).rejects.toThrow('keystore');
 });

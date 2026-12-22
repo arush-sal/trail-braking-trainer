@@ -54,13 +54,14 @@ describe('Pair', () => {
     ['left', /Also remove this phone from your account on the PC\.$/],
     ['name', /name/],
     ['storage', /save/],
+    ['unreadable', /^This phone couldn't read its pairing\. Retry, or scan a new code\.$/],
     ['scanner', /camera/],
   ])('says why: %s', (problem, text) => {
     show({ view: 'unpaired', problem });
     expect(screen.getByRole('status').textContent).toMatch(text);
     expect(button('Scan code')).toBeTruthy();
   });
-  it.each<Problem>(['network', 'busy', 'server'])('%s offers Retry first', async (problem) => {
+  it.each<Problem>(['network', 'busy', 'server', 'unreadable'])('%s offers Retry first', async (problem) => {
     const s = show({ view: 'unpaired', problem });
     await press('Retry');
     expect(s.retry).toHaveBeenCalled();

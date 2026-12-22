@@ -232,6 +232,27 @@ describe('pairing', () => {
   });
 });
 
+describe('starting with a store that fails', () => {
+  it('an unreadable token is not reported as unpaired; Retry reads it again', async () => {
+    const t = setup();
+    t.store.token.mockRejectedValueOnce(new Error('keystore'));
+    await t.s.start();
+    expect(t.s.state).toEqual({ view: 'unpaired', problem: 'unreadable' });
+    expect(FakeWS.all).toHaveLength(0);
+    t.s.retry();
+    await tick();
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+    expect(FakeWS.last().protocols[1]).toBe(`bearer.${TOKEN}`);
+  });
+  it('an unreadable name is no reason to stop', async () => {
+    const t = setup();
+    t.store.name.mockRejectedValue(new Error('keystore'));
+    await t.s.start();
+    expect(t.s.name).toBe('Pixel 7');
+    expect(t.s.state.view).toBe('connecting');
+  });
+});
+
 describe('local network permission', () => {
   it('is explained first, asked on a tap, and nothing connects before', async () => {
     const t = setup({ grant: 'prompt' });

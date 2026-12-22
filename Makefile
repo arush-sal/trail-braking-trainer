@@ -66,9 +66,11 @@ security: ## govulncheck, OSV-Scanner, Trivy fs, zizmor (tools must be on PATH)
 	trivy fs --scanners vuln,secret,misconfig --severity HIGH,CRITICAL --exit-code 1 .
 	zizmor --persona=regular .github/workflows
 
-android: ## Companion debug APK, unit tests and lint (JDK 21, ANDROID_HOME; ADR 0022) -> apps/companion/android/app/build/outputs/apk/debug
+android: ## Companion debug APK, unsigned minified release, unit tests and lint (JDK 21, ANDROID_HOME; ADR 0022) -> apps/companion/android/app/build/outputs/apk/debug
 	npm run sync -w apps/companion
-	cd apps/companion/android && ./gradlew assembleDebug testDebugUnitTest lintDebug
+	@! grep -rlF -f <(sed '/^#/d;/^$$/d' scripts/test-only-markers.txt) -e __tbtScan -e tbt-dev-token-store apps/companion/dist \
+		|| { echo "the app bundle contains test-only code" >&2; exit 1; }
+	cd apps/companion/android && ./gradlew assembleDebug assembleRelease testDebugUnitTest lintDebug
 
 clean: ## Remove build outputs
 	rm -rf apps/web/dist apps/web/dist-e2e $(WASM_OUT) $(RELEASE_DIR) deploy/.cloudflare deploy/relay/.cloudflare

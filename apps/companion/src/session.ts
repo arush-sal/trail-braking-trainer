@@ -19,11 +19,12 @@ export type Ready = Extract<BrowserMessage, { type: 'ready' }>;
 export type Scan = { text: string } | { problem: 'camera' | 'scanner' } | null;
 /**
  * Why there is no pairing (or none any more). network, busy and server can be retried with the same code.
+ * unreadable: this phone may be paired, but its store did not answer; Retry reads it again.
  * unpaired: the server no longer knows this phone. removed: Unpair, done on the server too. left: Unpair, but
  * the server did not confirm, so the phone may still be on the account.
  */
-export type Problem = PairFail | 'foreign' | 'camera' | 'scanner' | 'storage' | 'unpaired' | 'removed' | 'left';
-export const RETRYABLE: readonly (Problem | undefined)[] = ['network', 'busy', 'server'];
+export type Problem = PairFail | 'foreign' | 'camera' | 'scanner' | 'storage' | 'unreadable' | 'unpaired' | 'removed' | 'left';
+export const RETRYABLE: readonly (Problem | undefined)[] = ['network', 'busy', 'server', 'unreadable'];
 
 export type State =
   | { view: 'loading' }
@@ -233,6 +234,17 @@ export function createSession(d: SessionDeps) {
     refresh();
   }
 
+  async function start() {
+    name = (await d.storage.name().catch(() => null)) ?? name;
+    try {
+      token = await d.storage.token();
+    } catch {
+      return set({ view: 'unpaired', problem: 'unreadable' });
+    }
+    if (token) await connect();
+    else set({ view: 'unpaired' });
+  }
+
   /** The server ended this token: if it can't be deleted here, the next start only gets the same 401. */
   async function revoked() {
     teardown();
@@ -278,12 +290,7 @@ export function createSession(d: SessionDeps) {
       return () => void subs.delete(cb);
     },
 
-    async start() {
-      name = (await d.storage.name()) ?? name;
-      token = await d.storage.token();
-      if (token) await connect();
-      else set({ view: 'unpaired' });
-    },
+    start,
 
     scan: () => void scan(),
     /** Leave pairing (Cancel, or Android back). False when there is nothing to leave; the scanner has its own Cancel. */
@@ -295,7 +302,7 @@ export function createSession(d: SessionDeps) {
       return true;
     },
     retry() {
-      if (state.view === 'unpaired' && attempt) void pair();
+      if (state.view === 'unpaired') void (attempt ? pair() : start());
       else if (state.view === 'permission') void connect(true);
       else if (state.view === 'replaced') void connect();
       else kick();
