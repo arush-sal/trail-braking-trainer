@@ -31,7 +31,7 @@
 - **Audio-first and screen-optional in use.** Beginner training must work with eyes away from the display. Setup and post-session review may use a screen.
 - **Skill progression.** Precise and controlled at slow speeds first, then faster execution without loss of control. Deliberate fast movement is not inherently a mistake.
 - **No overall performance score.** Report accuracy, smoothness, timing (when relevant), and consistency separately.
-- **No permanent training history.** Keep current session results and input traces in memory. Do not create a results database, automatic analytics uploads (except ADR 0009), or server-side training history. The only backend is the optional account and pairing API (ADR 0024, amended 2026-12-22): the trainer works fully logged out, and no session results or input traces reach the server.
+- **No permanent training history.** Keep current session results and input traces in memory. Do not create a results database, automatic analytics uploads (except ADR 0009), or cross-session training history. The only backend is the optional account and pairing API (ADR 0024, amended 2026-12-22): the trainer works fully logged out, and no session results or input traces reach the server.
 - **User discretion.** Choose practice modes, feedback presentation, drill patterns, difficulty presets and overrides, timing mode, control selection, and rounds. Never auto-increase difficulty; suggest changes after analysis.
 
 ## 1.2 Core success scenarios

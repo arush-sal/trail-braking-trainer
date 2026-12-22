@@ -36,8 +36,8 @@ out, and session results are never stored on the server.
   relay used only for signaling (pending owner confirmation). Distribution is a GitHub
   Releases APK. History is browser-local, for everyone.
 - Verification: prod + kill switch, no staging site. Release previews can't test auth;
-  the first go-live is dark (`ACCOUNTS_ENABLED`), the owner signs in on prod, then
-  announces.
+  the first go-live is dark (`ACCOUNTS_MODE=hidden`), the owner signs in on prod, then
+  switches to `on` and announces.
 - Analytics: the beacon is excluded from `/account*` and `/pair*` by a Web Analytics rule
   (owner sets it in the dashboard; phase 1 confirms it is supported and documents it),
   and the page still strips codes from the URL at once.
@@ -108,14 +108,19 @@ out, and session results are never stored on the server.
 - Deploy wiring (owned by deployment-engg; `deploy/cloudflare.config.ts`: `main`, `assets.run_worker_first:
   ["/api/*"]`, D1 `DB`, rate-limit bindings `RL_EMAIL` and `RL_PAIR`, `RELAY`, secrets `GOOGLE_CLIENT_ID`,
   `GOOGLE_CLIENT_SECRET`, `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `MAILGUN_API_BASE`,
-  vars `SITE_ORIGIN`, `ACCOUNTS_ENABLED`, `EMAIL_DAILY_CAP`) lands only in phase 6.
-  Phases 2-5 use a local dev config, so a release tag in between still ships the static
-  site unchanged. `cf deploy` auto-provisions resources by default: deploys must
-  disable that, because the owner creates D1 and secrets.
-- `ACCOUNTS_ENABLED=false` makes the account routes (`/api/auth/*`, `/api/me`,
-  `/api/devices*`, `/api/pair/*`, `/api/account`, `/api/relay`) return 404 (`/api/feedback`
-  is not gated), and the SPA hides the Sign-in link
-  when `/api/me` 404s. The owner flips it after setup (dark launch).
+  vars `SITE_ORIGIN`, `ACCOUNTS_MODE`, `EMAIL_DAILY_CAP`) is added by deployment-engg
+  after v0.2.0 (phase 6 handoff). Account code merges only after the v0.2.0 tag. `cf
+  deploy` auto-provisions resources by default; deploys must disable that, because the
+  owner creates D1 and secrets.
+- Kill switch `ACCOUNTS_MODE` (`off` | `hidden` | `on`; unset = `off`), on the account
+  routes only (`/api/auth/*`, `/api/me`, `/api/devices*`, `/api/pair/*`, `/api/account`,
+  `/api/relay`; `/api/feedback` is not gated):
+  - `off`: every account route returns 404, and the SPA shows no account UI.
+  - `hidden`: the routes work, but the header shows no Sign-in link. `/account` is
+    reachable by URL, so the owner can sign in and test pairing on prod (dark launch).
+  - `on`: public.
+  - The SPA learns the mode from `GET /api/me`: a 404 means off, and a 401 body
+    `{error: "signed_out", mode}` carries hidden or on.
 - Static CSP: no new origins. Google is a top-level navigation, WebAuthn is a browser
   API, Mailgun is server-side. Worker responses set their own headers (`_headers`
   covers static assets only): `Cache-Control: no-store`, `X-Content-Type-Options:
@@ -126,7 +131,8 @@ out, and session results are never stored on the server.
 ### Data (D1; migrations in `apps/api/migrations/`; FKs on, every child `ON DELETE CASCADE`)
 - `users(id, email UNIQUE lowercased, google_sub UNIQUE NULL, created_at,
   last_active_at)`. A row is created only after the email is proven. `last_active_at` is
-  bumped (at most daily) on session refresh and on `authPhone` success.
+  set on every sign-in (`startSession`) and bumped, at most daily, on session refresh
+  and on `authPhone` success.
 - `passkeys(credential_id PK, user_id->users, public_key, counter, transports,
   created_at, last_used_at)`.
 - `browsers(id PK, user_id->users, label, created_at, last_seen_at)`: stable browser
@@ -137,12 +143,17 @@ out, and session results are never stored on the server.
 - `web_sessions(id, user_id->users, browser_id->browsers, token_hash UNIQUE,
   created_at, last_seen_at, expires_at)`.
 - `devices(id, user_id->users, browser_id->browsers, name, token_hash UNIQUE,
-  status 'pending'|'active', created_at, last_seen_at)`.
+  status 'pending'|'active'|'denied', created_at, last_seen_at)`. `authPhone` accepts only
+  `active`. `denied` rows are kept so the phone's status poll can report `denied`, and the
+  cron prunes them.
 - `pairing_codes(id, code_hash UNIQUE, user_id->users, browser_id->browsers,
-  device_id NULL->devices, state 'open'|'claimed'|'approved'|'denied', expires_at)`.
+  device_id NULL->devices ON DELETE SET NULL, confirm NULL,
+  state 'open'|'claimed'|'approved'|'denied', expires_at)`. `confirm` (4 digits, not
+  secret) is stored at claim, so the browser's poll can show it.
 - `auth_challenges(id, kind 'oauth'|'webauthn-reg'|'webauthn-login'|'google-confirm',
   value, extra JSON, user_id NULL, browser_id NULL, expires_at)`: single use, deleted
-  on consume. The cookie `__Host-tbt_chal` (Path=/, 10 min) holds only the id.
+  on consume. The cookie `__Host-tbt_chal` (HttpOnly, Secure, SameSite=Lax, Path=/) holds
+  only the id. Lifetime is 10 min, or 15 min for `google-confirm` to match its email link.
 - `email_links(token_hash PK, email, purpose 'signin'|'google-confirm',
   challenge_id NULL, expires_at)`: deleted on use. Account delete also deletes rows by email.
 - `email_sends(email_hash, sent_at)`: rate-limit ledger, pruned after 24 h.
@@ -152,15 +163,19 @@ out, and session results are never stored on the server.
   both win.
 - Daily Cron Trigger (`scheduled` handler): delete users with `last_active_at` older than
   365 days (cascade, plus `email_links` by email), then prune every expired row
-  (sessions, codes, challenges, email links, `email_sends` older than 24 h, `pending`
-  devices whose code expired). One job, no per-route pruning.
+  (sessions, codes, challenges, email links, `email_sends` older than 24 h, `pending` and
+  `denied` devices older than 1 hour). One job, no per-route pruning.
 
 ### Browser session and CSRF
-- Cookie `__Host-tbt_session` (HttpOnly, Secure, SameSite=Lax, Path=/): 30-day idle
-  expiry, refreshed at most daily.
+- Cookie `__Host-tbt_session` (HttpOnly, Secure, SameSite=Lax, Path=/, Max-Age 400 days,
+  the browser cap). The real lifetime is server-side: 30-day idle expiry in D1, refreshed
+  at most daily, so the cookie never needs re-issuing.
 - State-changing `/api/*` browser calls require `Origin == SITE_ORIGIN` and
-  `Content-Type: application/json`. GETs are never state-changing and don't check
-  Origin. `/api/pair/claim` and `/api/pair/status` (native app, no Origin) are
+  `Content-Type: application/json`. GETs don't check Origin and change no account
+  state. The one exception is the Google top-level navigation pair
+  (`/api/auth/google/start` and `/callback`). Start only writes a single-use challenge;
+  callback is protected by state bound to the `__Host-tbt_chal` cookie, plus PKCE and
+  nonce. `/api/pair/claim` and `/api/pair/status` (native app, no Origin) are
   authenticated by code and token instead, and rate-limited.
 - Sensitive actions (add passkey, delete account) need a recent sign-in: the session is
   younger than 15 minutes, otherwise the UI asks to sign in again.
@@ -186,8 +201,12 @@ out, and session results are never stored on the server.
   - A known `google_sub` signs in.
   - Otherwise, when Google is authoritative for the email (`@gmail.com`, or an `hd`
     claim), link to the user with that email or create one.
-  - Otherwise, send a `google-confirm` email link and show "Check your email". Its finish
-    step links `google_sub` and signs in.
+  - Otherwise, send a `google-confirm` email link and show "Check your email". The
+    `google-confirm` challenge (`google_sub`, email) stays in `auth_challenges`, and its id
+    goes in `__Host-tbt_chal`. Finish succeeds only in the browser that holds that cookie
+    and only when the email-link row's `challenge_id` matches. It then links `google_sub`
+    and signs in. A link opened in another browser says "Open this link in the browser
+    where you chose Google".
   - Issuer, token and JWKS URLs can be overridden by env, for the mock IdP in tests only.
 - **Passkeys:** add while signed in with a recent sign-in
   (`/api/auth/passkey/register/{options,verify}`); sign in with discoverable credentials
@@ -196,21 +215,26 @@ out, and session results are never stored on the server.
   `@simplewebauthn/server` verifies with expectedOrigin `SITE_ORIGIN`, rpID equal to its
   host, and `userVerification: 'required'`. The browser uses native
   `PublicKeyCredential.parse*OptionsFromJSON` and `toJSON()`, and the passkey option is
-  hidden when those are missing. Passkeys are removed from the Account view.
+  hidden when those are missing. `DELETE /api/auth/passkey/:id` (own rows, Origin +
+  JSON) removes one from the Account view.
 
 ### Phone pairing (no app login)
 1. A signed-in browser: `POST /api/pair/start` -> `{codeId, code, expiresAt}` (2-min
    TTL, single use, bound to this `browser_id`). It shows a QR of
    `SITE_ORIGIN/pair#c=<code>` plus a countdown.
 2. The phone generates a 32-byte token and calls `POST /api/pair/claim {code, deviceName,
-   tokenHash}`. This creates a `pending` device, moves the code `open -> claimed`, and
-   returns `{confirm}`: 4 digits derived from tokenHash + code. Rate-limited per IP.
+   tokenHash}`. This creates a `pending` device, moves the code `open -> claimed`,
+   stores `confirm` (4 random digits) on the code row, and returns `{confirm}`.
+   Rate-limited per IP.
 3. The browser polls `GET /api/pair/{codeId}` at 1 Hz and shows "Allow <deviceName>?
    Check the phone shows <confirm>". `POST /api/pair/{codeId}/approve|deny` is allowed
-   only from the browser that started the code, and moves `claimed -> approved`
-   (device active) or `denied` (device deleted).
+   only from the browser that started the code. It is one conditional UPDATE on
+   `state='claimed' AND expires_at>now AND browser_id=?`, and moves the code to
+   `approved` (device `active`) or `denied` (device `denied`).
 4. The phone polls `POST /api/pair/status` (`Authorization: Bearer <token>`) at 1 Hz and
-   gets `pending|active|denied|expired`. The token never appears in a server response.
+   gets `pending|active|denied|expired`. The token never appears in a server response,
+   and after claim it travels only as a bearer header or subprotocol entry, never in a
+   URL.
 - The device is bound to the code's `browser_id`. Sign-out followed by sign-in on the same
   browser keeps the pair. Sign-out cancels open codes.
 - `/pair` with no app installed shows "Scan with the Trail Braking Trainer app" + a GitHub
@@ -257,13 +281,14 @@ out, and session results are never stored on the server.
 - ADR 0024: accounts, Worker code, D1, Mailgun; amends ADR 0008 "no Worker script" and
   notes the impact on ADR 0010 previews.
 - Spec 1.1 + instruction 5: "no account system" becomes "optional accounts for
-  companion pairing only; the trainer works logged out; no results on the server". R-001
+  companion pairing only; the trainer works logged out; no results on the server". The
+  ban on cross-session training history stays; android-app's ADR 0023 amends it. R-001
   wording kept ("no backend required for direct hardware use").
 - R-040 sign-in + email-anchored accounts; R-041 device list/revoke/delete; R-042
   pairing codes + approval + confirm number; R-043 privacy notice + data minimization.
-- `docs/security.md`: new assets, trust boundaries (Worker/D1, Mailgun, Google), STRIDE
-  rows, and the "no backend/accounts/cookies" text rewritten. `SECURITY.md` scope
-  adds the Worker. README design summary updated.
+- `docs/security.md`: a labelled *planned* threat model (phase 1). The current-state text,
+  `SECURITY.md` scope, README and `docs/architecture.md` change when the code ships
+  (phase 2+).
 - Design doc committed at `docs/superpowers/specs/2026-12-22-user-accounts-design.md`.
 
 ### Owner tasks (outward-facing: never done by an agent)
@@ -274,19 +299,22 @@ out, and session results are never stored on the server.
   Mailgun secrets are shared with feedback.
 - Cloudflare: create the D1 database, add the Web Analytics rule excluding
   `/account*` and `/pair*`, approve the first deploy that carries Worker code, sign in on
-  prod, then flip `ACCOUNTS_ENABLED`.
+  prod with `ACCOUNTS_MODE=hidden`, then switch it to `on`.
 
+
+## Decided for the builder
+Test harness: plain vitest with Miniflare (D1, workerd). `@cloudflare/vitest-pool-workers`
+0.23 needs vitest ^4.1, and the repo runs 5.1.2.
 
 ## Left to the builder
-Workers test harness (`@cloudflare/vitest-pool-workers` 0.23.x vs Miniflare; must work
-without a wrangler file), QR lib, handler structure, D1 migration tooling via `cf`, mock
+QR lib, handler structure, D1 migration tooling via `cf`, mock
 OIDC + mock Mailgun servers, Account view layout within Cockpit v3, browser label text.
 
 ## Phases (one branch + PR + CI green + Codex review + merge each)
 1. **Docs:** design doc, ADR 0024, spec/R-001 amendment, R-040..R-043, security.md.
 2. **Accounts core on deployment-engg's `apps/api` skeleton:** Miniflare + D1 harness,
    schema + migrations, sessions + browser cookie, Origin guard, the account-route gate
-   (`ACCOUNTS_ENABLED` + `SITE_ORIGIN`), `authBrowser`/`authPhone`, `/api/me`, sign-out,
+   (`ACCOUNTS_MODE` + `SITE_ORIGIN`), `authBrowser`/`authPhone`, `/api/me`, sign-out,
    revoke hook, plus `/api/relay` and `GET /api/devices` (android-app's phase-3
    dependency). `make test`/`make lint` cover `apps/api`. Merges after the v0.2.0 tag.
 3. **Email link + Google** (limits ledger, peek/finish, google-confirm, mock IdP + mock Mailgun).
@@ -318,7 +346,7 @@ OIDC + mock Mailgun servers, Account view layout within Cockpit v3, browser labe
   - Email sign-in via captured mock-Mailgun mail, with the fragment stripped.
   - Google via mock OIDC; passkeys via a Chromium CDP virtual authenticator.
   - Pairing driven through the claim API as the phone; unpair, remove browser, delete account.
-  - Trainer fully usable logged out and with `ACCOUNTS_ENABLED=false`.
+  - Trainer fully usable logged out and with `ACCOUNTS_MODE=off`; `hidden` hides the Sign-in link.
 - The CSP e2e stays green with no new origins. The production bundle has no test hooks.
 - Workflow changes run with `act` (heavy on kronos) before push.
 - No real Google/Mailgun/Cloudflare calls until the owner sets them up. Live sign-in is

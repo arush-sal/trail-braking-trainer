@@ -22,23 +22,25 @@ own plan files once phase 2's harness exists.
 ## Global constraints
 
 - Branch per phase: `accounts-phase-1`, `accounts-phase-2`. Worktrees go under
-  `.worktrees/`. Commits use `git commit -s -S`, authored by the owner, and end with the
-  `Co-Authored-By` trailer from the session attribution rule.
+  `.worktrees/`. Commits use `git commit -s -S`, authored by the owner. No
+  `Co-Authored-By` or other assistant trailer (owner's global rule overrides any
+  attribution reminder).
 - Every commit or PR references R-040..R-043 (and R-001 where the principle changes).
 - New deps are pinned exact (no `^`), at the latest at install time.
 - Times are INTEGER Unix milliseconds. Row ids come from `crypto.randomUUID()`.
 - Secrets: 32 bytes from `crypto.getRandomValues`, base64url without padding (43
   chars). Only `SHA-256(secret)`, as base64url, is stored.
 - Cookies: `__Host-tbt_session` and `__Host-tbt_browser` are both `HttpOnly; Secure;
-  SameSite=Lax; Path=/`. Session Max-Age is 30 days; browser Max-Age is 400 days
-  (34560000 s).
+  SameSite=Lax; Path=/; Max-Age=34560000` (400 days, the browser cap). Session lifetime is
+  enforced server-side: 30-day idle `expires_at` in D1.
 - Every `/api/*` response, 404s included, has `Cache-Control: no-store`,
   `X-Content-Type-Options: nosniff`,
   `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, and
   `Referrer-Policy: no-referrer`.
 - Account routes (`/api/auth/*`, `/api/me`, `/api/devices*`, `/api/pair/*`,
-  `/api/account`, `/api/relay`) return 404 unless `env.ACCOUNTS_ENABLED === "true"` and
-  the request origin equals `env.SITE_ORIGIN`. Other `/api/*` routes (deployment-engg's
+  `/api/account`, `/api/relay`) return 404 when `env.ACCOUNTS_MODE` is `off` or unset,
+  or when the request origin isn't `env.SITE_ORIGIN`. `hidden` and `on` serve them; the
+  only difference is the SPA Sign-in link. Other `/api/*` routes (deployment-engg's
   `/api/feedback`) are not gated.
 - Shared Worker: deployment-engg (public launch v0.2.0, its ADR 0020, R-038/R-039)
   creates the `apps/api` skeleton, the Mailgun client and all
@@ -59,7 +61,7 @@ own plan files once phase 2's harness exists.
 4. **Revoke hook with `RELAY` absent, or with `RELAY` throwing** -> sign-out still succeeds.
    Pinned in Task 2.5.
 5. **Static paths under the Worker** (`/`, `/train`, `/assets/x.js`) -> served by
-   `ASSETS`, unchanged, even with `ACCOUNTS_ENABLED=false`. Pinned in Task 2.2.
+   `ASSETS`, unchanged, even with `ACCOUNTS_MODE=off`. Pinned in Task 2.2.
 
 ---
 
@@ -90,12 +92,12 @@ own plan files once phase 2's harness exists.
   - Line 20 (instruction 5): replace "auth accounts" with "auth accounts (except the
     optional companion accounts of ADR 0024)".
   - Line 34: split it. "Do not create a backend, account system ..." becomes "No results
-    database, no automatic analytics uploads (except ADR 0009), and no server-side
-    training history. The only backend is the optional account/pairing API of ADR 0024;
+    database, no automatic analytics uploads (except ADR 0009), and no cross-session
+    training history (android-app's ADR 0023 amends that). The only backend is the optional account/pairing API of ADR 0024;
     the trainer works fully logged out."
   - Section 2 table: append rows R-040..R-043 (P0) with the exact titles from the design.
-- Modify: `docs/requirements.md`: add R-040..R-043 rows with target phase "accounts 2-5" and
-  status "Not started". Add to R-001's status: "Optional accounts API (ADR 0024) is not
+- Modify: `docs/requirements.md`: add R-040..R-043 rows and
+  status "Not started", target phases as in the ledger rows. Add to R-001's status: "Optional accounts API (ADR 0024) is not
   required for direct hardware use." Add a "Decisions changed vs spec" bullet linking ADR 0024.
 
 - [ ] Write the ADR and edits.
@@ -175,13 +177,14 @@ workerd/D1, add Miniflare as described. Merge only after the v0.2.0 tag.
   and indexes on every FK column plus `email_sends(email_hash, sent_at)`. Nothing is
   deployed until phase 6, so this file may still change.
 - Create: `apps/api/src/env.ts` (`export interface Env { ASSETS: Fetcher; DB: D1Database;
-  RELAY?: DurableObjectNamespace; SITE_ORIGIN: string; ACCOUNTS_ENABLED: string }`).
+  RELAY?: DurableObjectNamespace; SITE_ORIGIN: string; ACCOUNTS_MODE?: 'off' | 'hidden' |
+  'on' }`).
 - Create: `apps/api/test/harness.ts`, exporting `startWorker(vars?: Partial<Env-vars>):
   Promise<{ mf: Miniflare; db: D1Database; fetch(path: string, init?: RequestInit):
   Promise<Response>; close(): Promise<void> }>`. It runs `dist/worker.js` with a D1 `DB`,
   applies every `migrations/*.sql`, uses an `ASSETS` stub service that answers
   `200 asset:<path>`, and defaults to `SITE_ORIGIN=https://tbt.test` and
-  `ACCOUNTS_ENABLED=true`. It also exports `envFor(t)`, which returns an `Env` built on
+  `ACCOUNTS_MODE=on`. It also exports `envFor(t)`, which returns an `Env` built on
   `t.db` for direct module tests.
 - Modify: root `package.json` scripts `test`, `lint` and `typecheck` to
   `npm run <x> --workspaces --if-present`.
@@ -209,17 +212,18 @@ workerd/D1, add Miniflare as described. Merge only after the v0.2.0 tag.
     attributes; `maxAgeS = 0` clears)
 - Modify: `apps/api/src/index.ts`, `export default { fetch(req, env, ctx) }`:
   - A non-`/api/` path goes to `env.ASSETS.fetch(req)`.
-  - Otherwise, the account-route gate (ACCOUNTS_ENABLED + exact origin, account routes
-    only), then a route table keyed by
+  - Otherwise, the account-route gate (`ACCOUNTS_MODE` not off + exact origin, account
+    routes only), then a route table keyed by
     `"METHOD /path"`. An unknown route is 404. Every result goes through
     `withApiHeaders`.
 - Test: `apps/api/test/http.test.ts` (via `startWorker`)
 
 - [ ] Failing tests:
   - `static paths go to assets`: `/`, `/train` and `/assets/a.js` return body `asset:/...`
-    with no `Cache-Control: no-store`, also with `ACCOUNTS_ENABLED=false`.
-  - `api 404 when disabled`: `ACCOUNTS_ENABLED=false`, `/api/me` -> 404 with the 4 headers.
-  - `gate leaves other api routes alone`: `ACCOUNTS_ENABLED=false` does not 404 a
+    with no `Cache-Control: no-store`, also with `ACCOUNTS_MODE=off`.
+  - `api 404 when off`: `ACCOUNTS_MODE=off` (and unset), `/api/me` -> 404 with the 4 headers.
+  - `hidden mode serves account routes`: `ACCOUNTS_MODE=hidden`, `/api/me` -> 401.
+  - `gate leaves other api routes alone`: `ACCOUNTS_MODE=off` does not 404 a
     non-account route (e.g. `/api/feedback` if present).
   - `api 404 on foreign host`: `https://evil.test/api/me` -> 404.
   - `unknown api route 404 with headers`.
@@ -235,7 +239,8 @@ workerd/D1, add Miniflare as described. Merge only after the v0.2.0 tag.
 - Create: `apps/api/src/auth/session.ts`:
   - `startSession(env: Env, req: Request, userId: string): Promise<{ sessionId: string;
     browserId: string; setCookies: string[] }>`. It calls `ensureBrowser` and then inserts
-    `web_sessions`.
+    `web_sessions`, and sets `users.last_active_at = now` (so a returning idle user is
+    never pruned right after signing in).
   - `ensureBrowser(env, req, userId): Promise<{ browserId: string; setCookie?: string }>`:
     - Cookie id present with a row for this user: bump `last_seen_at` and reuse it.
     - Absent, or the row belongs to another user: insert a new row, with `label` from
@@ -250,7 +255,8 @@ workerd/D1, add Miniflare as described. Merge only after the v0.2.0 tag.
   - `sha256 matches node crypto`.
   - `startSession stores only the token hash` (no row column equals the cookie token).
   - `session cookie attributes`: `__Host-tbt_session=`, `HttpOnly`, `Secure`,
-    `SameSite=Lax`, `Path=/`, `Max-Age=2592000`.
+    `SameSite=Lax`, `Path=/`, `Max-Age=34560000`; D1 `expires_at` = now + 30 days.
+  - `startSession bumps last_active_at`.
   - `browser cookie reused for same user` (same id, no new setCookie).
   - `shared PC: other user's browser cookie gets a new id` (A's row unchanged, B gets
     a new id + setCookie with `Max-Age=34560000`).
@@ -300,7 +306,8 @@ workerd/D1, add Miniflare as described. Merge only after the v0.2.0 tag.
 - Create: `apps/api/src/routes/account.ts`:
   - `GET /api/me` -> `{ email, passkeys: [{id, createdAt, lastUsedAt}], browsers: [{id,
     label, lastSeenAt, current, phones: [{id, name, lastSeenAt}]}] }`. Phones are
-    `status='active'` only. 401 `{error:"signed_out"}` when `authBrowser` is null.
+    `status='active'` only. 401 `{error:"signed_out", mode}` when `authBrowser` is
+    null, where `mode` is `hidden` or `on`, so the SPA knows whether to show Sign-in.
   - `POST /api/auth/signout`:
     - Requires `authBrowser` + `requireJson`.
     - Deletes the session row, then deletes this browser's `pairing_codes` in
@@ -310,11 +317,11 @@ workerd/D1, add Miniflare as described. Merge only after the v0.2.0 tag.
 - Test: `apps/api/test/account.test.ts` (via `startWorker`; seed rows with SQL + a known token)
 
 - [ ] Failing tests:
-  - `me 401 signed out`.
+  - `me 401 signed out carries mode` (`hidden` vs `on`).
   - `me lists passkeys, browsers with current flag, active phones only`.
   - `signout clears session cookie, keeps browser cookie, deletes session row`.
   - `signout cancels open and claimed pairing codes for this browser only`.
-  - `signout rejects missing Origin or non-JSON` (403).
+  - `signout rejects missing Origin (401) or non-JSON (415)`.
   - `revoke is skipped without RELAY` (direct test, no throw).
   - `revoke posts payload to idFromName(userId)` (a fake namespace records the
     `idFromName` arg, URL, method and body).

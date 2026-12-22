@@ -94,14 +94,14 @@ No session results, input traces or history ever reach the server (spec 1.1 as a
 | Threat | Boundary | Planned mitigation | Residual |
 |---|---|---|---|
 | Session theft | 6 | `__Host-` cookie, HttpOnly, Secure, SameSite=Lax; hashed at rest; 30-day idle expiry; revocable per browser | XSS in the app could still act as the user (CSP as today) |
-| CSRF on account actions | 6 | Exact `Origin == SITE_ORIGIN` + `Content-Type: application/json` on every non-GET; GETs never change state | - |
+| CSRF on account actions | 6 | Exact `Origin == SITE_ORIGIN` + `Content-Type: application/json` on every non-GET. GETs change no account state, except the Google start/callback navigation pair, which state bound to a `__Host-` challenge cookie + PKCE + nonce protects | - |
 | Login CSRF (a link to someone else's account) | 6, 7 | The email-link page shows the account email (non-consuming peek) before Sign in | User attention |
 | Email-link interception or prefetch | 7 | Token in the URL fragment (not sent to servers or prefetchers), stripped at once; 15-min TTL, single use; Mailgun tracking off; beacon excluded from `/account*` (Web Analytics rule) | Mailbox compromise = account compromise (as with any email sign-in) |
-| Account takeover by linking a Google account with a non-authoritative email | 8 | Link by email only for `@gmail.com` or a Workspace `hd`; otherwise an email link must be confirmed first; `google_sub` is the identity key | - |
+| Account takeover by linking a Google account with a non-authoritative email | 8 | Link by email only for `@gmail.com` or a Workspace `hd`. Otherwise an email link must be confirmed in the same browser that started the Google sign-in (challenge cookie + `challenge_id` match). `google_sub` is the identity key | - |
 | WebAuthn challenge replay | 6 | Single-use server-side challenges bound to ceremony and user; `userVerification: 'required'`; exact origin and RP ID | - |
 | Stream viewer scans the pairing QR | 9 | 2-min single-use code; browser Allow showing the device name and a 4-digit number that must match the phone; token issued only after Allow | A user who allows without checking |
 | Pairing races (double claim or approve, late approval) | 9 | Every transition is one conditional UPDATE on state + expiry + browser | - |
-| Device token leak | 9 | Generated on the phone; only its hash is sent or stored; never in a URL; Keystore on Android; unpair revokes | - |
+| Device token leak | 9 | Generated on the phone; only its hash is sent at claim and stored in D1; afterwards it travels only as a bearer header or subprotocol entry, never in a URL; Keystore on Android; unpair revokes | Visible in devtools on the phone |
 | Revocation vs a live peer-to-peer channel | 6, 9 | Revoke hook to the relay (best-effort) + browser-enforced leases (`GET /api/devices` every 5 min, 10-min hard deadline; ADR 0021) | Up to the lease window |
 | Account enumeration | 6 | Identical 202 for every email-link request; no "user exists" responses | Timing (D1 write either way) |
 | Email flood / quota abuse | 6, 7 | Per-IP rate limit (approximate, per location), 5 per email per hour, a global daily cap | Distributed abuse up to the cap |

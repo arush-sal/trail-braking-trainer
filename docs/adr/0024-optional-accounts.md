@@ -45,7 +45,7 @@ on `/api/*`. Accounts build on that same Worker.
   labels and device names, and last-seen dates. No results, input traces or
   history ever reach the server. Every token is stored only as a SHA-256 hash.
 - **Retention:** a daily scheduled job deletes accounts idle for one year.
-- **Kill switch:** `ACCOUNTS_ENABLED` gates the account routes only
+- **Kill switch:** `ACCOUNTS_MODE` (`off` | `hidden` | `on`) gates the account routes only
   (`/api/feedback` stays ungated). Account routes also answer only on the
   production origin.
 - **This narrows ADR 0008:** "no Worker code" becomes "Worker code for
@@ -83,7 +83,8 @@ on `/api/*`. Accounts build on that same Worker.
     feedback.
   - The Web Analytics rule.
   - Approval of the first deploy that carries account code.
-  - Turning on `ACCOUNTS_ENABLED`.
+  - Signing in on production with `ACCOUNTS_MODE=hidden` (routes work, no Sign-in
+    link), then switching it to `on`.
 - Account code merges to master only after the v0.2.0 tag.
 
 ## Evidence / validation
