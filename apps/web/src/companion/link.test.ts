@@ -326,6 +326,53 @@ describe('LAN enforcement', () => {
     expect(browser.lanVerified).toBe(false);
   });
 
+  it('closes when getStats reports a public address only after the deadline', async () => {
+    const { browser, browserPc } = await pair();
+    let release = () => {};
+    browserPc.statsGate = new Promise((r) => (release = r));
+    browserPc.selectRemote('81.2.69.160');
+    await connect();
+    await tick(CHECK_WAIT_MS);
+    expect(browser.state).toBe('open'); // opened unverified at the deadline
+    release();
+    await tick();
+    expect(browserPc.closed).toBe(true);
+    expect(browser.state).toBe('idle');
+  });
+
+  it('keeps polling after the deadline and closes on a non-LAN pair selected late', async () => {
+    const { browser, browserPc } = await pair();
+    browserPc.stats = [];
+    await connect();
+    await tick(CHECK_WAIT_MS);
+    expect(browser.state).toBe('open');
+    browserPc.selectRemote('81.2.69.160');
+    await tick(250);
+    expect(browser.state).toBe('idle');
+  });
+
+  it('flips lanVerified to true when a LAN verdict arrives after the deadline', async () => {
+    const { browser, browserPc } = await pair();
+    let release = () => {};
+    browserPc.statsGate = new Promise((r) => (release = r));
+    browserPc.selectRemote('192.168.1.40');
+    await connect();
+    await tick(CHECK_WAIT_MS);
+    expect(browser.lanVerified).toBe(false);
+    release();
+    await tick();
+    expect(browser.state).toBe('open');
+    expect(browser.lanVerified).toBe(true);
+  });
+
+  it('stays open with lanVerified false while the address stays hidden', async () => {
+    const { browser } = await pair();
+    await connect();
+    await tick(3 * RECHECK_MS);
+    expect(browser.state).toBe('open');
+    expect(browser.lanVerified).toBe(false);
+  });
+
   it('opens with lanVerified false when the remote address is hidden, true when it is LAN', async () => {
     const { browser, phone, browserPc } = await pair();
     browserPc.selectRemote('192.168.240.112');

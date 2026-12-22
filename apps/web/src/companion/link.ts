@@ -217,23 +217,31 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
     return addr === null ? 'none' : addr === '' ? 'hidden' : isLanAddress(addr, o.lan) ? 'lan' : 'bad';
   }
 
-  /** Polls for the selected pair; opening waits for the verdict, or CHECK_WAIT_MS without one. */
+  /**
+   * Polls for the selected pair until a verdict ('lan', 'hidden' or 'bad'). Opening waits for it, or for
+   * CHECK_WAIT_MS without one (then opens unverified and keeps polling). 'bad' always closes, however late.
+   */
   function firstCheck(p: RTCPeerConnection) {
-    let done = false;
-    const finish = (v: Verdict) => {
-      if (done || pc !== p) return;
-      done = true;
-      clearTimeout(deadline);
-      if (v === 'bad') return lost();
-      lanVerified = v === 'lan';
+    const proceed = () => {
+      if (checked || pc !== p) return;
       checked = true;
       maybeOpen();
     };
-    const deadline = setTimeout(() => finish('none'), CHECK_WAIT_MS);
+    const deadline = setTimeout(proceed, CHECK_WAIT_MS);
     void (async () => {
-      while (!done && pc === p) {
+      // ponytail: polls every CHECK_POLL_MS for as long as no pair is reported; back off if a platform never reports one.
+      while (pc === p) {
         const v = await inspect(p);
-        if (v !== 'none') return finish(v);
+        if (pc !== p) return;
+        if (v === 'bad') {
+          clearTimeout(deadline);
+          return lost();
+        }
+        if (v !== 'none') {
+          clearTimeout(deadline);
+          lanVerified = v === 'lan';
+          return proceed();
+        }
         await new Promise((r) => setTimeout(r, CHECK_POLL_MS));
       }
     })();
