@@ -212,6 +212,11 @@ for ((i = 1; i <= $#; i++)); do
   if [[ ${!i} == --secrets-file ]]; then j=$((i + 1)); f=${!j}; echo "file=$f" >>"$CF_STUB_LOG"
     echo "mode=$(stat -c %a "$f")" >>"$CF_STUB_LOG"; jq -c 'keys' "$f" >>"$CF_STUB_LOG"; fi
 done
+if [[ " $* " == *" versions create "* ]]; then
+  echo "Worker Version ID: 0123abcd-0000-4000-8000-000000000000"
+  echo "Version Preview URL: https://0123abcd-trail-braking-trainer.sub.workers.dev"
+  echo "Version Preview Alias URL: https://v9-8-7-trail-braking-trainer.sub.workers.dev"
+fi
 STUB
 chmod +x "$tmp/cf-stub"
 log="$tmp/cf-stub.log"
@@ -238,6 +243,68 @@ gate '[{"domain":"*-trail-braking-trainer.sub.workers.dev"}]' "$D" tag1 && ok "a
 gate '[{"domain":null,"destinations":[{"type":"preview_worker","worker_id":"tag1"}]}]' "$D" tag1 && ok "access: preview_worker app" || bad "access: preview_worker app"
 gate '[{"domain":null,"destinations":[{"type":"preview_worker","worker_id":"other"}]},{"domain":"x.aru.sh/admin"}]' "$D" tag1 && bad "access: other worker accepted" || ok "access: other worker rejected"
 gate '[]' "$D" tag1 && bad "access: none accepted" || ok "access: none rejected"
+
+# Preview and promote end to end against stub cf and stub Cloudflare API (curl on PATH).
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/curl" <<'STUB'
+#!/usr/bin/env bash
+url="" method=GET
+for ((i = 1; i <= $#; i++)); do
+  case ${!i} in https://*) url=${!i} ;; -X) j=$((i + 1)); method=${!j} ;; esac
+done
+echo "$method ${url#*/accounts/a/}" >>"$CURL_STUB_LOG"
+r() { printf '{"success":true,"result":%s}\n' "$1"; }
+access=${CURL_STUB_ACCESS:-'[{"domain":"*-trail-braking-trainer.sub.workers.dev"}]'}
+subdomain=${CURL_STUB_SUBDOMAIN:-'{"enabled":false,"previews_enabled":true}'}
+case "$method $url" in
+  "GET "*/workers/subdomain) r '{"subdomain":"sub"}' ;;
+  "GET "*/workers/scripts) r '[{"id":"trail-braking-trainer","tag":"tag1"}]' ;;
+  "GET "*/access/apps) r "$access" ;;
+  "GET "*/workers/scripts/trail-braking-trainer/versions/*) r "{\"metadata\":{\"annotations\":{\"workers/tag\":\"${CURL_STUB_TAG:-v9.8.7}\"}}}" ;;
+  "POST "*/workers/scripts/trail-braking-trainer/subdomain) r '{"enabled":false,"previews_enabled":true}' ;;
+  "GET "*/workers/scripts/trail-braking-trainer/subdomain) r "$subdomain" ;;
+  *) echo "unexpected $method $url" >&2; exit 22 ;;
+esac
+STUB
+chmod +x "$tmp/bin/curl"
+clog="$tmp/curl.log"
+stubbed() { rm -f "$log" "$clog"; env "${creds[@]}" "${secrets[@]}" PATH="$tmp/bin:$PATH" CF_BIN="$tmp/cf-stub" CF_STUB_LOG="$log" CURL_STUB_LOG="$clog" "$@"; }
+VID=0123abcd-0000-4000-8000-000000000000
+if out=$(stubbed "$root/scripts/deploy.sh" --preview "$site" 2>&1) &&
+  grep -qx "version_id=$VID" <<<"$out" && grep -qx 'preview_url=https://0123abcd-trail-braking-trainer.sub.workers.dev' <<<"$out" &&
+  grep -qx 'alias_url=https://v9-8-7-trail-braking-trainer.sub.workers.dev' <<<"$out" &&
+  grep -qx "cwd=$site" "$log" && grep -qx 'arg=versions' "$log" && grep -qx 'arg=--prebuilt' "$log" &&
+  grep -qx 'arg=--preview-alias' "$log" && grep -qx 'arg=v9-8-7' "$log" && grep -qx 'mode=600' "$log" &&
+  grep -qx 'GET access/apps' "$clog" && f="$(sed -n 's/^file=//p' "$log")" && [[ -n $f && ! -e $f ]]; then
+  ok "preview: Access gate checked, prebuilt version uploaded with secrets, ids and URLs parsed"
+else
+  bad "preview end to end: $out $(cat "$log" "$clog" 2>/dev/null)"
+fi
+if ! out=$(CURL_STUB_ACCESS='[]' stubbed "$root/scripts/deploy.sh" --preview "$site" 2>&1) &&
+  grep -q "no Cloudflare Access application protects" <<<"$out" && [[ ! -e $log ]]; then
+  ok "preview: refuses without an Access app, before any upload"
+else
+  bad "preview without Access: $out"
+fi
+if out=$(stubbed "$root/scripts/deploy.sh" --promote "$VID" 9.8.7 2>&1) &&
+  [[ "$(cat "$clog")" == "GET workers/scripts/trail-braking-trainer/versions/$VID"$'\n'"POST workers/scripts/trail-braking-trainer/subdomain"$'\n'"GET workers/scripts/trail-braking-trainer/subdomain" ]] &&
+  grep -qx 'arg=deployments' "$log" && grep -Fqx "arg=[{\"version_id\":\"$VID\",\"percentage\":100}]" "$log"; then
+  ok "promote: checks the tag, turns workers.dev off and verifies, then routes 100% to the version"
+else
+  bad "promote end to end: $out $(cat "$log" "$clog" 2>/dev/null)"
+fi
+if ! out=$(CURL_STUB_SUBDOMAIN='{"enabled":true,"previews_enabled":true}' stubbed "$root/scripts/deploy.sh" --promote "$VID" 9.8.7 2>&1) &&
+  grep -q "still on" <<<"$out" && [[ ! -e $log ]]; then
+  ok "promote: refuses while workers.dev is still on, before routing traffic"
+else
+  bad "promote with workers.dev on: $out"
+fi
+if ! out=$(CURL_STUB_TAG=v1.0.0 stubbed "$root/scripts/deploy.sh" --promote "$VID" 9.8.7 2>&1) &&
+  grep -q "is tagged 'v1.0.0', expected v9.8.7" <<<"$out" && [[ ! -e $log ]] && ! grep -q POST "$clog"; then
+  ok "promote: refuses a version with another tag, changing nothing"
+else
+  bad "promote with wrong tag: $out"
+fi
 
 # Promote turns the public workers.dev route off (a trigger setting that version uploads and
 # deployments never apply) and fails closed unless Cloudflare reports it off with previews on.
