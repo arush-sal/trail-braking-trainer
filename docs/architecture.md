@@ -141,9 +141,11 @@ the built site copied unchanged as assets); the signed release ships that Build 
 `scripts/deploy.sh` uploads it with `--prebuilt`. Later features (accounts, ADR 0024; the Android
 relay, ADRs 0021-0023) add routes and bindings to the same program.
 
-## Planned: Android companion (ADR 0021-0023, not implemented)
+## Planned: Android companion (ADR 0021-0023, mostly not implemented)
 
-Accepted design, no code yet (R-044..R-050). An Android Capacitor app
+Accepted design (R-044..R-050). Only the signaling relay is implemented
+(`apps/relay`, built by `cf build` in `deploy/relay/`): tested in local workerd,
+not deployed and not verified on Cloudflare. An Android Capacitor app
 (`apps/companion`, ADR 0022) pairs with one signed-in browser through a QR
 code, a matching confirm number and an explicit Allow. The two peers talk over
 a LAN-only WebRTC data channel (`tbt.companion.v1`). A Cloudflare relay Worker
