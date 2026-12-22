@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 const scanBarcode = vi.hoisted(() => vi.fn());
-vi.mock('@capacitor/barcode-scanner', () => ({ CapacitorBarcodeScanner: { scanBarcode }, CapacitorBarcodeScannerTypeHint: { QR_CODE: 0 } }));
+vi.mock('@capacitor/barcode-scanner', () => ({ CapacitorBarcodeScanner: { scanBarcode }, CapacitorBarcodeScannerTypeHint: { QR_CODE: 0 }, CapacitorBarcodeScannerAndroidScanningLibrary: { ZXING: 'zxing', MLKIT: 'mlkit' } }));
 import { modelName, scanQr } from './plugins';
 
 beforeEach(() => void scanBarcode.mockReset());
@@ -11,7 +11,7 @@ it('scans QR codes only and returns the text', async () => {
   scanBarcode.mockResolvedValue({ ScanResult: 'hello', format: 0 });
   expect(await scanQr()).toEqual({ text: 'hello' });
   expect(scanBarcode.mock.calls[0]).toMatchObject([{ vibrateOnScan: false }]); // the app has no VIBRATE permission: true would crash it
-  expect(scanBarcode.mock.calls[0]![0]).toMatchObject({ hint: 0 });
+  expect(scanBarcode.mock.calls[0]![0]).toMatchObject({ hint: 0, android: { scanningLibrary: 'zxing' } }); // Google's ML Kit is not in the app
 });
 it('tells cancelled, no camera permission and other errors apart', async () => {
   fails('OS-PLUG-BARC-0006');

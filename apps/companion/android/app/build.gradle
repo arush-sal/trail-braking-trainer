@@ -25,7 +25,7 @@ android {
         release {
             // Unsigned until Phase 7 sets signingConfig here.
             minifyEnabled = true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
     // The page for a System WebView that is too old (capacitor.config.ts `errorPath`). It lives
@@ -34,6 +34,15 @@ android {
     lint {
         abortOnError = true
     }
+}
+
+// The scanner runs in ZXing mode (src/native/plugins.ts). Its other engine, Google's ML Kit, stays out
+// of the app together with the Google services that report usage (ADR 0022, a privacy decision).
+configurations.configureEach {
+    exclude group: 'com.google.mlkit'
+    exclude group: 'com.google.android.gms'
+    exclude group: 'com.google.android.datatransport'
+    exclude group: 'com.google.firebase'
 }
 
 dependencies {

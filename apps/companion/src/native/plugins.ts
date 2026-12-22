@@ -3,7 +3,7 @@ import type { Scan } from '../session';
 /** One QR scan with the native scanner. Loaded on use: the package drags in a web scanner the app never runs. */
 export async function scanQr(): Promise<Scan> {
   try {
-    const { CapacitorBarcodeScanner, CapacitorBarcodeScannerTypeHint } = await import('@capacitor/barcode-scanner');
+    const { CapacitorBarcodeScanner, CapacitorBarcodeScannerAndroidScanningLibrary, CapacitorBarcodeScannerTypeHint } = await import('@capacitor/barcode-scanner');
     const { ScanResult } = await CapacitorBarcodeScanner.scanBarcode({
       hint: CapacitorBarcodeScannerTypeHint.QR_CODE,
       scanInstructions: 'Scan the code on your PC',
@@ -11,6 +11,7 @@ export async function scanQr(): Promise<Scan> {
       torchButtonOnAccessibilityLabel: 'Torch on',
       torchButtonOffAccessibilityLabel: 'Torch off',
       vibrateOnScan: false, // the app has no VIBRATE permission, so true would crash it
+      android: { scanningLibrary: CapacitorBarcodeScannerAndroidScanningLibrary.ZXING }, // Google's ML Kit is left out of the app (ADR 0022)
     });
     return { text: ScanResult };
   } catch (e) {
