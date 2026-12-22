@@ -322,6 +322,15 @@ describe('relay socket', () => {
     expect(e.link.closed).toBe(true);
   });
 
+  it('a phone revoked during a relay outage loses its open link at the reconnect check', async () => {
+    const e = await connected();
+    relay().drop(1006);
+    e.setReply(() => json(200, [{ deviceId: 'd1', status: 'denied' }, { deviceId: 'd2', status: 'active' }]));
+    await tick(1000); // the reconnect re-checks first
+    expect(sockets()).toHaveLength(2);
+    expect(e.link.closed).toBe(true);
+  });
+
   it('4001 replaced and stop() do close an open link', async () => {
     const a = await connected();
     relay().drop(4001);

@@ -391,6 +391,15 @@ describe('revoke', () => {
     await phone(u, 'd3', 'b1');
   });
 
+  it('by deviceId tells the browser even when that phone has no relay socket (its LAN link may be open)', async () => {
+    const u = user();
+    const [b, p] = await pair(u, 'b1', 'd1');
+    p.ws.close();
+    expect(await b.next()).toEqual({ type: 'peer', deviceId: 'd1', state: 'offline' });
+    await (await revoke(u, { deviceId: 'd1' })).arrayBuffer();
+    expect(await b.next()).toEqual({ type: 'revoked', deviceId: 'd1' });
+  });
+
   it('by webSessionId closes that browser socket and refuses that session only', async () => {
     const u = user();
     const [b, p] = await pair(u, 'b1', 'd1');

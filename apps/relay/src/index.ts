@@ -160,13 +160,10 @@ export class Relay extends DurableObject {
 
     const hit = this.live().filter(([, i]) => listedAs(i).some((k) => keys.includes(k)));
     for (const [ws, i] of hit) this.close(ws, i, REVOKED, 'revoked');
-    for (const [, i] of hit) {
-      if (i.role === 'phone') {
-        const browser = this.browserOf(i.browserId);
-        if (browser) send(browser, { type: 'revoked', deviceId: i.deviceId });
-      }
-      this.left(i);
-    }
+    // Whether or not that phone has a relay socket: its LAN link to a browser may be open without one.
+    // Every browser of the account hears it; the one it is paired with drops the link.
+    if ('deviceId' in body) for (const [ws, i] of this.live()) if (i.role === 'browser') send(ws, { type: 'revoked', deviceId: body.deviceId });
+    for (const [, i] of hit) this.left(i);
     return status(204);
   }
 

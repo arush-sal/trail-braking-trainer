@@ -113,6 +113,8 @@ export function createCompanionHost(d: HostDeps) {
   };
 
   const leased = () => now() - lastOk < LEASE_MS;
+  /** This phone may have a link and be obeyed. */
+  const may = (id: string) => leased() && active.has(id) && !ignored.has(id);
 
   /** Active device ids; 'stop' when signed out or accounts are off (401, 403, 404); null when unknown. */
   async function devices(): Promise<Set<string> | 'stop' | null> {
@@ -207,6 +209,7 @@ export function createCompanionHost(d: HostDeps) {
       return;
     }
     active = r;
+    sync(); // a phone revoked during the outage loses its open link now
     open();
   }
 
@@ -315,7 +318,6 @@ export function createCompanionHost(d: HostDeps) {
    * online at the relay; an open one outlives relay outages (a redeploy, a phone socket in the background).
    */
   function sync() {
-    const may = (id: string) => leased() && active.has(id) && !ignored.has(id);
     for (const [id, p] of [...peers]) {
       if (may(id) && (p.link.state === 'open' || online.has(id))) continue;
       peers.delete(id);
@@ -349,7 +351,7 @@ export function createCompanionHost(d: HostDeps) {
     });
     const p: Peer = { link, signal, sent: {} };
     peers.set(id, p);
-    link.onMessage((m) => fromPhone(p, m));
+    link.onMessage((m) => fromPhone(id, p, m));
     link.onState((s) => {
       if (s === 'closed' && peers.get(id) === p) peers.delete(id);
       if (s === 'open') {
@@ -397,8 +399,8 @@ export function createCompanionHost(d: HostDeps) {
     send('snapshot', snapshot());
   }
 
-  function fromPhone(p: Peer, m: Exclude<PhoneMessage, { type: 'hello' | 'incompatible' }> | UnknownOp) {
-    if (!leased()) return sync(); // after sleep a message can beat every timer
+  function fromPhone(id: string, p: Peer, m: Exclude<PhoneMessage, { type: 'hello' | 'incompatible' }> | UnknownOp) {
+    if (!may(id)) return sync(); // e.g. after sleep, a message can beat every timer
     const r = m.type === 'command' ? command(m.cmd) : { ok: false, reason: 'unsupported' }; // ops: Phase 5/6
     p.link.send({ type: 'result', id: m.id, ...r });
   }

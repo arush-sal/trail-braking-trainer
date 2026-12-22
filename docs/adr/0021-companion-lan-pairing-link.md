@@ -174,6 +174,9 @@ companion's.
   `/internal/revoke` on the user's relay DO, naming a `deviceId`,
   `webSessionId`, `browserId` or `all`. The DO closes the matching sockets
   and pushes `revoked` to the browser, which closes that peer connection.
+  - A `deviceId` revoke reaches the browser even when that phone has no relay
+    socket, because its LAN link may still be open. A browser that was offline
+    itself drops the phone at its reconnect check.
   - The call stays fast: the caller times out after 2 s and only warns on
     failure.
   - The DO remembers revoked ids for 10 minutes, the lease window
