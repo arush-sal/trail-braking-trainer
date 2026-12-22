@@ -62,8 +62,9 @@ amended for ADR 0014. Hardware and real-browser behavior is still unverified
 
 ## Feedback Worker (ADR 0020)
 
-From v0.2.0 the site's Worker runs code on `/api/*` only (`runWorkerFirst`); every other path is
-still served as static assets. The first and only route at launch is `POST /api/feedback`.
+The site's Worker runs code on `/api/*` (`runWorkerFirst`) and, from v0.2.1, for requests that match
+no file: page paths get the `index.html` asset with its `_headers` (CSP included), a missing
+`/assets/*` file gets an uncached 404. Files that exist are served as static assets without code. The first and only route at launch is `POST /api/feedback`.
 
 **Data flow.** Browser (feedback page) -> `POST /api/feedback` (same origin) -> Worker -> Mailgun
 HTTP API (plain text, tracking off) -> the owner's inbox (`FEEDBACK_TO`). A report holds the kind,

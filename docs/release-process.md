@@ -19,8 +19,9 @@ attested, published as a GitHub Release, and those exact bytes are deployed.
 
 `scripts/deploy.sh [--dry-run] <bundle dir>` deploys the verified bundle with the
 lockfile-pinned `cf` CLI (ADR 0008, ADR 0020) to the Worker `trail-braking-trainer`
-(config: `deploy/cloudflare.config.ts`): static assets with single-page-app fallback,
-code from `apps/api` on `/api/*` only, custom domain `trail-braking-trainer.aru.sh`
+(config: `deploy/cloudflare.config.ts`): static assets; code from
+`apps/api` on `/api/*` and for requests that match no file (index.html for pages, an uncached
+404 for `/assets/*`); custom domain `trail-braking-trainer.aru.sh`
 (zone `aru.sh`, same account), no `workers.dev` route, version preview URLs on. It runs
 `cf ... --prebuilt --no-provision` from the bundle root, so the uploaded Worker script is
 the signed `bundle/index.js` byte for byte, and passes `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`,

@@ -83,6 +83,29 @@ to the same Worker or next to it.
   Later features keep those changes backward compatible (expand-only
   migrations, additive relay messages).
 
+## Amendment, 2026-12-23 (v0.2.1): missing assets are never index.html
+`notFoundHandling: "single-page-application"` answered every unmatched path
+with index.html and HTTP 200, and the `/assets/*` rule in `_headers` then marked
+that HTML as immutable for a year. During the v0.2.0 rollout, edges still on
+v0.1.2 answered requests for new files that way (5 of 190 assets and
+`robots.txt` in one pass, all correct minutes later). A browser caught in that
+window could keep HTML in place of a script, the core or a voice clip. The
+weakness dates from v0.1.0.
+
+- `notFoundHandling: "none"` plus an `ASSETS` binding: unmatched requests reach
+  the Worker, which returns the index.html asset for pages (GET, HEAD), 405 for
+  other methods, and 404 with `no-store` for `/assets/*`.
+- `runWorkerFirst` stays `["/api/*"]`, so existing files never run code. Direct
+  visits to pages other than `/` now do.
+- `check-build-output.sh` refuses a build without this configuration.
+- A rollout is protected only when the version being replaced has the fix, so
+  the first protected rollout is the one after v0.2.1.
+- `deploy/assets-only` (v0.1.x rollback) keeps the old behaviour.
+
+Checked on throwaway Worker `tbt-dev-fallback` (deleted): pages served through
+the Worker carried the same CSP and `no-cache` as `/`, plus Referrer-Policy,
+Permissions-Policy, COOP and nosniff; missing assets returned 404 `no-store`.
+
 ## Evidence / validation
 Throwaway Workers on the owner's account, 2026-12-22, `cf` 1.1.0,
 `@cloudflare/vite-plugin` 2.2.2, Vite 8.4.2, compatibility date 2026-11-01,

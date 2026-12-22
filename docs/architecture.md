@@ -130,8 +130,8 @@ and fails if the production `dist` contains the hook.
 ## Server code: `/api/*` Worker (ADR 0020)
 
 Training needs no server (R-001). From v0.2.0 the site's Cloudflare Worker also runs a small,
-dependency-free TypeScript program (`apps/api`) for `/api/*` only; every other path is a static
-asset. `apps/api/src/index.ts` matches exact paths from a route table (`routes.ts`), answers
+dependency-free TypeScript program (`apps/api`) for `/api/*`, and for requests that match no file:
+it answers pages with index.html and missing `/assets/*` with a 404. Existing files are static assets. `apps/api/src/index.ts` matches exact paths from a route table (`routes.ts`), answers
 404/405/500 itself and gives every response the API headers (`http.ts`). The first route is
 `POST /api/feedback` (`feedback/feedback.ts`), which mails the owner through Mailgun
 (`mail/mailgun.ts`). `make build` bundles it with `cf build` in `deploy/` (Cloudflare Vite plugin,

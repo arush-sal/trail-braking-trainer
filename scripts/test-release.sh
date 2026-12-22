@@ -31,7 +31,7 @@ w="$BO/workers/default"
 mkdir -p "$w/bundle" && cp -R "$tmp/dist" "$w/assets"
 echo '{"producer":{"name":"@cloudflare/vite-plugin","version":"2.2.2"},"buildContext":{"isPreview":false,"mode":"production"}}' >"$BO/config.json"
 cat >"$w/worker.config.json" <<'JSON'
-{"name":"trail-braking-trainer","compatibilityDate":"2026-11-01","assets":{"notFoundHandling":"single-page-application","runWorkerFirst":["/api/*"]},"workersDev":false,"previewUrls":true,"env":{"APP_VERSION":{"type":"text","value":"9.8.7"}},"manifest":{"type":"partial","mainModule":"index.js","modules":{}}}
+{"name":"trail-braking-trainer","compatibilityDate":"2026-11-01","assets":{"notFoundHandling":"none","runWorkerFirst":["/api/*"]},"workersDev":false,"previewUrls":true,"env":{"ASSETS":{"type":"assets"},"APP_VERSION":{"type":"text","value":"9.8.7"}},"manifest":{"type":"partial","mainModule":"index.js","modules":{}}}
 JSON
 echo 'export default { fetch: () => new Response("api") };' >"$w/bundle/index.js"
 
@@ -160,6 +160,8 @@ o="$(bo)"; rm "$o/workers/default/bundle/index.js"
 expect_fail "check-build-output requires the Worker" "lacks workers/default/bundle/index.js" "$root/scripts/check-build-output.sh" "$o"
 o="$(bo)"; jq '.name = "other" ' "$o/workers/default/worker.config.json" >"$tmp/wc" && mv "$tmp/wc" "$o/workers/default/worker.config.json"
 expect_fail "check-build-output rejects another Worker" "not the trail-braking-trainer Worker" "$root/scripts/check-build-output.sh" "$o"
+o="$(bo)"; jq '.assets.notFoundHandling = "single-page-application"' "$o/workers/default/worker.config.json" >"$tmp/wc" && mv "$tmp/wc" "$o/workers/default/worker.config.json"
+expect_fail "check-build-output rejects index.html for missing assets" "not the trail-braking-trainer Worker" "$root/scripts/check-build-output.sh" "$o"
 o="$(bo)"; jq '.assets.runWorkerFirst = true' "$o/workers/default/worker.config.json" >"$tmp/wc" && mv "$tmp/wc" "$o/workers/default/worker.config.json"
 expect_fail "check-build-output rejects code on every path" "not the trail-braking-trainer Worker" "$root/scripts/check-build-output.sh" "$o"
 if mk=$(make -s -C "$root" -n build 2>&1) && grep -q "check-dist.sh" <<<"$mk" && grep -q "check-build-output.sh" <<<"$mk"; then ok "make build runs the gates"; else bad "make build does not run check-dist.sh and check-build-output.sh"; fi

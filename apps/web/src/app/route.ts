@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 // Client-side views (no router dependency). Hosting serves index.html for unknown paths
-// (SPA fallback), so every path below is a real, shareable URL.
+// (the Worker's page fallback, ADR 0020), so every path below is a real, shareable URL.
 export const ROUTES = [
   { path: '/', label: 'Main' },
   { path: '/device', label: 'Device' },
