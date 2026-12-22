@@ -36,6 +36,8 @@ test('a rate-limited report keeps the text and offers Copy report', async ({ pag
   await mockApi(page, 429);
   await page.goto('/feedback');
   const v = view(page);
+  // The error region is mounted from the start (so it is announced) but must not show an empty box.
+  expect((await v.locator('[role="alert"]').boundingBox())?.height ?? 0).toBe(0);
   await v.getByRole('textbox', { name: 'Message' }).fill('Pedal jitter at rest');
   await v.getByRole('button', { name: 'Send' }).click();
   await expect(v.getByRole('alert')).toHaveText('Too many reports from here. Try again in a minute.');

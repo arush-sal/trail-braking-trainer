@@ -125,7 +125,7 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
 :where(.view) th, :where(.view) td { padding: 6px var(--s3); text-align: left; border-bottom: 1px solid var(--divider); }
 :where(.view) th { color: var(--muted); font-weight: 700; font-size: 13px; }
 
-:where(.view) [role="alert"] { padding: var(--s3) var(--s4); border-left: 3px solid var(--led-r); border-radius: var(--r-control); background: var(--led-r-tint); font-weight: 700; }
+:where(.view) [role="alert"]:not(:empty) { padding: var(--s3) var(--s4); border-left: 3px solid var(--led-r); border-radius: var(--r-control); background: var(--led-r-tint); font-weight: 700; }
 :where(.view) [role="note"], .callout { padding: var(--s3) var(--s4); border-left: 3px solid var(--signal); border-radius: var(--r-control); background: var(--signal-tint); font-size: var(--fs-label); }
 
 /* live readout */

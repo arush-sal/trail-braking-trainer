@@ -107,7 +107,7 @@ export function FeedbackView({ details, initialKind, submit = submitFeedback }: 
       </div>
       <p className="hint">Sent to the developer's inbox by email (Mailgun). Nothing is stored on this site. Your email is used only to reply.</p>
       <div className="feedback__actions">
-        <Button type="submit" aria-disabled={sending || !ready}>{sending ? 'Sending...' : 'Send'}</Button>
+        <Button type="submit" variant="primary" aria-disabled={sending || !ready}>{sending ? 'Sending...' : 'Send'}</Button>
         {result && !result.ok && <Button variant="outline" onClick={() => void onCopy()}>Copy report</Button>}
         {copy && <span className="hint">{copy}</span>}
       </div>

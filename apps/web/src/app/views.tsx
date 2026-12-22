@@ -89,7 +89,7 @@ export function MainContent({ values, snap }: { values: Values; snap: Snapshot }
     <>
       <div className="main-hero">
         <div className="main-hero__copy">
-          <p className="lede">Smooth brake release, steering and throttle, trained by ear. Follow a target tone, then see how closely you matched it.</p>
+          <p className="lede">Follow a target tone with your pedals and wheel, then see how closely you matched it.</p>
           <div className="main-hero__cta"><Link to="/train" className="btn btn--lg btn--primary">Open Train</Link></div>
         </div>
         {live ? <LiveDash values={values} snap={snap} /> : (
