@@ -75,6 +75,7 @@ test-wasm: wasm ## Shared frame fixtures + TS mock frames through the built core
 test-e2e: build ## Playwright tests against an e2e-mode bundle (E2E_PROJECT, default Chromium); checks prod has no test hooks or test driver
 	scripts/check-dist.sh apps/web/dist
 	VITE_APP_VERSION=$(VERSION) npm run build -w apps/web -- --mode e2e --outDir dist-e2e
+	npm run build -w apps/companion -- --mode e2e --outDir dist-e2e
 	npx playwright test --project=$(E2E_PROJECT)
 
 sbom: ## Syft SPDX JSON in dist-release/: source (all npm incl. dev, Go, Actions) + web bundle (prod npm, Go)

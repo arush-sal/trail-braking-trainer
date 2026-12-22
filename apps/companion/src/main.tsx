@@ -23,7 +23,8 @@ async function main() {
   const session = createSession({
     http: (o) => CapacitorHttp.request(o),
     storage,
-    scan: scanQr,
+    // No camera in a browser test: it hands over the QR text (tests/e2e/companion-app.spec.ts). Compiled out of the app.
+    scan: import.meta.env.MODE === 'e2e' ? async () => ({ text: await (window as unknown as { __tbtScan(): Promise<string> }).__tbtScan() }) : scanQr,
     localNetwork: LocalNetwork,
     keepAwake: (on) => void (on ? KeepAwake.keepAwake() : KeepAwake.allowSleep()).catch(() => undefined),
     WebSocket,
