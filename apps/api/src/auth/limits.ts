@@ -1,5 +1,6 @@
 // Sign-in mail limits (ADR 0024): per IP (RL_EMAIL binding), per address per hour and a
 // global daily cap (email_sends ledger). Every mail-sending path checks all three.
+import { ipKey } from '../feedback/feedback';
 import { sha256 } from './crypto';
 import type { AccountEnv } from './gate';
 
@@ -9,7 +10,7 @@ export const DEFAULT_DAILY_CAP = 200;
 /** Per-IP limit on sign-in mail; allowed when the binding is absent (local/dev). */
 export async function ipAllowed(env: AccountEnv, req: Request): Promise<boolean> {
   if (!env.RL_EMAIL) return true;
-  const { success } = await env.RL_EMAIL.limit({ key: req.headers.get('CF-Connecting-IP') ?? 'unknown' });
+  const { success } = await env.RL_EMAIL.limit({ key: ipKey(req.headers.get('CF-Connecting-IP') ?? 'unknown') });
   return success;
 }
 

@@ -109,6 +109,13 @@ describe('POST /api/auth/email/start', () => {
     expect(mails).toHaveLength(0);
   });
 
+  it('keys IPv6 clients by their /64, like feedback', async () => {
+    const keys: string[] = [];
+    const RL_EMAIL = { limit: async ({ key }: { key: string }) => (keys.push(key), { success: true }) };
+    await start('me@x.test', { env: { ...base, RL_EMAIL } as Env, headers: { 'CF-Connecting-IP': '2001:db8:1:2:3:4:5:6' } });
+    expect(keys).toEqual(['2001:db8:1:2::/64']);
+  });
+
   it('503 without mail config, 502 when Mailgun fails', async () => {
     const noMail = { ...base, MAILGUN_API_KEY: undefined } as Env;
     expect((await start('me@x.test', { env: noMail })).status).toBe(503);
