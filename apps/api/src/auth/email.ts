@@ -5,7 +5,7 @@ import { MailError, mailConfig } from '../mail/mailgun';
 import { sha256 } from './crypto';
 import type { AccountEnv } from './gate';
 import { finishGoogleConfirm } from './google';
-import { emailAllowed } from './limits';
+import { emailAllowed, ipAllowed } from './limits';
 import { sendSignInLink, type LinkPurpose } from './links';
 import { readAuthPost } from './request';
 import { startSession } from './session';
@@ -19,10 +19,7 @@ export async function handleEmailStart(req: Request, env: AccountEnv): Promise<R
   if (!email) return apiJson({ error: 'email' }, 400);
   const cfg = mailConfig(env);
   if (!cfg) return apiJson({ error: 'unavailable' }, 503);
-  if (env.RL_EMAIL) {
-    const { success } = await env.RL_EMAIL.limit({ key: req.headers.get('CF-Connecting-IP') ?? 'unknown' });
-    if (!success) return apiJson({ error: 'rate_limited' }, 429);
-  }
+  if (!(await ipAllowed(env, req))) return apiJson({ error: 'rate_limited' }, 429);
   const now = Date.now();
   if (await emailAllowed(env, email, now)) {
     try {
