@@ -130,6 +130,10 @@ route (owned by user-management, next to `apps/api/src/auth/verify.ts`):
 - Results never travel as one message. `sessionResults` carries metrics only.
   Each round's traces go as their own `roundTraces` message. A round holds up
   to 1000 display points per axis (`core/metrics` `MaxDisplayPoints`).
+- Results and traces wait behind every other message, so a transfer never delays
+  a snapshot, live values or the answer to a command. The browser sends one
+  round's traces per 200 ms, rounded to 0.01 %, and stops when a new session
+  starts. The phone shows the numbers at once and each chart as it arrives.
 - `results(false)` strips only the full-resolution `traces`. The self-paced
   `shape` series stays at full resolution, so the browser downsamples it to
   `MaxDisplayPoints` before sending or saving it.

@@ -3,7 +3,7 @@
 JSON returned by `tbtCore.api.results(includeFull)` (bridge: `results(includeFull = false)`) and consumed
 by the results UI. The `results(false)` payload of each finished session is also
 kept in browser-local history (IndexedDB `tbt.history.v1`, never uploaded; ADR 0023)
-and, once the companion ships, sent to a paired phone over the LAN link (ADR 0021). Note:
+and sent to a paired phone over the LAN link (ADR 0021, R-048), which does not store it. Note:
 `results(false)` drops only the full-resolution `traces`. The self-paced `shape`
 series stays at full resolution, so history and the link downsample it to
 `MaxDisplayPoints`. Go (`core/metrics`, `core/api`) produces it; TypeScript

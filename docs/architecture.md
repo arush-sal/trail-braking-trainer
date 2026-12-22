@@ -207,11 +207,16 @@ While `/api/me` gives no answer, `App` asks again every 30 s, when the network r
   60 s late). A device no longer active loses its link; 401/403/404 stops the host. Network errors
   never extend it: every link drops 10 minutes after the last successful check, and a command that
   arrives after that is ignored.
-- To the phone: `ready` and `snapshot` (runner snapshot, `allowed` per command, label) on change,
-  at most 5 per second, and a `result` for every `command` and `op`. Commands go through the
+- To the phone: `ready` and `snapshot` (runner snapshot, `allowed` per command, label, whole seconds left in a
+  countdown or rest) on change, at most 5 per second, and a `result` for every `command` and `op`. Commands go through the
   shared dispatcher as source `phone`; Start, Resume and Retry answer `hidden` or `audio-locked`
   first and switch the PC to Train. Every op, and any command a newer phone knows and this site does
   not, answers `unsupported`.
+- Second screen (R-048): `live` (inputs and target) ten times a second in COUNTDOWN, ACTIVE and REST;
+  `roundResult` when a round ends; `sessionResults`, then one `roundTraces` per poll, when the session
+  ends. The host reads results from the core as the state changes, so they always match the state it
+  sent. A phone that connects later gets them too, for as long as that state lasts. The inputs, the
+  clock and the results come from `phoneFeed` in `app/services.ts`.
 - Settings shows a Phone row (Connected with Disconnect, In use by another tab, Waiting for your
   phone, Disconnected, Replaced by another tab) only when the host is not idle.
 
@@ -235,8 +240,12 @@ tokens through `@web`:
   replaced. After a minute in the background the app closes the relay and
   the link (newer Androids freeze it sooner), and connects again when it is back in front. The screen stays awake while a session runs and the app is
   in front.
-- `App.tsx`, `Remote.tsx`: Pair, Connecting, Remote and the Settings sheet. The snapshot has no countdown or
-  rest seconds, so the Remote shows the stage without them.
+- `App.tsx`, `Remote.tsx`: Pair, Connecting, Remote and the Settings sheet. An older site sends no seconds: the
+  Remote then shows the stage without them.
+- `SecondScreen.tsx`: input bars with the target while a session runs, the last round's numbers while resting,
+  and the site's `ResultsView` after it. Live values have their own subscription, so they redraw only the bars,
+  and they disappear after 2.5 s without news. Results are kept in memory only, until the next session or the
+  link's end; an open Results sheet comes back after a reconnect.
 - `index.html` has a CSP whose only connection is the site's relay; the pairing API uses native HTTP. The site
   is fixed at build time (`VITE_SITE_ORIGIN`). `?demo=<state>` shows any screen on the dev server only.
 

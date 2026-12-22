@@ -20,6 +20,7 @@ type Props = { state: Extract<State, { view: 'connected' }>; session: Pick<Sessi
 export function Remote({ state: { ready, snapshot: s, round: last, results }, session: { command, live }, onResults }: Props) {
   const over = s.state === 'IDLE' || s.state === 'COMPLETE' || s.state === 'ABORTED';
   const stage = s.held ? 'PAUSED' : s.state;
+  const hasResults = results !== null;
   const primary = over ? 'start' : stage === 'PAUSED' || stage === 'SOURCE_LOST' ? 'resume' : 'pause';
 
   // Start, Resume and Retry need the trainer tab in front with its sound on: the PC refuses them otherwise.
@@ -57,7 +58,7 @@ export function Remote({ state: { ready, snapshot: s, round: last, results }, se
     fit();
     addEventListener('resize', fit);
     return () => removeEventListener('resize', fit);
-  }, [over, primary, !results]);
+  }, [over, primary, hasResults]);
 
   const [asking, setAsking] = useState(false);
   if (asking && !can('stop')) setAsking(false); // it ended by itself
@@ -96,7 +97,7 @@ export function Remote({ state: { ready, snapshot: s, round: last, results }, se
         {key(primary, 'key--main')}
         {!over && SECONDARY.map((c) => key(c, 'key--sm'))}
         {!over && key('stop', 'key--stop')}
-        {over && results && <Button keycap="default" className="key key--results" onClick={onResults}>Results</Button>}
+        {over && hasResults && <Button keycap="default" className="key key--results" onClick={onResults}>Results</Button>}
       </div>
       <div className="question">
         <Sheet title="Stop the session?" open={asking} onClose={() => setAsking(false)} side="bottom">

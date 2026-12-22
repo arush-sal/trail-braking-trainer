@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { startStack } from '../../apps/api/src/test/stack';
 import { driver, setupSession } from './input';
 
-// The Android companion end to end (R-042, R-044..R-046; ADR 0021, 0022): the phone app's own build in one
+// The Android companion end to end (R-042, R-044..R-046, R-048; ADR 0021, 0022): the phone app's own build in one
 // browser context, the trainer in another, with the real API, database and relay in workerd and a real
 // WebRTC link between the two. Missing here: a phone, its camera, Android, and a real network.
 test.skip(({ browserName }) => browserName !== 'chromium', 'both ends ship in Chromium; Secure cookies on localhost');
@@ -68,12 +68,31 @@ test('scan, compare the number, Allow, drive a session from the phone, unpair', 
   await expect.poll(state(pc)).toBe('PAUSED');
   await phone.getByRole('button', { name: 'Resume' }).click();
   await expect.poll(state(pc)).not.toBe('PAUSED');
+
+  // The second screen: the brake follows the PC's input and target, then the round's numbers while resting.
+  const brake = phone.getByRole('meter', { name: 'Brake' });
+  await expect(brake).toHaveAttribute('aria-valuetext', '40%, target 40%', { timeout: 15_000 });
+  const last = phone.getByRole('group', { name: 'Round 1' });
+  await expect(last).toBeVisible({ timeout: 30_000 });
+  await expect(last).toContainText('Brake error');
+  await expect(phone.getByText(/^Rest \d+ s$/).first()).toBeAttached();
   await phone.getByRole('button', { name: 'Stop' }).click();
   await phone.getByRole('button', { name: 'Stop session' }).click();
   await expect.poll(state(pc)).toBe('ABORTED');
 
-  await phone.reload(); // the app restarts: still paired, connects by itself
-  await expect(phone.getByText('Connected', { exact: true })).toBeVisible({ timeout: 15_000 });
+  // The same results on both, and still there after the app restarts (still paired, it connects by itself).
+  await go(pc, 'History');
+  const rounds = (p: Page) => p.getByRole('list', { name: 'Choose a round' }).first();
+  await expect(rounds(pc)).toContainText('pp');
+  const path = (p: Page) => p.getByTestId('path-brake-actual').first();
+  for (const restart of [false, true]) {
+    if (restart) await phone.reload();
+    await phone.getByRole('button', { name: 'Results' }).click({ timeout: 15_000 });
+    await expect(rounds(phone)).toHaveText(await rounds(pc).textContent() ?? '');
+    await expect(path(phone)).toHaveAttribute('d', /^M/);
+  }
+  await phone.getByRole('button', { name: 'Close' }).click();
+  await expect(phone.getByText('Connected', { exact: true })).toBeVisible();
 
   await phone.getByRole('button', { name: 'Settings' }).click();
   await phone.getByRole('button', { name: 'Unpair', exact: true }).click();
