@@ -8,6 +8,7 @@ import { signedOut } from './account';
 import { randomPin, randomSecret, sha256 } from './crypto';
 import type { AccountEnv } from './gate';
 import { readSessionPost } from './request';
+import { revoke } from './revoke';
 import { authBrowser, requireJson } from './verify';
 
 export const PAIR_CODE_TTL_MS = 2 * 60_000;
@@ -135,11 +136,13 @@ async function decide(req: Request, env: AccountEnv, state: 'approved' | 'denied
 export const handlePairApprove = (req: Request, env: AccountEnv): Promise<Response> => decide(req, env, 'approved');
 export const handlePairDeny = (req: Request, env: AccountEnv): Promise<Response> => decide(req, env, 'denied');
 
+const bearer = (req: Request): string | undefined => /^Bearer (\S+)$/.exec(req.headers.get('Authorization') ?? '')?.[1];
+
 /** From the phone: `Authorization: Bearer <token>` -> pending | active | denied | expired. */
 export async function handlePairStatus(req: Request, env: AccountEnv): Promise<Response> {
   const limited = await pairLimited(env, req);
   if (limited) return limited;
-  const token = /^Bearer (\S+)$/.exec(req.headers.get('Authorization') ?? '')?.[1];
+  const token = bearer(req);
   const row = token
     ? await env.DB.prepare(
         `SELECT d.status, p.expires_at FROM devices d LEFT JOIN pairing_codes p ON p.device_id = d.id WHERE d.token_hash = ?`,
@@ -150,4 +153,22 @@ export async function handlePairStatus(req: Request, env: AccountEnv): Promise<R
   if (!row) return apiJson({ error: 'unauthorized' }, 401);
   const expired = row.status === 'pending' && (row.expires_at === null || row.expires_at <= Date.now());
   return apiJson({ state: expired ? 'expired' : row.status }, 200);
+}
+
+/** From the phone: removes itself, so no working token is left behind. 401 also means "already gone". */
+export async function handlePairUnpair(req: Request, env: AccountEnv): Promise<Response> {
+  const limited = await pairLimited(env, req);
+  if (limited) return limited;
+  const token = bearer(req);
+  const unknown = apiJson({ error: 'unauthorized' }, 401);
+  if (!token) return unknown;
+  const hash = await sha256(token);
+  const [, removed] = await env.DB.batch([
+    env.DB.prepare("DELETE FROM pairing_codes WHERE state = 'claimed' AND device_id = (SELECT id FROM devices WHERE token_hash = ?)").bind(hash),
+    env.DB.prepare('DELETE FROM devices WHERE token_hash = ? RETURNING id, user_id').bind(hash),
+  ]);
+  const device = removed.results[0] as { id: string; user_id: string } | undefined;
+  if (!device) return unknown;
+  await revoke(env, device.user_id, { deviceId: device.id });
+  return apiJson({}, 200);
 }

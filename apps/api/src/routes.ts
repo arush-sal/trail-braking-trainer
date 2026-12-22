@@ -6,7 +6,7 @@ import { handleEmailFinish, handleEmailPeek, handleEmailStart } from './auth/ema
 import { accountRoute } from './auth/gate';
 import { handleGoogleCallback, handleGoogleStart } from './auth/google';
 import { handleAccountDelete, handleBrowserRemove, handlePhoneRemove } from './auth/manage';
-import { handlePairApprove, handlePairClaim, handlePairDeny, handlePairPoll, handlePairStart, handlePairStatus } from './auth/pair';
+import { handlePairApprove, handlePairClaim, handlePairDeny, handlePairPoll, handlePairStart, handlePairStatus, handlePairUnpair } from './auth/pair';
 import {
   handlePasskeyLoginOptions,
   handlePasskeyLoginVerify,
@@ -37,13 +37,14 @@ export const routes: Route[] = [
   { path: '/api/auth/passkey/login/options', methods: ['POST'], handler: accountRoute(handlePasskeyLoginOptions) },
   { path: '/api/auth/passkey/login/verify', methods: ['POST'], handler: accountRoute(handlePasskeyLoginVerify) },
   { path: '/api/auth/passkey/remove', methods: ['POST'], handler: accountRoute(handlePasskeyRemove) },
-  // Phone pairing: start/poll/approve/deny from the signed-in browser, claim/status from the phone.
+  // Phone pairing: start/poll/approve/deny from the signed-in browser, claim/status/unpair from the phone.
   { path: '/api/pair/start', methods: ['POST'], handler: accountRoute(handlePairStart) },
   { path: '/api/pair/claim', methods: ['POST'], handler: accountRoute(handlePairClaim) },
   { path: '/api/pair/poll', methods: ['GET'], handler: accountRoute(handlePairPoll) },
   { path: '/api/pair/approve', methods: ['POST'], handler: accountRoute(handlePairApprove) },
   { path: '/api/pair/deny', methods: ['POST'], handler: accountRoute(handlePairDeny) },
   { path: '/api/pair/status', methods: ['POST'], handler: accountRoute(handlePairStatus) },
+  { path: '/api/pair/unpair', methods: ['POST'], handler: accountRoute(handlePairUnpair) },
   { path: '/api/devices/phone/remove', methods: ['POST'], handler: accountRoute(handlePhoneRemove) },
   { path: '/api/devices/browser/remove', methods: ['POST'], handler: accountRoute(handleBrowserRemove) },
   { path: '/api/account/delete', methods: ['POST'], handler: accountRoute(handleAccountDelete) },

@@ -259,6 +259,8 @@ out, and session results are never stored on the server.
 - QR payload format (agreed): `${SITE_ORIGIN}/pair#c=<43-char base64url code>`.
 
 ### Device list, revoke, delete
+- `POST /api/pair/unpair` (from the phone, bearer token, rate-limited like status) -> deletes that
+  phone, ends a code still waiting for Allow, + revoke `{deviceId}`; 401 when already gone.
 - `POST /api/devices/phone/remove {id}` (own rows) -> delete + revoke `{deviceId}`.
 - `POST /api/devices/browser/remove {id}` ("Remove browser") -> delete the browser, which
   cascades to its sessions, codes and phones, + revoke `{browserId}`. Removing the
