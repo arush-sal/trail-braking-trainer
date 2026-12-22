@@ -245,7 +245,7 @@ UI copy (exact): heading `Feedback`; kinds `Bug`, `Hardware report`, `Idea`; che
 **Interfaces:**
 - Produces: `SUPPORT_LINE: string` (value from Global Constraints until Task 11 changes it on evidence); `TESTED: readonly { setup: string; platform: string; note?: string }[]` = ClubSport DD+ with CSL Elite Pedals V2 (via base), Ubuntu 24.04 + Chrome 159; PlayStation controller, Ubuntu 24.04 + Chrome 159; Bose QC45 Bluetooth audio, note `tested with the PlayStation controller setup`
 
-Privacy copy (exact, Guide and Main short form): `Your inputs and results never leave this browser and are gone when the tab closes. Device setup is saved in this browser. Feedback you send goes to the developer. Page loads are counted by Cloudflare Web Analytics. Voice commands and some browser voices may send audio or text to your browser's maker.`
+Privacy copy (exact, Guide and Main short form; revised in the phase 3 review): `Your inputs and results stay in this browser and are gone when the tab closes. Device setup is saved in this browser. Feedback you send goes to the developer. Page loads are counted by Cloudflare Web Analytics. Voice commands, and network voices if you turn them on, may send audio or spoken text (including results) to your browser's maker.`
 
 - [ ] **Step 1: Failing tests:** `copy.test.ts` reads every non-test `.tsx` under `apps/web/src` and fails on `/docs\/[\w./-]+\.md/` or `PROPOSED`; Main renders `SUPPORT_LINE` and every `TESTED.setup`; Guide has `#privacy` with the exact privacy copy.
 - [ ] **Step 2: Run** -> FAIL. **Step 3: Implement** copy (spacious, few words; keep "not coaching advice"). **Step 4: Run** `make test` + e2e -> PASS (update e2e selectors that matched old copy).
