@@ -1,0 +1,32 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, render, screen } from '@testing-library/react';
+import { PhoneShell } from './PhoneShell';
+
+afterEach(() => { cleanup(); history.replaceState(null, '', '/'); });
+const DESKTOP = 'Training needs a desktop browser with a wheel, pedals or controller.';
+
+describe('PhoneShell', () => {
+  it.each(['/', '/train', '/history', '/device', '/guide', '/nope'])('renders Main for %s, with no app nav', (path) => {
+    history.replaceState(null, '', path);
+    render(<PhoneShell />);
+    expect(screen.getByText(DESKTOP)).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Primary' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Open Train|Go to Train/ })).toBeNull();
+  });
+
+  it('renders the feedback form on /feedback, without device details', () => {
+    history.replaceState(null, '', '/feedback');
+    render(<PhoneShell />);
+    expect(screen.getByRole('heading', { name: 'Feedback', level: 1 })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy();
+    expect(screen.queryByRole('checkbox', { name: 'Include these details' })).toBeNull();
+  });
+
+  it('links to Feedback and to the full site, keeping the current path', () => {
+    history.replaceState(null, '', '/guide');
+    render(<PhoneShell />);
+    expect(screen.getByRole('link', { name: 'Feedback' }).getAttribute('href')).toBe('/feedback');
+    expect(screen.getByRole('link', { name: 'Show the full site' }).getAttribute('href')).toBe('/guide?full=1');
+  });
+});

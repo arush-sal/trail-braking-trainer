@@ -1,0 +1,3 @@
+/* Phone shell (R-039). */
+.phone { display: grid; gap: var(--s6); padding-block: var(--s6); }
+.phone__desk { font-weight: 700; }
