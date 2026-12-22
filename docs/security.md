@@ -7,7 +7,8 @@ R-001, R-005, R-027, R-029, R-031. Reporting process: `SECURITY.md`. Release cha
 The trainer is a static bundle (HTML, JS, CSS, Go `core.wasm` + `wasm_exec.js`). It has no
 backend, accounts, cookies, or analytics. Since 2026-12-16 it stores one thing in the browser:
 the device setup under the `localStorage` key `tbt.setup.v1` (ADR 0014). Session results are
-still never stored. Everything below is checked against this repository at the date above,
+still never stored. Optional accounts (ADR 0024, not built yet) are covered in their own
+planned threat model below. Everything below is checked against this repository at the date above,
 amended for ADR 0014. Hardware and real-browser behavior is still unverified
 (`docs/validation-log.md`).
 
@@ -58,6 +59,54 @@ amended for ADR 0014. Hardware and real-browser behavior is still unverified
 | **E**levation: XSS leading to script execution | 1 | React escaping. No `dangerouslySetInnerHTML`, `eval` or `new Function`. CSP without `'unsafe-inline'` or `'unsafe-eval'`. `object-src`/`base-uri` `'none'` | Trusted Types not enforced (see gaps) |
 | **E**levation: clickjacking | 1 | `frame-ancestors 'none'` | - |
 | **E**levation: CI/release compromise | 4 | Actions pinned by SHA, per-job least-privilege tokens, zizmor, protected tag + environment (`docs/release-process.md`) | Branch and tag protection settings live in GitHub and are owner-managed |
+
+## Optional accounts (ADR 0024): planned threat model
+
+Status: accepted 2026-12-22, **not built yet**. Everything above describes the repository as it
+is today. This section is the threat model that the accounts work (R-040..R-043,
+`docs/superpowers/specs/2026-12-22-user-accounts-design.md`) is built and tested against. Each
+part moves into the main tables as it ships.
+
+### New assets
+
+| Asset | Where it lives | Why it matters |
+|---|---|---|
+| Account record | D1 `users`: email (lowercased), Google subject id when used, created and last-active times | PII. Deleted on request or after 1 year idle |
+| Passkey public keys | D1 `passkeys` | Public keys only. Losing them means re-adding passkeys, not a breach |
+| Browser and phone records | D1 `browsers` and `devices`: label/name, last seen | Shows which devices can control a session |
+| Session, email-link, pairing and device secrets | Cookies (`__Host-tbt_session`), email links, QR codes, phone Keystore; D1 holds only SHA-256 hashes | Session theft or device impersonation |
+| Worker secrets | GitHub environment secrets, passed on upload (ADR 0020): Google client secret, Mailgun key | Sign-in integrity, mail quota |
+
+No session results, input traces or history ever reach the server (spec 1.1 as amended).
+
+### New trust boundaries
+
+6. **Browser <-> API Worker / D1** (`/api/*`, same origin). Cookie session, plus an exact
+   Origin check and a JSON body on every state-changing call.
+7. **Worker <-> Mailgun.** Sign-in links go out with click and open tracking off.
+8. **Browser <-> Google OIDC.** Authorization code + PKCE + state + nonce; the ID token is
+   verified with `jose`.
+9. **Phone <-> API Worker.** No Origin (native HTTP). Authenticated by a single-use pairing
+   code, then by a bearer device token. Rate-limited.
+
+### Threats and planned mitigations
+
+| Threat | Boundary | Planned mitigation | Residual |
+|---|---|---|---|
+| Session theft | 6 | `__Host-` cookie, HttpOnly, Secure, SameSite=Lax; hashed at rest; 30-day idle expiry; revocable per browser | XSS in the app could still act as the user (CSP as today) |
+| CSRF on account actions | 6 | Exact `Origin == SITE_ORIGIN` + `Content-Type: application/json` on every non-GET; GETs never change state | - |
+| Login CSRF (a link to someone else's account) | 6, 7 | The email-link page shows the account email (non-consuming peek) before Sign in | User attention |
+| Email-link interception or prefetch | 7 | Token in the URL fragment (not sent to servers or prefetchers), stripped at once; 15-min TTL, single use; Mailgun tracking off; beacon excluded from `/account*` (Web Analytics rule) | Mailbox compromise = account compromise (as with any email sign-in) |
+| Account takeover by linking a Google account with a non-authoritative email | 8 | Link by email only for `@gmail.com` or a Workspace `hd`; otherwise an email link must be confirmed first; `google_sub` is the identity key | - |
+| WebAuthn challenge replay | 6 | Single-use server-side challenges bound to ceremony and user; `userVerification: 'required'`; exact origin and RP ID | - |
+| Stream viewer scans the pairing QR | 9 | 2-min single-use code; browser Allow showing the device name and a 4-digit number that must match the phone; token issued only after Allow | A user who allows without checking |
+| Pairing races (double claim or approve, late approval) | 9 | Every transition is one conditional UPDATE on state + expiry + browser | - |
+| Device token leak | 9 | Generated on the phone; only its hash is sent or stored; never in a URL; Keystore on Android; unpair revokes | - |
+| Revocation vs a live peer-to-peer channel | 6, 9 | Revoke hook to the relay (best-effort) + browser-enforced leases (`GET /api/devices` every 5 min, 10-min hard deadline; ADR 0021) | Up to the lease window |
+| Account enumeration | 6 | Identical 202 for every email-link request; no "user exists" responses | Timing (D1 write either way) |
+| Email flood / quota abuse | 6, 7 | Per-IP rate limit (approximate, per location), 5 per email per hour, a global daily cap | Distributed abuse up to the cap |
+| Privileged action after session theft | 6 | Adding a passkey or deleting the account needs a sign-in within 15 minutes | - |
+| Data retention | - | Daily job deletes accounts idle for 1 year; account deletion cascades every row | - |
 
 ## Privacy review findings
 

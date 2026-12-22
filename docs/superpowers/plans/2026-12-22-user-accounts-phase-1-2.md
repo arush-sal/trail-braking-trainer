@@ -104,6 +104,10 @@ own plan files once phase 2's harness exists.
 
 ### Task 1.3: Security, README, architecture, SECURITY.md
 
+> Executed as: a clearly labelled *planned* accounts section in `docs/security.md` (nothing is built yet,
+> so current-state lines stay true). README, `SECURITY.md` and `docs/architecture.md` change in
+> phase 2, when `apps/api` code exists.
+
 **Files:**
 - Modify: `docs/security.md`:
   - The intro ("no backend, accounts, cookies") is rewritten.
