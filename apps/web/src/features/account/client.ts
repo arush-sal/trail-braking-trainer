@@ -14,12 +14,34 @@ export type AccountState =
 /** Never throws: status 0 is a network failure or timeout. */
 export type Reply = { status: number; data: Record<string, unknown> };
 export type AccountApi = { post(path: string, body?: unknown): Promise<Reply>; getJson(path: string): Promise<Reply> };
-export type Account = AccountApi & { get(): AccountState; subscribe(cb: () => void): () => void; refresh(): Promise<void> };
+export type Account = AccountApi & {
+  get(): AccountState;
+  subscribe(cb: () => void): () => void;
+  refresh(): Promise<void>;
+  /** The first load, once: only on an account page, or where someone has signed in before. */
+  load(onAccountPage: boolean): void;
+};
 
-export function createAccount(fetchImpl: typeof fetch = (...a) => fetch(...a)): Account {
+/** Go-live switch for the public Sign in link. Set it to true in the release that sets ACCOUNTS_MODE=on. */
+export const ACCOUNTS_PUBLIC: boolean = false;
+/** Header link text, or null for no link. */
+export function headerLabel(s: AccountState, isPublic = ACCOUNTS_PUBLIC): string | null {
+  if (s.status === 'signedIn') return 'Account';
+  return isPublic && s.status !== 'off' ? 'Sign in' : null;
+}
+
+/** "Someone has signed in here": not personal, it only saves other visitors a request to the Worker. */
+export const MARKER = 'tbt.account.v1';
+type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+const browserStore = (): Store | null => { try { return localStorage; } catch { return null; } };
+
+export function createAccount(fetchImpl: typeof fetch = (...a) => fetch(...a), store: Store | null = browserStore()): Account {
   let state: AccountState = { status: 'loading' };
   let latest = 0;
   const subs = new Set<() => void>();
+  let loaded = false;
+  const known = () => { try { return store?.getItem(MARKER) === '1'; } catch { return false; } };
+  const mark = (on: boolean) => { try { if (on) store?.setItem(MARKER, '1'); else store?.removeItem(MARKER); } catch { /* storage blocked: the account pages still work */ } };
   const set = (s: AccountState) => { state = s; for (const cb of [...subs]) cb(); };
 
   async function request(path: string, init?: RequestInit): Promise<Reply & { json: boolean }> {
@@ -34,12 +56,19 @@ export function createAccount(fetchImpl: typeof fetch = (...a) => fetch(...a)): 
   const reply = async (r: Promise<Reply & { json: boolean }>): Promise<Reply> => { const { status, data } = await r; return { status, data }; };
 
   return {
+    load(onAccountPage) {
+      if (loaded || !(onAccountPage || known())) return;
+      loaded = true;
+      void this.refresh();
+    },
     get: () => state,
     subscribe: (cb) => { subs.add(cb); return () => subs.delete(cb); },
     async refresh() {
       const mine = ++latest;
       const r = await request('/api/me');
       if (mine !== latest) return;
+      if (r.status === 200 && r.json) mark(true);
+      else if (r.status === 401 || r.status === 404) mark(false);
       if (r.status === 0 && state.status !== 'loading') return; // offline: keep what we know
       if (r.status === 200 && r.json) set({ status: 'signedIn', me: r.data as unknown as Me });
       else if (r.status === 401) set({ status: 'signedOut', hidden: r.data.mode !== 'on' });

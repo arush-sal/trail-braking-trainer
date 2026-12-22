@@ -7,7 +7,8 @@ Cockpit v3 style, tested against the real Worker.
 
 ## Decisions
 - Off-nav routes (`nav: false`), like `/feedback`. The header (or the Menu sheet below 900 px)
-  shows Sign in or Account only when `ACCOUNTS_MODE` is `on`, or when signed in.
+  shows Account when signed in, and Sign in once `ACCOUNTS_PUBLIC` is true. An ordinary visit makes
+  no `/api` request.
 - One focal action per state: the sign-in buttons, then Pair a phone.
 - The sign-in token is taken out of the address in `main.tsx`, before anything renders.
 - The QR stays dark on light, because cameras read inverted codes poorly. Library: `uqr` 0.1.3

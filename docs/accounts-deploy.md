@@ -16,7 +16,7 @@ Status: nothing here is deployed. The deploy wiring belongs to the release pipel
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secret | from the owner's Google client | "Continue with Google" ends in an error |
 | `MAILGUN_*` | secret | already declared for feedback | email sign-in answers 503 |
 | `RELAY` | Durable Object, `bindings.durableObject({ worker: 'trail-braking-trainer-relay', exportName: 'Relay' })` | android-app's Worker (ADR 0021) | pairing works, the live link does not |
-| cron | `triggers.scheduled({ schedule: '17 3 * * *' })` | daily, UTC | **no retention: idle accounts and expired rows are never deleted** |
+| cron | `triggers.scheduled({ schedule: '17 3 * * *' })` | daily, UTC. A version upload plus promote does **not** apply triggers: the approved job must deploy them and read them back | **no retention: idle accounts and expired rows are never deleted** |
 
 Never set `GOOGLE_AUTH_URL`, `GOOGLE_TOKEN_URL` or `GOOGLE_JWKS_URL` in production. They exist for
 tests, and point sign-in at another identity provider.
@@ -49,7 +49,8 @@ tests, and point sign-in at another identity provider.
 5. **First release with accounts:** approve it with `ACCOUNTS_MODE=off`. Check that the site and feedback
    still work.
 6. **Hidden:** release with `ACCOUNTS_MODE=hidden`. Open `/account` yourself and run the checks below.
-7. **Public:** release with `ACCOUNTS_MODE=on`. To switch accounts off again, release with `off`: sign-in
+7. **Public:** release with `ACCOUNTS_MODE=on` and `ACCOUNTS_PUBLIC = true`
+   (`apps/web/src/features/account/client.ts`, the Sign in link). To switch accounts off again, release with `off`: sign-in
    and pairing stop, the data stays, and training is unaffected.
 
 ## Checks while hidden (record them in `docs/validation-log.md`)
@@ -58,4 +59,4 @@ tests, and point sign-in at another identity provider.
 - Passkey: add, sign out, sign in, remove; on a real device.
 - Pair a real phone; the number matches; Unpair cuts it off.
 - Delete the account, then sign in again: it starts empty.
-- The day after: the cron ran without an error.
+- The day after: the cron trigger exists and ran without an error.

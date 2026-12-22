@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createAccount, takeToken } from './client';
+import { MARKER, createAccount, headerLabel, takeToken } from './client';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const me = { email: 'me@x.test', passkeys: [], browsers: [] };
@@ -47,6 +47,43 @@ describe('createAccount', () => {
     expect(await a.post('/api/x')).toEqual({ status: 204, data: {} });
     expect(await a.post('/api/x')).toEqual({ status: 0, data: {} });
   });
+});
+
+describe('load', () => {
+  it('asks the server only on an account page or where someone signed in before, and once', async () => {
+    const f = vi.fn<typeof fetch>().mockImplementation(async () => json(200, me));
+    const a = createAccount(f);
+    a.load(false);
+    expect(f).not.toHaveBeenCalled();
+    a.load(true);
+    a.load(true);
+    expect(f).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(localStorage.getItem(MARKER)).toBe('1'));
+    const next = createAccount(f);
+    next.load(false);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([401, 404])('a %i forgets the marker; a network failure keeps it; blocked storage never throws', async (status) => {
+    localStorage.setItem(MARKER, '1');
+    await createAccount(async () => { throw new TypeError('down'); }).refresh();
+    expect(localStorage.getItem(MARKER)).toBe('1');
+    await createAccount(async () => json(status, {})).refresh();
+    expect(localStorage.getItem(MARKER)).toBeNull();
+    const boom = () => { throw new DOMException('denied', 'SecurityError'); };
+    const a = createAccount(async () => json(200, me), { getItem: boom, setItem: boom, removeItem: boom });
+    a.load(false);
+    await a.refresh();
+    expect(a.get().status).toBe('signedIn');
+  });
+});
+
+it('headerLabel: Sign in only once accounts are public, Account whenever signed in', () => {
+  expect(headerLabel({ status: 'loading' }, false)).toBeNull();
+  expect(headerLabel({ status: 'signedOut', hidden: true }, false)).toBeNull();
+  expect(headerLabel({ status: 'loading' }, true)).toBe('Sign in');
+  expect(headerLabel({ status: 'off' }, true)).toBeNull();
+  expect(headerLabel({ status: 'signedIn', me }, false)).toBe('Account');
 });
 
 describe('takeToken', () => {
