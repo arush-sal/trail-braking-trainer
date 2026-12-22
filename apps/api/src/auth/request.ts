@@ -10,10 +10,11 @@ export const AUTH_BODY_BYTES = 4096;
 export async function readAuthPost(
   req: Request,
   env: AccountEnv,
+  maxBytes = AUTH_BODY_BYTES,
 ): Promise<{ ok: true; body: Record<string, unknown> } | { ok: false; res: Response }> {
   if (!sameOrigin(req, env)) return { ok: false, res: apiJson({ error: 'origin' }, 403) };
   if (!requireJson(req)) return { ok: false, res: apiJson({ error: 'unsupported_media_type' }, 415) };
-  const text = await readCapped(req, AUTH_BODY_BYTES);
+  const text = await readCapped(req, maxBytes);
   if (text === null) return { ok: false, res: apiJson({ error: 'too_large' }, 413) };
   try {
     const body: unknown = JSON.parse(text);
