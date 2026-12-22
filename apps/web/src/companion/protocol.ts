@@ -107,8 +107,12 @@ const MAX_ENTRIES = MAX_ROUNDS * 12;
 const MAX_METRICS = 64;
 const MAX_HISTORY = 200; // ADR 0023 cap
 
-/** The result for a message type or op kind this version does not know: skip it. */
-export type Unknown = { readonly type: 'unknown' };
+/**
+ * The result for a message type or op kind this version does not know: skip it. An unknown op keeps
+ * its (valid) id, so the browser can answer `result{id, ok:false, reason:'unsupported'}` instead of
+ * leaving a newer phone waiting.
+ */
+export type Unknown = { readonly type: 'unknown'; readonly id?: string };
 export const UNKNOWN: Unknown = Object.freeze({ type: 'unknown' });
 
 // Validators return a fresh value holding only the known fields (unknown keys are dropped, never copied),
@@ -272,7 +276,12 @@ const PHONE: Record<PhoneMessage['type'], (m: O) => PhoneMessage | Unknown | typ
   hello: hello('phone'),
   incompatible,
   command: msg('command', { id, cmd: oneOf(COMMANDS) }),
-  op: (m) => (typeof m.kind !== 'string' ? BAD : Object.hasOwn(OP_VALIDATORS, m.kind) ? OP_VALIDATORS[m.kind]!(m) : UNKNOWN),
+  op: (m) => {
+    if (typeof m.kind !== 'string') return BAD;
+    if (Object.hasOwn(OP_VALIDATORS, m.kind)) return OP_VALIDATORS[m.kind]!(m);
+    const opId = id(m.id);
+    return opId === BAD ? UNKNOWN : { type: 'unknown', id: opId as string };
+  },
 };
 
 export const BROWSER_TYPES = Object.keys(BROWSER) as BrowserMessage['type'][];

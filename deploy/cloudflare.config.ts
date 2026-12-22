@@ -39,6 +39,10 @@ export default defineConfig({
       MAILGUN_DOMAIN: bindings.secret(),
       MAILGUN_API_BASE: bindings.secret(),
       FEEDBACK_TO: bindings.secret(),
+      // Companion signaling relay (ADR 0021): a Durable Object in its own Worker (deploy/relay), so this
+      // Worker exports no DO class and keeps version preview URLs. The relay must already exist: cf refuses
+      // this upload otherwise, so the first release carrying this line waits for the owner-approved bootstrap.
+      RELAY: bindings.durableObject({ worker: 'trail-braking-trainer-relay', exportName: 'Relay' }),
     },
   },
 });

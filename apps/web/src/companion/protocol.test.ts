@@ -23,7 +23,9 @@ describe('contract fixtures (tbt.companion.v1)', () => {
     const out = parse(from, m);
     expect(out).not.toBeNull();
     expect(out!.type).toBe(type);
-    expect(out).toEqual(type === 'unknown' ? { type: 'unknown' } : stripFuture(m));
+    const o = m as { type?: unknown; id?: unknown };
+    const unknownOp = o.type === 'op' && typeof o.id === 'string' ? { id: o.id } : {}; // unknown op kinds keep their id
+    expect(out).toEqual(type === 'unknown' ? { type: 'unknown', ...unknownOp } : stripFuture(m));
   });
 
   it.each(invalid)('rejects invalid/%s', (_f, from, _type, m) => expect(parse(from, m)).toBeNull());
@@ -102,5 +104,13 @@ describe('validators', () => {
   it('accepts a hello from any major (the link answers incompatible), extra fields dropped', () => {
     expect(parsePhoneMessage({ type: 'hello', protocol: 7, side: 'phone', appVersion: '7.0.0', futureCaps: ['x'] })).toEqual({ type: 'hello', protocol: 7, side: 'phone', appVersion: '7.0.0' });
     expect(parsePhoneMessage({ type: 'hello', protocol: 1.5, side: 'phone', appVersion: '1' })).toBeNull();
+  });
+});
+
+describe('unknown op kinds keep their id (so the host can answer ok:false)', () => {
+  it('passes a valid op id through, and only for ops', () => {
+    expect(parsePhoneMessage({ type: 'op', id: 'op-7', kind: 'futureThing', x: 1 })).toEqual({ type: 'unknown', id: 'op-7' });
+    expect(parsePhoneMessage({ type: 'op', id: 42, kind: 'futureThing' })).toEqual({ type: 'unknown' }); // bad id: no reply possible
+    expect(parsePhoneMessage({ type: 'futureType', id: 'x' })).toEqual({ type: 'unknown' }); // not an op: nothing to answer
   });
 });
