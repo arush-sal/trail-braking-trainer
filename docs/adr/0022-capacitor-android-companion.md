@@ -48,8 +48,7 @@ browser's core via a `validateDrill` op, so the APK's rules cannot drift from
 the site's.
 
 **No login.** The app pairs through ADR 0021.
-- If `/api/pair/claim` returns 404 (the `ACCOUNTS_ENABLED` kill switch is
-  off), the app shows "Companion not available yet".
+- If `/api/pair/claim` returns 404 (the `ACCOUNTS_MODE` kill switch is `off`), the app shows "Companion not available yet".
 - If its token stops authenticating (revoked, or the account was deleted
   after a year idle), it shows "Unpaired. Pair again."
 

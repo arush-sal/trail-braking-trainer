@@ -195,7 +195,7 @@ companion's.
   `exports.durableObject({ storage: 'sqlite' })` on the relay and
   `bindings.durableObject({ worker, exportName })` on the main Worker.
   deployment-engg's throwaway `tbt-dev-*` spike confirms it live. First deploy is a one-time, owner-approved dark
-  bootstrap. While `ACCOUNTS_ENABLED=false`, `/api/relay` returns 404.
+  bootstrap. While `ACCOUNTS_MODE` is `off` (or unset), `/api/relay` and `/api/pair/*` return 404; `hidden` is the owner's dark-launch test on prod.
 
 ## Evidence / validation
 
