@@ -9,46 +9,23 @@ import {
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from '@simplewebauthn/server';
-import { apiEmpty, apiJson, readCapped } from '../http';
+import { apiEmpty, apiJson } from '../http';
 import { signedOut } from './account';
 import { clearChallengeCookie, consumeChallenge, createChallenge } from './challenge';
 import { base64url, fromBase64url } from './crypto';
 import type { AccountEnv } from './gate';
-import { readAuthPost } from './request';
+import { readAuthPost, readSessionPost } from './request';
 import { startSession } from './session';
-import { authBrowser, requireJson, type BrowserAuth } from './verify';
 
 const RP_NAME = 'Trail Braking Trainer';
 const CHALLENGE_TTL_MS = 5 * 60_000;
-/** Adding a passkey (or deleting the account) needs a sign-in this recent. */
-export const RECENT_SIGNIN_MS = 15 * 60_000;
 /** WebAuthn responses can carry attestation and extensions; allow more than other auth bodies. */
 const PASSKEY_BODY_BYTES = 16384;
 
 const rpID = (env: AccountEnv): string => new URL(env.SITE_ORIGIN).hostname;
 const withCookies = (cookies: string[]): [string, string][] => cookies.map((c) => ['Set-Cookie', c]);
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** A signed-in JSON POST: session (with exact Origin), optional recent-sign-in rule, capped body. */
-async function sessionPost(
-  req: Request,
-  env: AccountEnv,
-  recent: boolean,
-): Promise<{ ok: true; auth: BrowserAuth; body: Record<string, unknown> } | { ok: false; res: Response }> {
-  if (!requireJson(req)) return { ok: false, res: apiJson({ error: 'unsupported_media_type' }, 415) };
-  const auth = await authBrowser(env, req);
-  if (!auth) return { ok: false, res: signedOut(env) };
-  if (recent && Date.now() - auth.sessionCreatedAt > RECENT_SIGNIN_MS) return { ok: false, res: apiJson({ error: 'reauth' }, 403) };
-  const text = await readCapped(req, PASSKEY_BODY_BYTES);
-  if (text === null) return { ok: false, res: apiJson({ error: 'too_large' }, 413) };
-  try {
-    const body: unknown = JSON.parse(text);
-    if (isObject(body)) return { ok: true, auth, body };
-  } catch {
-    // fall through
-  }
-  return { ok: false, res: apiJson({ error: 'bad_request' }, 400) };
-}
+const sessionPost = (req: Request, env: AccountEnv, recent: boolean) => readSessionPost(req, env, recent, PASSKEY_BODY_BYTES);
 
 export async function handlePasskeyRegisterOptions(req: Request, env: AccountEnv): Promise<Response> {
   const sp = await sessionPost(req, env, true);
