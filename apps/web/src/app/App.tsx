@@ -344,6 +344,7 @@ export function App() {
           <Link to="/feedback">Feedback</Link>
           <a href={REPO} rel="noopener noreferrer">GitHub</a>
           <a href={`${REPO}/blob/master/LICENSE`} rel="noopener noreferrer">Licence (BSL 1.1)</a>
+          <a href="/guide#privacy">Privacy</a>
         </nav>
       </footer>
       <CommandBar snap={snap} runner={svc.runnerRef.current} keys={keys} dispatch={dispatch} />

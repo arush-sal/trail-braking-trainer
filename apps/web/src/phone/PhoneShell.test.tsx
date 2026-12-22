@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { PhoneShell } from './PhoneShell';
+import { PRIVACY, SUPPORT_LINE, TESTED } from '../content/testedWith';
 
 afterEach(() => { cleanup(); history.replaceState(null, '', '/'); });
 const DESKTOP = 'Training needs a desktop browser with a wheel, pedals or controller.';
@@ -13,6 +14,13 @@ describe('PhoneShell', () => {
     expect(screen.queryByRole('navigation', { name: 'Primary' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
     expect(screen.queryByRole('link', { name: /Open Train|Go to Train/ })).toBeNull();
+  });
+
+  it('carries the tested list, support line and privacy (phones never see the Guide)', () => {
+    render(<PhoneShell />);
+    expect(screen.getByText(SUPPORT_LINE)).toBeTruthy();
+    for (const t of TESTED) expect(screen.getByText(t.setup)).toBeTruthy();
+    expect(screen.getByText(PRIVACY)).toBeTruthy();
   });
 
   it('renders the feedback form on /feedback, without device details', () => {

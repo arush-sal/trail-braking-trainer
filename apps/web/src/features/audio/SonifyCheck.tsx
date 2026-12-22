@@ -86,7 +86,7 @@ export function SonifyCheck({ engine: injected, preview }: { engine?: SonifyEngi
       </div>
       <p className="scard__state">Preview audio: <strong>{state}</strong></p>
       {pv.warn && <p role="alert">Audio is {state}{engine.interrupted ? ' (interrupted by the browser or OS)' : ''}. Turn preview audio on again.</p>}
-      {bg && <p role="status">Tab is hidden: audio and input updates may be throttled in background tabs (unverified). Keep this tab visible.</p>}
+      {bg && <p role="status">Tab is hidden: audio and input updates may be throttled in background tabs. Keep this tab visible.</p>}
       <p className="hint">Output latency (base + output, as reported, not measured): {fmtLatency(engine.audioLatency?.().totalMs ?? null)}</p>
       <div className="scard__grid">
         {select('mode', 'Mode', mode, setMode, MODES.map((m) => [m, m]))}

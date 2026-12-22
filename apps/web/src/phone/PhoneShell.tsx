@@ -1,7 +1,8 @@
 // The site on a phone (R-039): Main and Feedback only, static, no input or audio services, no core.
 // Phone reports carry no device details: the phone's own browser says nothing about the rig.
 import { FeedbackView } from '../features/feedback/FeedbackView';
-import { Illustration } from '../app/views';
+import { Illustration, TestedList } from '../app/views';
+import { PRIVACY } from '../content/testedWith';
 import './phone.css';
 
 export function PhoneShell() {
@@ -18,9 +19,11 @@ export function PhoneShell() {
         ) : (
           <section className="view" aria-labelledby="ph-main">
             <h1 id="ph-main">Brake release, <span className="hl">trained by ear.</span></h1>
-            <p className="lede">Follow a target by ear, then see how closely you matched it.</p>
+            <p className="lede">Smooth brake release, steering and throttle, trained by ear. Follow a target tone, then see how closely you matched it.</p>
             <figure className="mini mini--illus" aria-label="Illustration: brake comes off as steering builds"><Illustration /></figure>
             <p className="phone__desk">Training needs a desktop browser with a wheel, pedals or controller.</p>
+            <TestedList />
+            <p className="hint">{PRIVACY}</p>
           </section>
         )}
       </main>

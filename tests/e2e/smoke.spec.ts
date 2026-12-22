@@ -19,7 +19,7 @@ test('app loads, gamepad input reads live, WASM core reports a version, no third
   await settings.getByText('About this build', { exact: true }).click();
   const about = settings.getByTestId('about-build');
   await expect(about).toBeVisible();
-  await expect(about).toContainText('unverified until recorded in docs/validation-log.md');
+  await expect(about).toContainText('Tested so far on a few setups only (see Tested with in the Guide)');
   await expect(about).toContainText('not yet verified with a live PS5');
   await expect(about).toContainText('GT7 steering is unavailable');
   await expect(about).toContainText("tab's memory only");

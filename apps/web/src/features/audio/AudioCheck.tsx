@@ -100,7 +100,7 @@ export function AudioCheck({ getLatestFrame, engine: injected, preview }: Props)
         </span>
         <Switch label="Preview mute" checked={muted} onChange={setMuted} />
       </div>
-      {bg && <p role="status">Tab is hidden: audio and input updates may be throttled in background tabs (unverified). Keep this tab visible.</p>}
+      {bg && <p role="status">Tab is hidden: audio and input updates may be throttled in background tabs. Keep this tab visible.</p>}
       <h4 className="scard__h">Control-update latency</h4>
       <p className="hint">Input frame to audio update. NOT acoustic end-to-end latency; that needs a manual loopback test.</p>
       <LatTiles stats={stats} samples extra={[['Base', fmt(lat.baseLatencyMs)], ['Output', fmt(lat.outputLatencyMs)], ['Base + output (reported)', fmtLatency(lat.totalMs ?? null)]]} />

@@ -115,7 +115,7 @@ export function ChannelCard({ axis, value, pad, note }: { axis: Axis; value: num
                   <Slider label="Deadzone" name={`${L} deadzone`} value={m.deadzone} min={0} max={0.9} step={0.01} format={(v) => v.toFixed(2)}
                     onChange={(v) => edit({ deadzone: v })} />
                   <p className="hint tnum chcard__range">
-                    Range {m.min.toFixed(2)} to {m.max.toFixed(2)}{axis === 'steering' ? `, center ${m.center.toFixed(2)}` : ''}. {m.calibrated ? 'Calibrated.' : 'Defaults, unverified.'}
+                    Range {m.min.toFixed(2)} to {m.max.toFixed(2)}{axis === 'steering' ? `, center ${m.center.toFixed(2)}` : ''}. {m.calibrated ? 'Calibrated.' : 'Defaults (not calibrated).'}
                   </p>
                 </>
               )}

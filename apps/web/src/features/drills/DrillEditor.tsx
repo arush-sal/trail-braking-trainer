@@ -179,7 +179,7 @@ export function DrillEditor({ form, onChange, error, difficulties }: Props) {
       )}
 
       <fieldset>
-        <legend>Tolerance (percent of full travel; PROPOSED presets)</legend>
+        <legend>Tolerance (percent of full travel; starting presets)</legend>
         <label>
           Difficulty{' '}
           <select value={form.difficulty} onChange={(e) => set({ difficulty: e.target.value as Difficulty })}>

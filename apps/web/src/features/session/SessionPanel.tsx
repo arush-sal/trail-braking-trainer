@@ -153,7 +153,7 @@ export const SessionPanel = memo(function SessionPanel({ runner, bridge, preview
                   <option value={CUSTOM}>{form.name} (custom: {form.timing === 'timed' ? 'timed' : 'self-paced'}, {short(LEGAL[form.selection]!)})</option>
                 </select>
               </span>
-              <p className="hint">{preset?.description ?? 'Custom drill built from the parameters below.'} Preset numbers are proposed examples, not coaching advice.</p>
+              <p className="hint">{preset?.description ?? 'Custom drill built from the parameters below.'} Preset numbers are starting points, not coaching advice.</p>
               {drill.timing === 'selfPaced' && <p className="hint">Self-paced drill: audio gives position and movement feedback and an end-state cue. No live desired-vs-actual tone exists for a moving self-paced target; choose timed for that.</p>}
               <SetupPreview def={drill} previewSamples={previewSamples} />
             </>

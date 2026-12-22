@@ -19,8 +19,8 @@ import type { GamepadState } from './useGamepad';
 
 const NAME: Record<Axis, string> = { brake: 'Brake', steering: 'Steering', throttle: 'Throttle' };
 const SOURCES: { value: 'gamepad' | 'gt7'; name: string; sub: string; tag: string }[] = [
-  { value: 'gamepad', name: 'Direct Device', sub: 'Wheel, pedals or gamepad, through the browser.', tag: 'unverified' },
-  { value: 'gt7', name: 'GT7 collector', sub: 'PS5 telemetry over the local collector.', tag: 'gt7.inputs.v1, unverified live; no steering' },
+  { value: 'gamepad', name: 'Direct Device', sub: 'Wheel, pedals or gamepad, through the browser.', tag: 'Limited testing' },
+  { value: 'gt7', name: 'GT7 collector', sub: 'PS5 telemetry over the local collector.', tag: 'Not verified with a live PS5; no steering' },
 ];
 export const SOURCE_NAME: Record<SourceKind, string> = { gamepad: 'Direct Device', gt7: 'GT7 collector', test: 'Test driver' };
 const GT7_STATUS: Partial<Record<Gt7Status | 'idle', string>> = { idle: 'not connected', closed: 'disconnected', live: 'connected' };
@@ -163,7 +163,7 @@ export function DeviceView(p: DeviceViewProps) {
               <li><strong>Calibrate range</strong>: press fully, release, then Stop.</li>
               <li>Steering: hold it straight and <strong>Set center</strong>.</li>
             </ol>
-            <p className="hint">Hardware defaults are unverified; public-info suggestions appear under Details.</p>
+            <p className="hint">Defaults may not fit your hardware; suggestions from public info appear under Details.</p>
           </Disclosure>
         )}
         <div className="chcards">

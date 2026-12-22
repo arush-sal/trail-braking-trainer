@@ -39,7 +39,7 @@ describe('App', () => {
     const radios = within(screen.getByRole('group', { name: 'Input source' })).getAllByRole('radio');
     expect(radios.map((r) => r.closest('label')!.querySelector('.srccard__name')!.textContent)).toEqual(['Direct Device', 'GT7 collector']);
     expect(radios.map((r) => document.getElementById(r.getAttribute('aria-labelledby')!)!.textContent)).toEqual(['Direct Device', 'GT7 collector']);
-    expect(document.getElementById(radios[1]!.getAttribute('aria-describedby')!)!.textContent).toMatch(/gt7\.inputs\.v1, unverified live; no steering/);
+    expect(document.getElementById(radios[1]!.getAttribute('aria-describedby')!)!.textContent).toMatch(/Not verified with a live PS5; no steering/);
     expect((radios[0] as HTMLInputElement).checked).toBe(true);
     expect(screen.getByRole('button', { name: 'Detect brake' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /mock/i })).toBeNull();
@@ -155,7 +155,7 @@ describe('App navigation', () => {
       fireEvent.click(gear);
       const d = within(screen.getByRole('dialog', { name: 'Settings' }));
       for (const b of ['Customize keys', 'Set up voice', 'Change speech', 'Diagnostics']) expect(d.getByRole('button', { name: b }), p).toBeTruthy();
-      expect(d.getByText('About this build').closest('details')!.textContent, p).toMatch(/validation-log\.md.*GT7 steering is\s+unavailable.*tab's memory only.*saved in this browser/s);
+      expect(d.getByText('About this build').closest('details')!.textContent, p).toMatch(/Tested so far on a few setups only.*GT7 steering is\s+unavailable.*tab's memory only.*saved in this browser/s);
       fireEvent.click(d.getByRole('button', { name: 'Close' }));
       expect(document.activeElement, p).toBe(gear);
       cleanup();

@@ -4,6 +4,7 @@ import { Badge, Button, Chev } from '../ui/components';
 import { Dial, Pedal, show } from '../features/train/InputsPanel';
 import { LED_ZONES, ledStates, type Values } from '../features/train/live';
 import type { Snapshot } from '../wasm/sessionBridge';
+import { PRIVACY, SUPPORT_LINE, TESTED } from '../content/testedWith';
 
 /** A real link (works in a new tab / without JS) that navigates client-side on a plain click. */
 export function Link({ to, search = '', children, current, className, label, onNavigate }: {
@@ -19,6 +20,18 @@ export function Link({ to, search = '', children, current, className, label, onN
     <a href={href(to) + search} onClick={onClick} aria-current={current ? 'page' : undefined} className={className} aria-label={label}>
       {children}
     </a>
+  );
+}
+
+/** What has been tested, straight from content/testedWith.ts (every entry is a validation-log row). */
+export function TestedList() {
+  return (
+    <div className="tested">
+      <p>{SUPPORT_LINE}</p>
+      <ul className="tested__list">
+        {TESTED.map((t) => <li key={t.setup}><strong>{t.setup}</strong>: {t.platform}{t.note ? ` (${t.note})` : ''}</li>)}
+      </ul>
+    </div>
   );
 }
 
@@ -61,7 +74,7 @@ function LiveDash(live: { values: Values; snap: Snapshot }) {
         <div className="mini-g"><span className="ch ch--s" aria-hidden="true">S</span><span className="sr-only">Steering</span><Dial v={v.steering} target={a === 'steering' ? tgt : undefined} /><span className="mini-g__v num">{show('steering', v.steering)}</span><Badge tone="sim" className="mini-g__prov">provisional</Badge></div>
         {pp !== null && <p className="mini__dev"><span className="num">{pp > 0 ? '+' : ''}{pp} pp</span> from target</p>}
       </div>
-      <figcaption id="mini-cap" className="mini__cap">Your live input. Hardware unverified.</figcaption>
+      <figcaption id="mini-cap" className="mini__cap">Your live input.</figcaption>
     </figure>
   );
 }
@@ -74,7 +87,7 @@ export function MainContent({ values, snap }: { values: Values; snap: Snapshot }
     <>
       <div className="main-hero">
         <div className="main-hero__copy">
-          <p className="lede">Follow a target by ear, then see how closely you matched it.</p>
+          <p className="lede">Smooth brake release, steering and throttle, trained by ear. Follow a target tone, then see how closely you matched it.</p>
           <div className="main-hero__cta"><Link to="/train" className="btn btn--lg btn--primary">Open Train</Link></div>
         </div>
         {live ? <LiveDash values={values} snap={snap} /> : (
@@ -95,6 +108,14 @@ export function MainContent({ values, snap }: { values: Values; snap: Snapshot }
         </ol>
       </section>
 
+      <section className="block" aria-labelledby="h-need">
+        <h2 id="h-need" className="block__title">What you need</h2>
+        <p>A desktop browser and a wheel, pedals or a controller. Chrome or Edge recommended.</p>
+        <TestedList />
+        <p><Link to="/feedback" search="?kind=hardware">Report your setup</Link></p>
+        <p className="hint">{PRIVACY}</p>
+      </section>
+
       <section className="block" aria-labelledby="h-what">
         <h2 id="h-what" className="block__title">What you train</h2>
         <ul className="cards3" aria-labelledby="h-what">
@@ -106,7 +127,7 @@ export function MainContent({ values, snap }: { values: Values; snap: Snapshot }
           <li className="card">
             <svg className="card__art" viewBox="0 0 120 48" aria-hidden="true"><path className="art-target" d="M4 12 H34 L58 40 H116" /><path className="art-steer" d="M4 40 H34 L64 16 H116" /><line className="art-phase" x1="34" y1="4" x2="34" y2="46" /><line className="art-phase" x1="64" y1="4" x2="64" y2="46" /></svg>
             <h3 className="card__title">Guided drills</h3>
-            <p>Holds, sweeps and staged releases, from proposed presets.</p>
+            <p>Holds, sweeps and staged releases, from starting presets you can adjust.</p>
           </li>
           <li className="card">
             <svg className="card__art" viewBox="0 0 120 48" aria-hidden="true"><g className="art-wave"><path d="M8 24v0M14 18v12M20 12v24M26 8v32M32 12v24M38 16v16M44 20v8M50 22v4M56 23v2" /></g><g className="art-wave art-wave--future"><path d="M64 23v2M70 22v4M76 20v8M82 18v12M88 16v16M94 18v12M100 20v8M106 22v4M112 23v2" /></g></svg>
@@ -153,7 +174,7 @@ export function GuideContent() {
       <p className="lede">Trail braking in five short parts.</p>
       <aside className="callout callout--warn" role="note">
         <p className="callout__title">General guidance only, not coaching advice.</p>
-        <p>Cars, tyres and tracks differ; the preset numbers in this trainer are proposed examples, not targets.</p>
+        <p>Cars, tyres and tracks differ; the preset numbers here are starting points to adjust, not targets.</p>
       </aside>
 
       <Sec n={1} id="g-what" title="What trail braking is" lead="Keep some brake on past turn-in, and ease it off as steering builds.">
@@ -205,6 +226,17 @@ export function GuideContent() {
           </ul>
         </More>
       </Sec>
+
+      <section id="tested" className="gsec" aria-labelledby="tested-h">
+        <h2 id="tested-h">Tested with</h2>
+        <TestedList />
+        <p>Anything else should work but is not tested yet. <Link to="/feedback" search="?kind=hardware">Tell me how your setup works</Link>.</p>
+      </section>
+
+      <section id="privacy" className="gsec" aria-labelledby="privacy-h">
+        <h2 id="privacy-h">Privacy</h2>
+        <p>{PRIVACY}</p>
+      </section>
     </article>
   );
 }
