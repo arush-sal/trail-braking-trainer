@@ -141,7 +141,7 @@ export function createSession(d: SessionDeps) {
       onSignal: (m) => toLink?.(m),
       onChange: presence,
       onEnd: (why) => {
-        if (why === 'unpaired') return void unpaired('unpaired');
+        if (why === 'unpaired') return void revoked();
         teardown();
         set({ view: 'replaced' });
       },
@@ -228,11 +228,12 @@ export function createSession(d: SessionDeps) {
     refresh();
   }
 
-  async function unpaired(problem: Problem) {
+  /** The server ended this token: if it can't be deleted here, the next start only gets the same 401. */
+  async function revoked() {
     teardown();
     token = null;
-    set({ view: 'unpaired', problem });
-    await d.storage.clearToken().catch(() => undefined); // still there: the next start gets the same 401
+    set({ view: 'unpaired', problem: 'unpaired' });
+    await d.storage.clearToken().catch(() => undefined);
   }
 
   // ---- messages ----
@@ -306,13 +307,24 @@ export function createSession(d: SessionDeps) {
       return (Object.hasOwn(REFUSED, r.reason ?? '') && REFUSED[r.reason!]) || "That didn't work on your PC.";
     },
 
-    /** The server first, while the token is still known; then this phone forgets it, whatever the server said. */
-    async unpair() {
+    /**
+     * The server first, while the token is still known; then this phone forgets it, whatever the server said.
+     * False: neither worked, so a working token remains. The phone is still paired, and connects again.
+     */
+    async unpair(): Promise<boolean> {
       const t = token;
-      if (!t) return;
+      if (!t) return true;
       teardown();
       set({ view: 'unpairing' });
-      await unpaired((await unpairToken(d.http, t)) ? 'removed' : 'left');
+      const ended = await unpairToken(d.http, t);
+      const forgotten = await d.storage.clearToken().then(() => true, () => false);
+      if (!ended && !forgotten) {
+        void connect();
+        return false;
+      }
+      token = null;
+      set({ view: 'unpaired', problem: ended ? 'removed' : 'left' });
+      return true;
     },
     /** Sent at the next pairing. False when the name is not valid or could not be saved. */
     async rename(v: string): Promise<boolean> {

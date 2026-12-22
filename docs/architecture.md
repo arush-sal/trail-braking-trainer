@@ -220,8 +220,10 @@ tokens through `@web`:
 - `pairing.ts`: accepts only `${SITE_ORIGIN}/pair#c=<43 characters>`; makes the token on the phone and sends its
   hash. A repeated claim is identical; a 404 after a lost answer asks `/api/pair/status` first. It polls once a
   second. Unpair, and Cancel during pairing, also call `/api/pair/unpair`; when Unpair gets no confirmation, the
-  phone still forgets the token and says to remove it from the account on the PC.
-- `storage.ts`: the token and the device name, in the Keystore-backed plugin only.
+  phone still forgets the token and says to remove it from the account on the PC. If it can't forget the token
+  either, it stays paired, says so, and offers another try.
+- `storage.ts`: the token and the device name, in the Keystore-backed plugin only. The plugin hides Keystore
+  errors, so writes are read back; a token that can't be deleted is overwritten with a value start-up ignores.
 - `relay.ts`: the phone's relay socket (token as a subprotocol, ping, backoff). 4001 stops it, 4003 means
   unpaired, and any other loss checks the token first (401 means unpaired).
 - `session.ts`: one state for the screens (unpaired, pairing, permission, connecting, connected, replaced,

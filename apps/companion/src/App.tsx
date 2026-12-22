@@ -161,10 +161,10 @@ function View({ state, session }: { state: State; session: Session }) {
   }
 }
 
-function Settings({ session, paired, version, close }: { session: Session; paired: boolean; version: string; close: () => void }) {
+function Settings({ session, paired, version, stuck, unpair }: { session: Session; paired: boolean; version: string; /** The last Unpair failed. */ stuck: boolean; unpair: () => void }) {
   const [name, setName] = useState(session.name);
   const [saved, setSaved] = useState<boolean | null>(null);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState(stuck);
   const id = useId();
   return (
     <>
@@ -185,8 +185,10 @@ function Settings({ session, paired, version, close }: { session: Session; paire
       </form>
       {paired && (asking ? (
         <div className="ask">
-          <p>You will need a new code to use this phone again.</p>
-          <Button variant="danger" onClick={() => { close(); void session.unpair(); }}>Unpair this phone</Button>
+          {stuck
+            ? <p className="notice" role="alert" data-tone="err">This phone couldn't forget the pairing. Remove it from your account on the PC.</p>
+            : <p>You will need a new code to use this phone again.</p>}
+          <Button variant="danger" onClick={unpair}>Unpair this phone</Button>
           {/* Last, where Unpair was: a double tap keeps the pairing. */}
           <Button variant="outline" onClick={() => setAsking(false)}>Keep paired</Button>
         </div>
@@ -201,7 +203,17 @@ function Settings({ session, paired, version, close }: { session: Session; paire
 export function App({ session, version }: { session: Session; version: string }) {
   const state = useSyncExternalStore(session.subscribe, () => session.state);
   const [settings, setSettings] = useState(false);
-  const close = () => setSettings(false);
+  const [stuck, setStuck] = useState(false);
+  const close = () => {
+    setSettings(false);
+    setStuck(false);
+  };
+  async function unpair() {
+    close();
+    if (await session.unpair()) return;
+    setStuck(true);
+    setSettings(true); // over the paired screen, with the reason and another try
+  }
   return (
     <div className="app">
       <header className="top">
@@ -212,7 +224,7 @@ export function App({ session, version }: { session: Session; version: string })
       </header>
       <View state={state} session={session} />
       <Sheet title="Settings" open={settings} onClose={close} side="bottom">
-        <Settings session={session} paired={!['loading', 'unpaired', 'unpairing', 'pairing'].includes(state.view)} version={version} close={close} />
+        <Settings session={session} paired={!['loading', 'unpaired', 'unpairing', 'pairing'].includes(state.view)} version={version} stuck={stuck} unpair={() => void unpair()} />
       </Sheet>
     </div>
   );

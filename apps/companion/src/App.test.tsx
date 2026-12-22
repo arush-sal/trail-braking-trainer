@@ -18,7 +18,7 @@ function show(state: State) {
     state, name: 'Pixel 7',
     subscribe: (cb: () => void) => (subs.add(cb), () => void subs.delete(cb)),
     start: vi.fn(async () => undefined), scan: vi.fn(), cancel: vi.fn(() => true), retry: vi.fn(), setActive: vi.fn(),
-    command: vi.fn<Session['command']>(async () => null), unpair: vi.fn(async () => undefined), rename: vi.fn(async (n: string) => n.trim() !== ''),
+    command: vi.fn<Session['command']>(async () => null), unpair: vi.fn(async () => true), rename: vi.fn(async (n: string) => n.trim() !== ''),
   };
   render(<App session={s} version="1.2.3" />);
   return { ...s, go: (next: State) => act(() => ((s.state = next), subs.forEach((f) => f()))) };
@@ -255,6 +255,20 @@ describe('Settings', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     s.go({ view: 'unpairing' });
     expect(title()).toBe('Unpairing');
+  });
+  it('a pairing that could not be forgotten: says so over the paired screen, and offers to try again', async () => {
+    const s = show(connected());
+    s.unpair.mockResolvedValueOnce(false);
+    await press('Settings');
+    await press('Unpair');
+    await press('Unpair this phone');
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(dialog).getByRole('alert').textContent).toBe("This phone couldn't forget the pairing. Remove it from your account on the PC.");
+    await press('Unpair this phone');
+    expect(s.unpair).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await press('Settings');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
   it('has no Unpair before pairing', async () => {
     show({ view: 'unpaired' });

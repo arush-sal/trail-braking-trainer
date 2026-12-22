@@ -567,11 +567,29 @@ describe('endings', () => {
     expect(t.s.state).toEqual({ view: 'unpaired', problem: 'left' });
     expect(t.saved.token).toBeNull();
   });
-  it('Unpair ends as unpaired even when the phone cannot delete the token', async () => {
+  it.each([200, 401])('a failed local delete is harmless once the server ended the token (%i)', async (status) => {
     const t = await connected();
     t.store.clearToken.mockRejectedValue(new Error('keystore'));
-    t.http.mockResolvedValue({ status: 404, data: {} });
-    await t.s.unpair();
+    t.http.mockResolvedValue({ status, data: {} });
+    expect(await t.s.unpair()).toBe(true);
+    expect(t.s.state).toEqual({ view: 'unpaired', problem: 'removed' });
+  });
+  it.each([404, 429, 503, 0])('never says unpaired while a working token may remain (server: %i); it can be tried again', async (status) => {
+    const t = await connected();
+    t.store.clearToken.mockRejectedValueOnce(new Error('keystore'));
+    t.http.mockImplementation(async () => (status ? { status, data: {} } : Promise.reject(new Error('offline'))));
+    const seen: string[] = [];
+    t.s.subscribe(() => seen.push(t.s.state.view));
+    expect(await t.s.unpair()).toBe(false);
+    await tick();
+    expect(seen).not.toContain('unpaired');
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' }); // still paired, so it reconnects
+    expect(FakeWS.last().protocols[1]).toBe(`bearer.${TOKEN}`);
+    FakeWS.last().accept();
+    FakeLink.last().open();
+    expect(t.s.state.view).toBe('connected');
+    expect(await t.s.unpair()).toBe(true);
     expect(t.s.state).toEqual({ view: 'unpaired', problem: 'left' });
+    expect(t.saved.token).toBeNull();
   });
 });

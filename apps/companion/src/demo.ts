@@ -51,6 +51,6 @@ export function demoSession(name: string | null): Session | null {
   const none = () => undefined;
   return {
     state, name: 'Pixel 7', subscribe: () => none, start: async () => undefined, scan: none, cancel: () => true, retry: none, setActive: none,
-    command: async () => 'Not available right now.', unpair: async () => undefined, rename: async (n) => n.trim() !== '',
+    command: async () => 'Not available right now.', unpair: async () => false, rename: async (n) => n.trim() !== '',
   };
 }
