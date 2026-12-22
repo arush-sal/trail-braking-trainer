@@ -63,7 +63,7 @@ describe('_headers', () => {
   });
 
   it('caches the unhashed sharing files for a day', () => {
-    for (const f of ['/robots.txt', '/social-card.png', '/favicon.svg', '/favicon-32.png', '/apple-touch-icon.png']) {
+    for (const f of ['/robots.txt', '/social-card.png', '/favicon.svg', '/favicon.ico', '/favicon-32.png', '/apple-touch-icon.png']) {
       expect(rules.get(f)?.get('cache-control'), f).toBe('public, max-age=86400');
     }
   });

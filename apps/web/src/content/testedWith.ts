@@ -9,4 +9,4 @@ export const TESTED: readonly { setup: string; platform: string; note?: string }
 ];
 
 export const PRIVACY =
-  "Your inputs and results never leave this browser and are gone when the tab closes. Device setup is saved in this browser. Feedback you send goes to the developer. Page loads are counted by Cloudflare Web Analytics. Voice commands and some browser voices may send audio or text to your browser's maker.";
+  "Your inputs and results stay in this browser and are gone when the tab closes. Device setup is saved in this browser. Feedback you send goes to the developer. Page loads are counted by Cloudflare Web Analytics. Voice commands, and network voices if you turn them on, may send audio or spoken text (including results) to your browser's maker.";

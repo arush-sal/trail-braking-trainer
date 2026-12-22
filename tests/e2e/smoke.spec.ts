@@ -56,7 +56,7 @@ test('app loads, gamepad input reads live, WASM core reports a version, no third
 
 // Sharing and discovery files (R-039) are real files with real types, not the SPA's index.html.
 test('robots.txt, favicon and social card are served as files', async ({ request }) => {
-  for (const [path, type] of [['/robots.txt', 'text/plain'], ['/favicon.svg', 'image/svg+xml'], ['/favicon-32.png', 'image/png'], ['/apple-touch-icon.png', 'image/png'], ['/social-card.png', 'image/png']] as const) {
+  for (const [path, type] of [['/robots.txt', 'text/plain'], ['/favicon.svg', 'image/svg+xml'], ['/favicon.ico', 'icon'], ['/favicon-32.png', 'image/png'], ['/apple-touch-icon.png', 'image/png'], ['/social-card.png', 'image/png']] as const) {
     const r = await request.get(path);
     expect(r.status(), path).toBe(200);
     expect(r.headers()['content-type'], path).toContain(type);

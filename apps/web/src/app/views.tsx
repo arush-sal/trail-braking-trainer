@@ -7,17 +7,19 @@ import type { Snapshot } from '../wasm/sessionBridge';
 import { PRIVACY, SUPPORT_LINE, TESTED } from '../content/testedWith';
 
 /** A real link (works in a new tab / without JS) that navigates client-side on a plain click. */
-export function Link({ to, search = '', children, current, className, label, onNavigate }: {
-  to: Path; search?: string; children: ReactNode; current?: boolean; className?: string; label?: string; onNavigate?: () => void;
+export function Link({ to, search = '', hash, children, current, className, label, onNavigate }: {
+  to: Path; search?: string; /** Element id to scroll to after navigating (e.g. "privacy"). */ hash?: string;
+  children: ReactNode; current?: boolean; className?: string; label?: string; onNavigate?: () => void;
 }) {
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
     onNavigate?.();
-    navigate(to, search);
+    navigate(to, search, hash ? `#${hash}` : '');
+    if (hash) requestAnimationFrame(() => document.getElementById(hash)?.scrollIntoView());
   };
   return (
-    <a href={href(to) + search} onClick={onClick} aria-current={current ? 'page' : undefined} className={className} aria-label={label}>
+    <a href={href(to) + search + (hash ? `#${hash}` : '')} onClick={onClick} aria-current={current ? 'page' : undefined} className={className} aria-label={label}>
       {children}
     </a>
   );
@@ -110,7 +112,7 @@ export function MainContent({ values, snap }: { values: Values; snap: Snapshot }
 
       <section className="block" aria-labelledby="h-need">
         <h2 id="h-need" className="block__title">What you need</h2>
-        <p>A desktop browser and a wheel, pedals or a controller. Chrome or Edge recommended.</p>
+        <p>A desktop browser and a wheel, pedals or a controller. Chrome recommended.</p>
         <TestedList />
         <p><Link to="/feedback" search="?kind=hardware">Report your setup</Link></p>
         <p className="hint">{PRIVACY}</p>

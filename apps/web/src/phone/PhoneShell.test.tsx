@@ -38,3 +38,17 @@ describe('PhoneShell', () => {
     expect(screen.getByRole('link', { name: 'Show the full site' }).getAttribute('href')).toBe('/guide?full=1');
   });
 });
+
+describe('PhoneShell links', () => {
+  it('honours ?kind on the feedback page', () => {
+    history.replaceState(null, '', '/feedback?kind=hardware');
+    render(<PhoneShell />);
+    expect((screen.getByRole('radio', { name: 'Hardware report' }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('Show the full site keeps the query', () => {
+    history.replaceState(null, '', '/feedback?kind=hardware');
+    render(<PhoneShell />);
+    expect(screen.getByRole('link', { name: 'Show the full site' }).getAttribute('href')).toBe('/feedback?kind=hardware&full=1');
+  });
+});

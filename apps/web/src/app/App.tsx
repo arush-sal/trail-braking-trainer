@@ -120,6 +120,8 @@ export function App() {
   const [session, setSession] = useState<{ runner: SessionRunner; bridge: SessionBridge } | null>(null);
   const path = usePath();
   const search = useSearch();
+  // A cold load of e.g. /guide#privacy: the app mounts after a dynamic import, so scroll once it has.
+  useEffect(() => { if (location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView()); }, []);
   const shown = useRef(path);
   const [historyEl, setHistoryEl] = useState<HTMLDivElement | null>(null);
   const [hasResults, setHasResults] = useState(false);
@@ -344,7 +346,7 @@ export function App() {
           <Link to="/feedback">Feedback</Link>
           <a href={REPO} rel="noopener noreferrer">GitHub</a>
           <a href={`${REPO}/blob/master/LICENSE`} rel="noopener noreferrer">Licence (BSL 1.1)</a>
-          <a href="/guide#privacy">Privacy</a>
+          <Link to="/guide" hash="privacy">Privacy</Link>
         </nav>
       </footer>
       <CommandBar snap={snap} runner={svc.runnerRef.current} keys={keys} dispatch={dispatch} />

@@ -26,9 +26,9 @@ export function toPath(pathname: string, base = BASE): Path {
 
 export const href = (p: Path) => BASE.replace(/\/$/, '') + p;
 
-export function navigate(p: Path, search = '') {
-  if (location.pathname === href(p) && location.search === search) return; // no duplicate history entry
-  history.pushState(null, '', href(p) + search);
+export function navigate(p: Path, search = '', hash = '') {
+  if (location.pathname === href(p) && location.search === search && location.hash === hash) return; // no duplicate history entry
+  history.pushState(null, '', href(p) + search + hash);
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 

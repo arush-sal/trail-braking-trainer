@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { GuideContent, HistoryEmpty, MainContent } from './views';
+import { GuideContent, HistoryEmpty, Link, MainContent } from './views';
 import type { Snapshot } from '../wasm/sessionBridge';
 import { PRIVACY, SUPPORT_LINE, TESTED } from '../content/testedWith';
 
@@ -119,5 +119,23 @@ describe('public copy (R-039)', () => {
     expect(container.querySelector('#privacy')?.textContent).toContain(PRIVACY);
     for (const t of TESTED) expect(container.querySelector('#tested')!.textContent).toContain(t.setup);
     expect(container.querySelector('#tested')!.textContent).toContain(SUPPORT_LINE);
+  });
+});
+
+describe('Link with a hash', () => {
+  it('keeps the hash in href and navigates client-side, then scrolls to the target', () => {
+    history.replaceState(null, '', '/');
+    const target = document.createElement('section'); target.id = 'privacy'; document.body.append(target);
+    let scrolled = false; target.scrollIntoView = () => { scrolled = true; };
+    const raf = window.requestAnimationFrame; window.requestAnimationFrame = (cb) => { cb(0); return 0; };
+    render(<Link to="/guide" hash="privacy">Privacy</Link>);
+    const a = screen.getByRole('link', { name: 'Privacy' });
+    expect(a.getAttribute('href')).toBe('/guide#privacy');
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    a.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true); // no full reload: in-memory results survive
+    expect(location.pathname + location.hash).toBe('/guide#privacy');
+    expect(scrolled).toBe(true);
+    window.requestAnimationFrame = raf; target.remove(); history.replaceState(null, '', '/');
   });
 });

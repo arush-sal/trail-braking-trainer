@@ -37,6 +37,12 @@ describe('index.html meta', () => {
     expect(png('apple-touch-icon.png')).toEqual([180, 180]);
   });
 
+  it('favicon.ico is a real icon (browsers ask for it without reading the HTML)', () => {
+    const b = readFileSync(join(process.cwd(), 'public/favicon.ico'));
+    expect([...b.subarray(0, 6)]).toEqual([0, 0, 1, 0, 1, 0]); // ICO header, one image
+    expect(b.subarray(22, 26).toString('latin1')).toBe('\x89PNG'); // PNG payload
+  });
+
   it('robots.txt allows the site and keeps crawlers off the API', () => {
     expect(readFileSync(join(process.cwd(), 'public/robots.txt'), 'utf8')).toBe('User-agent: *\nAllow: /\nDisallow: /api/\n');
   });

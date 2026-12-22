@@ -1,7 +1,9 @@
 // Renders the sharing images (R-039) from card.html / icon.html with Playwright's Chromium:
 //   node tools/social-card/render.mjs
-// -> apps/web/public/social-card.png (1200x630), favicon-32.png, apple-touch-icon.png (180x180).
+// -> apps/web/public/social-card.png (1200x630), favicon-32.png, apple-touch-icon.png (180x180), and
+//    favicon.ico (the 32 px PNG in an ICO container, for browsers that request /favicon.ico directly).
 import { chromium } from '@playwright/test';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const here = new URL('./', import.meta.url);
@@ -21,3 +23,11 @@ try {
 } finally {
   await browser.close();
 }
+const png = readFileSync(pub('favicon-32.png'));
+const ico = Buffer.alloc(22);
+ico.writeUInt16LE(1, 2); // type: icon
+ico.writeUInt16LE(1, 4); // one image
+ico.writeUInt8(32, 6); ico.writeUInt8(32, 7); // 32 x 32
+ico.writeUInt16LE(1, 10); ico.writeUInt16LE(32, 12); // planes, bits per pixel
+ico.writeUInt32LE(png.length, 14); ico.writeUInt32LE(22, 18); // payload size, offset
+writeFileSync(pub('favicon.ico'), Buffer.concat([ico, png]));
