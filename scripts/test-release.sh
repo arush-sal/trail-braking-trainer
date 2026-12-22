@@ -239,4 +239,12 @@ gate '[{"domain":null,"destinations":[{"type":"preview_worker","worker_id":"tag1
 gate '[{"domain":null,"destinations":[{"type":"preview_worker","worker_id":"other"}]},{"domain":"x.aru.sh/admin"}]' "$D" tag1 && bad "access: other worker accepted" || ok "access: other worker rejected"
 gate '[]' "$D" tag1 && bad "access: none accepted" || ok "access: none rejected"
 
+# Promote turns the public workers.dev route off (a trigger setting that version uploads and
+# deployments never apply) and fails closed unless Cloudflare reports it off with previews on.
+sub() { "$root/scripts/deploy.sh" --subdomain-check "$1"; }
+sub '{"enabled":false,"previews_enabled":true}' && ok "subdomain: off with previews" || bad "subdomain: off with previews rejected"
+sub '{"enabled":true,"previews_enabled":true}' && bad "subdomain: workers.dev on accepted" || ok "subdomain: workers.dev on rejected"
+sub '{"enabled":false,"previews_enabled":false}' && bad "subdomain: previews off accepted" || ok "subdomain: previews off rejected"
+sub 'null' && bad "subdomain: empty answer accepted" || ok "subdomain: empty answer rejected"
+
 ((fails == 0)) && echo "release tests passed" || { echo "$fails release test(s) failed" >&2; exit 1; }

@@ -53,8 +53,13 @@ to the same Worker or next to it.
   (5 / 60 s, key `CF-Connecting-IP`) and `RL_FEEDBACK_GLOBAL` (30 / 60 s,
   constant key).
 - **Routes:** `workersDev: false`, `previewUrls: true`. Version preview URLs
-  keep working; the public `workers.dev` route (a second, unprotected
-  `/api/feedback`) goes away.
+  keep working; the public `workers.dev` route (a second public
+  `/api/feedback` and copy of the site) goes away. That route is a trigger
+  setting, which `versions create` and `deployments create` never apply, so
+  `deploy.sh --promote` sets it through the Worker subdomain API
+  (`enabled: false, previews_enabled: true`) and refuses to promote unless
+  Cloudflare reads it back that way. A one-step `cf deploy` (rollback)
+  applies it from the config.
 - **Rollback to an assets-only release (v0.1.x):** those bundles have
   `index.html` at their root and no Build Output. `scripts/deploy.sh` deploys
   them with `cf deploy DIR` from `deploy/assets-only/`, a minimal config

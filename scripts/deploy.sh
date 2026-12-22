@@ -9,7 +9,9 @@
 #       Refuses to upload unless a Cloudflare Access application protects the Worker's
 #       preview URLs (fail closed).
 #   scripts/deploy.sh --promote VERSION_ID X.Y.Z
-#       Route 100% of traffic to an uploaded version, after checking it is tagged vX.Y.Z.
+#       Route 100% of traffic to an uploaded version, after checking it is tagged vX.Y.Z. First turns
+#       the public workers.dev route off (keeping version previews), since version uploads and
+#       deployments never apply that trigger setting, and fails unless Cloudflare reports it off.
 #
 # Worker bundles (v0.2.0+) hold a cf Build Output in .cloudflare/output/v1 and upload it from the
 # bundle root with --prebuilt (the signed bytes, unchanged) plus a 0600 --secrets-file built from
@@ -63,11 +65,19 @@ access_covers() {
   jq -e --arg d "$2" --arg t "$3" 'any(.[]; .domain == $d or any(.self_hosted_domains[]?; . == $d)
     or any(.destinations[]?; .type == "preview_worker" and .worker_id == $t))' <<<"$1" >/dev/null
 }
+cfpost() { # path, JSON body -> JSON result (fails on success=false)
+  curl -fsS -X POST -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' \
+    --data "$2" "$api/accounts/$CLOUDFLARE_ACCOUNT_ID/$1" |
+    jq -e 'if .success then .result else error("Cloudflare API: \(.errors)") end'
+}
+# Worker subdomain settings JSON -> exit 0 only if workers.dev is off and version previews are on.
+subdomain_ok() { jq -e '.enabled == false and .previews_enabled == true' <<<"$1" >/dev/null; }
 manifest_version() { node -p 'require(process.argv[1]).version' "$1/build-manifest.json"; }
 
 mode=deploy
 case ${1:-} in
   --access-check) access_covers "$2" "$3" "$4"; exit ;; # test hook for the predicate
+  --subdomain-check) subdomain_ok "$2"; exit ;;          # test hook for the predicate
   --preview) mode=preview; shift ;;
   --promote) mode=promote; shift ;;
 esac
@@ -79,6 +89,9 @@ if [[ $mode == promote ]]; then
   need_creds
   tag="$(cfapi "workers/scripts/$worker/versions/$id" | jq -r '.metadata.annotations["workers/tag"] // .annotations["workers/tag"] // empty')"
   [[ $tag == "v$version" ]] || { echo "deploy.sh: version $id is tagged '$tag', expected v$version" >&2; exit 1; }
+  cfpost "workers/scripts/$worker/subdomain" '{"enabled":false,"previews_enabled":true}' >/dev/null
+  subdomain_ok "$(cfapi "workers/scripts/$worker/subdomain")" ||
+    { echo "deploy.sh: workers.dev route of $worker is still on (or previews off); refusing to promote" >&2; exit 1; }
   cd "$root/deploy/assets-only" # an API call: no Worker config needs loading
   exec "$cf" workers deployments create --worker "$worker" --strategy percentage \
     --versions "[{\"version_id\":\"$id\",\"percentage\":100}]"
