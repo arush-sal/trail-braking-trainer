@@ -22,8 +22,8 @@ export type Account = AccountApi & {
   load(onAccountPage: boolean): void;
 };
 
-/** The public Sign in link. Turned on right after the deploy wiring lands, for v0.3.0. */
-export const ACCOUNTS_PUBLIC: boolean = false;
+/** The public Sign in link. Ships as true together with ACCOUNTS_MODE=on (v0.3.0). */
+export const ACCOUNTS_PUBLIC: boolean = true;
 /** Header link text, or null for no link. */
 export function headerLabel(s: AccountState, isPublic = ACCOUNTS_PUBLIC): string | null {
   if (s.status === 'signedIn') return 'Account';
