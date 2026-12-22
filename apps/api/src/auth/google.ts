@@ -4,7 +4,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from 'jose';
 import { apiEmpty, apiJson } from '../http';
 import { MailError, mailConfig } from '../mail/mailgun';
-import { CHAL_COOKIE, consumeChallenge, clearChallengeCookie, createChallenge } from './challenge';
+import { GCONF_COOKIE, consumeChallenge, clearChallengeCookie, createChallenge } from './challenge';
 import { readCookie } from './cookies';
 import { randomSecret, sha256, timingSafeEqual } from './crypto';
 import type { AccountEnv } from './gate';
@@ -89,6 +89,9 @@ async function verifiedClaims(env: AccountEnv, code: string, verifier: string, n
       requiredClaims: ['exp', 'sub'],
     });
     if (typeof payload.nonce !== 'string' || !timingSafeEqual(payload.nonce, nonce)) return null;
+    // jose only checks that our client id is among the audiences; also pin the authorized party.
+    if (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp === undefined) return null;
+    if (payload.azp !== undefined && payload.azp !== env.GOOGLE_CLIENT_ID) return null;
     return payload;
   } catch {
     return null;
@@ -141,17 +144,17 @@ async function confirmByEmail(env: AccountEnv, req: Request, sub: string, email:
     if (err instanceof MailError) return failure();
     throw err;
   }
-  return redirect('/account?google=check-email', [chal.setCookie]);
+  return redirect('/account?google=check-email', [chal.setCookie, clearChallengeCookie()]);
 }
 
 /**
- * Finishes a google-confirm link: requires this browser's challenge cookie to name the link's
+ * Finishes a google-confirm link: requires this browser's __Host-tbt_gconf to name the link's
  * challenge, consumes both, links the Google sub to the account with that email and signs in.
  * Refuses (409) if another account already holds the sub or this account holds another one.
  */
 export async function finishGoogleConfirm(req: Request, env: AccountEnv, tokenHash: string, challengeId: string | null, now: number): Promise<Response> {
   const notFound = apiJson({ error: 'not_found' }, 404);
-  const cookie = readCookie(req, CHAL_COOKIE);
+  const cookie = readCookie(req, GCONF_COOKIE);
   if (!challengeId || !cookie || !timingSafeEqual(cookie, challengeId)) return notFound;
   const link = await env.DB.prepare(
     "DELETE FROM email_links WHERE token_hash = ? AND purpose = 'google-confirm' AND challenge_id = ? AND expires_at > ? RETURNING email",
@@ -161,7 +164,7 @@ export async function finishGoogleConfirm(req: Request, env: AccountEnv, tokenHa
   if (!link) return notFound;
   const chal = await consumeChallenge(env, req, 'google-confirm', now, challengeId);
   if (!chal || chal.extra.email !== link.email) return notFound;
-  const conflict = apiJson({ error: 'conflict' }, 409, [['Set-Cookie', clearChallengeCookie()]]);
+  const conflict = apiJson({ error: 'conflict' }, 409, [['Set-Cookie', clearChallengeCookie(GCONF_COOKIE)]]);
   const holder = await env.DB.prepare('SELECT id, email FROM users WHERE google_sub = ?').bind(chal.value).first<{ id: string; email: string }>();
   if (holder && holder.email !== link.email) return conflict;
   const userId = holder?.id ?? (await findOrCreateUser(env, link.email, now));
@@ -170,5 +173,5 @@ export async function finishGoogleConfirm(req: Request, env: AccountEnv, tokenHa
     .first<{ id: string }>();
   if (!linked) return conflict;
   const session = await startSession(env, req, userId, now);
-  return apiJson({ ok: true }, 200, [...session.setCookies, clearChallengeCookie()].map((c): [string, string] => ['Set-Cookie', c]));
+  return apiJson({ ok: true }, 200, [...session.setCookies, clearChallengeCookie(GCONF_COOKIE)].map((c): [string, string] => ['Set-Cookie', c]));
 }
