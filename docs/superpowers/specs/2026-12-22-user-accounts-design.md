@@ -112,7 +112,7 @@ out, and session results are never stored on the server.
   ["/api/*"]`, D1 `DB`, rate-limit bindings `RL_EMAIL` and `RL_PAIR`, `RELAY`, secrets `GOOGLE_CLIENT_ID`,
   `GOOGLE_CLIENT_SECRET`, `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `MAILGUN_API_BASE`,
   vars `SITE_ORIGIN`, `ACCOUNTS_MODE`, `EMAIL_DAILY_CAP`) is added by deployment-engg
-  after v0.2.0 (phase 6 handoff). Account code merges only after the v0.2.0 tag. `cf
+  after v0.2.0 (phase 7 handoff). Account code merges only after the v0.2.0 tag. `cf
   deploy` auto-provisions resources by default; deploys must disable that, because the
   owner creates D1 and secrets.
 - Kill switch `ACCOUNTS_MODE` (`off` | `hidden` | `on`; unset = `off`), on the account
@@ -322,9 +322,12 @@ OIDC + mock Mailgun servers, Account view layout within Cockpit v3, browser labe
    dependency). `make test`/`make lint` cover `apps/api`. Merges after the v0.2.0 tag.
 3. **Email link + Google** (limits ledger, peek/finish, google-confirm, mock IdP + mock Mailgun).
 4. **Passkeys** (register with recent sign-in, discoverable login, remove).
-5. **Account view + pairing + devices** (`/account`, `/pair`, `/privacy`, QR,
-   Allow/Deny + confirm, revoke, delete), local dev config for e2e, e2e.
-6. **Deploy handoff (deployment-engg owns live deployment, owner-confirmed):** a written
+5. **Pairing, device and account management, retention job** (API only).
+6. **Web pages:** `/account`, `/account/email`, `/pair`, `/privacy` as off-nav routes (`nav: false`),
+   QR + Allow/Deny with the confirm number, local dev config, e2e including a workerd smoke test of
+   the sign-in libraries. Phones get the full site (owner decision, 2026-12-22), so these pages
+   need no phone-specific handling.
+7. **Deploy handoff (deployment-engg owns live deployment, owner-confirmed):** a written
    deploy spec for deployment-engg covering the D1 binding + expand-only migrations
    applied before code, the Cron Trigger, `RL_EMAIL`/`RL_PAIR`, the `RELAY` binding
    (relay first), secrets and vars. I review its PR, run `act` checks where my code is
