@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { FIREFOX_PW_CRASH } from './browsers';
-import { driver, setupSession, type SessionOptions, expectOnlySetupStored } from './input';
+import { driver, setupSession, type SessionOptions, expectOnlySetupAndHistoryStored } from './input';
 
 // Phase 4 "done when": hold, full-range sweep, progressive and multi-stage guided sessions run end
 // to end with the test input driver (tests/e2e/input.ts) following the target, and the results graph actual vs desired for every
@@ -82,9 +82,25 @@ for (const d of TIMED) {
     // The driver tracks the target exactly, so every selected channel must be accurate (not just numeric).
     for (const a of d.controls) expect(await metric(page, 'Accuracy', mae(a)), `${a} MAE`).toBeLessThan(5);
     expect(foreign()).toEqual([]);
-    await expectOnlySetupStored(page); // results on screen, none in storage
+    await expectOnlySetupAndHistoryStored(page); // storage: device setup and the history database only
   });
 }
+
+test('a finished session is saved in this browser: it survives a reload, opens, and Delete all removes it (R-049)', async ({ page }) => {
+  test.setTimeout(60_000);
+  await begin(page, true);
+  await run(page, { guided: true, drill: 'hold-brake-40' });
+  const past = page.getByRole('list', { name: 'Past sessions' });
+  await expect(past.getByRole('listitem')).toHaveCount(1);
+  await page.reload(); // the current results are gone; the saved session stays
+  await expect(past.getByRole('listitem')).toHaveCount(1);
+  await past.getByRole('listitem').first().locator('summary').click();
+  await expect(past.getByRole('region', { name: /^Results, / })).toBeVisible();
+  await page.getByRole('button', { name: 'Delete all' }).click();
+  await page.getByRole('group', { name: 'Delete all history' }).getByRole('button', { name: 'Delete all' }).click();
+  await expect(past.getByRole('listitem')).toHaveCount(0);
+  await expectOnlySetupAndHistoryStored(page);
+});
 
 test('a constant +10 pp driver offset is measured as ~10 pp mean error with a positive bias', async ({ page }) => {
   test.setTimeout(60_000);

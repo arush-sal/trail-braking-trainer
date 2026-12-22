@@ -90,16 +90,16 @@ describe('Guide', () => {
     // the long content is kept, behind the disclosures
     expect(details.some((d) => /tyres are not asked for more than they can give/.test(d.textContent!))).toBe(true);
     expect(details.some((d) => /Brake and throttle overlapping/.test(d.textContent!))).toBe(true);
-    expect(details.some((d) => /results are kept in this tab only/i.test(d.textContent!))).toBe(true);
+    expect(details.some((d) => /finished sessions are saved in this browser only/i.test(d.textContent!))).toBe(true);
   });
 });
 
 describe('History empty state', () => {
-  it('points to Train and states the tab-memory limit', () => {
+  it('points to Train (past sessions and where they are kept are listed below it)', () => {
     render(<HistoryEmpty />);
-    expect(screen.getByText(/No results yet\. Run a session on/)).toBeTruthy();
+    expect(screen.getByText(/No results in this tab yet\. Run a session on/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Train' }).getAttribute('href')).toBe('/train');
-    expect(screen.getByText(/this tab's memory only/)).toBeTruthy();
+    expect(screen.queryByText(/memory only/)).toBeNull();
   });
 });
 

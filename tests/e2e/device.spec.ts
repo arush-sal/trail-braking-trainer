@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { driver, expectOnlySetupStored, fakeGamepad, closeSettings, openDeviceSheet, openSettings, padPress, padSet, setupSession } from './input';
+import { driver, expectOnlySetupAndHistoryStored, fakeGamepad, closeSettings, openDeviceSheet, openSettings, padPress, padSet, setupSession } from './input';
 
 // Device view (Cockpit v3 Phase C) with the session: Esc in a Device sheet closes only the sheet,
 // and a key learned in the Customize keys sheet drives the session. e2e-mode bundle (test driver).
@@ -116,7 +116,7 @@ test('saved setup: calibration and a learned key survive a reload; Forget saved 
   await page.keyboard.press('Escape');
   await closeSettings(page);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('tbt.setup.v1'))).toContain('KeyK');
-  await expectOnlySetupStored(page);
+  await expectOnlySetupAndHistoryStored(page);
 
   await page.reload();
   await expect(card.getByText('calibrated', { exact: true })).toBeVisible(); // restored once the pad is seen

@@ -240,7 +240,8 @@ function tileValue(t: Tile): { v: string; unit?: string; sub?: string } {
   return { v: fmtNum(m.value), unit: unitShort(m.unit), sub: t.sub };
 }
 
-export function ResultsView({ results, onApplyRecommendation }: { results: SessionResults; onApplyRecommendation?: (rec: Recommendation) => void }) {
+/** label: the region's accessible name; past sessions pass their own so several can coexist. */
+export function ResultsView({ results, onApplyRecommendation, label = 'Session results' }: { results: SessionResults; onApplyRecommendation?: (rec: Recommendation) => void; label?: string }) {
   const [idx, setIdx] = useState(0);
   const [filtered, setFiltered] = useState(false);
   const [mode, setMode] = useState<XMode>('norm');
@@ -312,7 +313,7 @@ export function ResultsView({ results, onApplyRecommendation }: { results: Sessi
 
   const pickers = useMemo(() => ({ accuracy: (r: RoundResult) => r.accuracy, smoothness: (r: RoundResult) => r.smoothness, timing: (r: RoundResult) => r.timing }), []);
 
-  if (!round) return <section className="hist" aria-label="Session results"><p className="lede">No rounds recorded.</p></section>;
+  if (!round) return <section className="hist" aria-label={label}><p className="lede">No rounds recorded.</p></section>;
   const xLabel = (d: NonNullable<ReturnType<typeof roundLines>>) => (d.norm ? (d.byDuration ? 'Progress (normalized by round duration)' : 'Progress (normalized over measured round duration)') : 'Time (s)');
   const drillName = results.drill?.name ?? (results.mode === 'freeform' ? 'Freeform' : 'Guided drill');
   const completed = rounds.filter((r) => r.outcome.startsWith('completed')).length;
@@ -325,7 +326,7 @@ export function ResultsView({ results, onApplyRecommendation }: { results: Sessi
   const rv = (last = false) => ({ 'data-reveal': last ? 'last' : '', style: { '--i': reveal++ } as CSSProperties });
 
   return (
-    <section className={cx('hist', entering && 'is-entering')} aria-label="Session results"
+    <section className={cx('hist', entering && 'is-entering')} aria-label={label}
       onAnimationEnd={(e) => { if ((e.target as HTMLElement).dataset.reveal === 'last') setEntering(false); }}>
       <div className="hhead">
         <p className="lede">Review only, not needed while driving.</p>

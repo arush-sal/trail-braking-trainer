@@ -162,7 +162,8 @@ describe('createSetupStore', () => {
   });
 });
 
-// Results, traces, metrics and drills are never stored (R-027): only setupStore touches browser storage.
+// Only two modules touch browser storage: setupStore (device setup, ADR 0014) and the history store
+// (finished sessions in IndexedDB, ADR 0023). Traces in progress, metrics and drills are never stored elsewhere.
 it('guard: no other source file uses browser storage', () => {
   const root = resolve(existsSync('src/app') ? 'src' : 'apps/web/src'); // vitest runs from apps/web
   const hits: string[] = [];
@@ -174,7 +175,7 @@ it('guard: no other source file uses browser storage', () => {
     }
   };
   walk(root);
-  expect(hits.sort()).toEqual(['app/setupStore.ts', 'features/account/client.ts']); // the second: one signed-in marker, ADR 0024
+  expect(hits.sort()).toEqual(['app/setupStore.ts', 'features/account/client.ts', 'history/store.ts']); // the second: one signed-in marker, ADR 0024
 });
 
 describe('keepAwake (optional key)', () => {

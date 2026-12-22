@@ -8,7 +8,7 @@ import type { Command } from '../../controls/dispatcher';
 import type { Action, Bindings } from '../../controls/bindings';
 import type { SessionBridge, SessionResults } from '../../wasm/sessionBridge';
 import { isPaused, type RunnerSnapshot, type SessionRunner, type Setup } from '../session/sessionRunner';
-import { SessionPanel } from '../session/SessionPanel';
+import { SessionPanel, type SessionPanelProps } from '../session/SessionPanel';
 import { Button, Chev } from '../../ui/components';
 import { toast } from '../../ui/toast';
 import { Link } from '../../app/views';
@@ -128,6 +128,8 @@ export type TrainViewProps = {
   coreStatus: ReactNode;
   /** Session tone style (the Guided audio hint under Pulse). */
   toneStyle?: ToneStyle;
+  /** Browser-local history (ADR 0023), handed to SessionPanel. */
+  history?: SessionPanelProps['history'];
 };
 
 export function TrainView(p: TrainViewProps) {
@@ -311,7 +313,7 @@ export function TrainView(p: TrainViewProps) {
           {session && (
             <SessionPanel
               runner={session.runner as SessionRunner} bridge={session.bridge} previewSamples={session.bridge.previewSamples}
-              resultsTarget={p.historyEl} onResults={onResults} coreStatus={p.coreStatus} toneStyle={p.toneStyle}
+              resultsTarget={p.historyEl} onResults={onResults} coreStatus={p.coreStatus} toneStyle={p.toneStyle} history={p.history}
             />
           )}
         </div>

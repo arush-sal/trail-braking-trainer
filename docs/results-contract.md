@@ -1,9 +1,9 @@
 # Session results contract (Phase 4, v1)
 
 JSON returned by `tbtCore.api.results(includeFull)` (bridge: `results(includeFull = false)`) and consumed
-by the results UI. Today results live in memory only; once ADR 0023 ships, the
-`results(false)` payload is also kept in browser-local history (IndexedDB, never
-uploaded) and sent to a paired phone over the LAN link (ADR 0021). Note:
+by the results UI. The `results(false)` payload of each finished session is also
+kept in browser-local history (IndexedDB `tbt.history.v1`, never uploaded; ADR 0023)
+and, once the companion ships, sent to a paired phone over the LAN link (ADR 0021). Note:
 `results(false)` drops only the full-resolution `traces`. The self-paced `shape`
 series stays at full resolution, so history and the link downsample it to
 `MaxDisplayPoints`. Go (`core/metrics`, `core/api`) produces it; TypeScript
@@ -98,5 +98,6 @@ type DrillPreview = {
 ```
 
 Rules: no composite score anywhere; freeform accuracy N/A; self-paced timing
-N/A; low coverage => N/A or flagged, never success; results live in memory only
-and are discarded on reset/reload.
+N/A; low coverage => N/A or flagged, never success; the current results live in
+memory and are discarded on reset/reload; finished sessions persist only in
+browser-local history (ADR 0023).

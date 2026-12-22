@@ -1,6 +1,6 @@
 # 0023. Training history kept in the browser (IndexedDB), on by default
 
-- Status: accepted (implementation not started)
+- Status: accepted; implemented (mock-verified only)
 - Date: 2026-12-22
 - Requirements: R-049 (amends R-027; supersedes the "results still never stored" part of ADR 0014)
 
@@ -79,8 +79,20 @@ History is never uploaded.
 
 ## Evidence / validation
 
-- None yet. Planned:
-  - Unit: caps, quota, save-once, delete, disabled flag, an old setup parser
-    reading new data, storage guard.
-  - e2e: history survives a reload, Delete all empties it, the switch off
-    stores nothing.
+- Unit (fake-indexeddb):
+  - `history/store.test.ts`: save and list, save-once, on by default, the off
+    switch persists, count and size caps, delete one and all, subscribers, no
+    IndexedDB, quota error with recovery after delete, shape downsampling.
+  - `SessionPanel.test.tsx`: a finished session is saved exactly once with a
+    stable id; a stop with no finished round, or results seen only after a
+    remount, are not saved.
+  - `PastSessions.test.tsx`: list, open, delete one, delete all with confirm,
+    on/off/unavailable notes.
+  - `DeviceView.test.tsx`: the Settings switch.
+  - `setupStore.test.ts`: the storage guard allows `history/store.ts` only.
+  - `setupStore` itself is unchanged, so old and new setups parse as before.
+- e2e: `drills.spec.ts` covers a finished session surviving a reload,
+  opening, and Delete all. `expectOnlySetupAndHistoryStored` checks that
+  storage holds `tbt.setup.v1` and `tbt.history.v1` and nothing else.
+- Real browsers' private modes, quota behaviour and long-term retention are
+  unverified (`docs/validation-log.md`).

@@ -25,9 +25,9 @@ report), browser vendors' speech services, and Cloudflare or GitHub themselves.
 
 ## Design summary
 
-Training runs entirely in the browser and needs no server. Session telemetry and results stay
-in tab memory and are never uploaded by the app; device setup is saved in the browser's
-`localStorage`. The one server endpoint is `POST /api/feedback`, used only when a visitor sends
+Training runs entirely in the browser and needs no server. Session telemetry and results are
+never uploaded by the app: finished sessions are kept only in the browser's own IndexedDB (on by
+default, with an off switch and delete; ADR 0023), and device setup in its `localStorage`. The one server endpoint is `POST /api/feedback`, used only when a visitor sends
 the feedback form: the Worker mails the report through Mailgun and stores nothing. Other network
 traffic is same-origin assets, a user-initiated WebSocket to the GT7 collector, and, on the
 production site, Cloudflare Web Analytics (page-load metrics). Voice commands and network voices

@@ -12,6 +12,6 @@ describe('tested-with copy', () => {
   });
 
   it('states the privacy promise exactly', () => {
-    expect(PRIVACY).toBe("Your inputs and results stay in this browser and are gone when the tab closes. Device setup is saved in this browser. Feedback you send goes to the developer. Page loads are counted by Cloudflare Web Analytics. Voice commands, and network voices if you turn them on, may send audio or spoken text (including results) to your browser's maker.");
+    expect(PRIVACY).toBe("Your inputs and results stay in this browser: up to 200 finished sessions are kept in History until you delete them. Device setup is saved in this browser too. Feedback you send goes to the developer. Page loads are counted by Cloudflare Web Analytics. Voice commands, and network voices if you turn them on, may send audio or spoken text (including results) to your browser's maker.");
   });
 });

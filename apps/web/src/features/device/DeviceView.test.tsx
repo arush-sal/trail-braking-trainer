@@ -5,6 +5,7 @@ import { DeviceView } from './DeviceView';
 import { useGamepad } from './useGamepad';
 import { SettingsSheet } from '../settings/SettingsSheet';
 import { createServices } from '../../app/services';
+import { IDBFactory } from 'fake-indexeddb';
 import { fakeCtx } from '../../audio/sonify/fakeCtx';
 import type { InputFrame } from '../../input/types';
 import type { DeviceInfo, Mappings } from '../../input/gamepad/adapter';
@@ -45,7 +46,7 @@ function Harness({ svc, source = 'gamepad', onPads }: { svc: ReturnType<typeof c
     <>
       <SettingsSheet open={settings} onClose={() => setSettings(false)} bindings={svc.bindings} voice={svc.voice} announcer={svc.announcer}
         setup={svc.setup} g={g} hz={60} onForgotten={() => setAudio(svc.sonify.state)}
-        sound={sound} sonify={svc.sonify} audioState={audio} getLatestFrame={() => f} />
+        sound={sound} sonify={svc.sonify} audioState={audio} getLatestFrame={() => f} history={svc.history} />
       <DeviceView
         source={source} onSource={() => undefined} values={{ brake: val(f, 'brake'), steering: val(f, 'steering'), throttle: val(f, 'throttle') }}
         hz={60} onFrame={setF} g={g} onOpenSettings={() => setSettings(true)} getLatestFrame={() => f}
@@ -572,8 +573,20 @@ describe('DeviceView', () => {
     expect(about.textContent).toMatch(/Tested so far on a few setups only \(see Tested with in the Guide\)/);
     expect(about.textContent).toMatch(/collector v0\.3\.0.*not yet verified with a live PS5/);
     expect(about.textContent).toMatch(/GT7 steering is\s+unavailable/);
-    expect(about.textContent).toMatch(/tab's memory only/);
+    expect(about.textContent).toMatch(/Finished sessions are saved in this browser and never uploaded/);
     expect(about.textContent).toMatch(/saved in this browser/);
+  });
+
+  it('Settings: a History switch keeps or stops saving finished sessions in this browser (R-049)', async () => {
+    vi.useRealTimers(); // fake-indexeddb schedules its work on real timers
+    const svc = createServices({ audioCtx: () => fakeCtx().ctx as never, synth: null, idb: new IDBFactory() });
+    render(<Harness svc={svc} />);
+    openSettings();
+    const sw = await screen.findByRole('switch', { name: 'Keep training history in this browser' });
+    await vi.waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('true')); // on by default
+    fireEvent.click(sw);
+    await vi.waitFor(async () => expect(await svc.history.enabled()).toBe(false));
+    await vi.waitFor(() => expect(sw.getAttribute('aria-checked')).toBe('false'));
   });
 
   it('Diagnostics sheet: raw axes and buttons, normalized, capabilities, copyable report', () => {

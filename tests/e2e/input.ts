@@ -155,8 +155,8 @@ export async function openCoreStatus(page: Page) {
   return sheet;
 }
 
-/** R-027: browser storage holds at most the saved device setup, never results, traces, metrics or drills. */
-export async function expectOnlySetupStored(page: Page) {
+/** R-027 + ADR 0023: browser storage holds at most the saved device setup and the training history database. */
+export async function expectOnlySetupAndHistoryStored(page: Page) {
   const s = await page.evaluate(() => ({
     local: Object.fromEntries(Object.keys(localStorage).map((k) => [k, localStorage.getItem(k)])),
     session: sessionStorage.length, cookies: document.cookie,
@@ -165,4 +165,25 @@ export async function expectOnlySetupStored(page: Page) {
   expect([s.session, s.cookies]).toEqual([0, '']);
   const saved = s.local['tbt.setup.v1'];
   if (saved) expect(Object.keys(JSON.parse(saved)).sort()).toEqual(['buttons', 'keys', 'mappings', 'source', 'speech', 'tones', 'v', 'volume']);
+  const dbs = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
+  expect(dbs.filter((n) => n !== 'tbt.history.v1')).toEqual([]);
+  if (!dbs.includes('tbt.history.v1')) return;
+  // The history database holds only its three stores, and saved sessions never carry full-resolution traces.
+  const h = await page.evaluate(() => new Promise<{ stores: string[]; withTraces: number }>((res, rej) => {
+    const r = indexedDB.open('tbt.history.v1');
+    r.onerror = () => rej(r.error);
+    r.onsuccess = () => {
+      const db = r.result;
+      const stores = [...db.objectStoreNames].sort();
+      const all = db.transaction('sessions').objectStore('sessions').getAll();
+      all.onsuccess = () => {
+        const withTraces = (all.result as { results: { rounds: { traces?: unknown }[] } }[])
+          .filter((e) => e.results.rounds.some((x) => x.traces !== undefined)).length;
+        db.close();
+        res({ stores, withTraces });
+      };
+      all.onerror = () => rej(all.error);
+    };
+  }));
+  expect(h).toEqual({ stores: ['meta', 'sessions', 'summaries'], withTraces: 0 });
 }

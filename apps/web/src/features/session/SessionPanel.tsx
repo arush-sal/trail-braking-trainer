@@ -13,6 +13,7 @@ import { Button, Disclosure, NumberStepper, SegmentedControl, Sheet, Switch } fr
 import { SetupPreview, type PreviewSamples } from '../drills/SetupPreview';
 import { useDrillValidation } from '../drills/useDrillValidation';
 import type { ToneStyle } from '../../audio/sonify/SonifyEngine';
+import type { HistoryEntry } from '../../history/store';
 
 // Freeform offers only the legal contiguous selections (spec 3.2); B+T is deliberately absent.
 const SELECTIONS: Axis[][] = LEGAL;
@@ -23,6 +24,8 @@ const CUSTOM = 'custom';
 const EDIT_DEBOUNCE_MS = 150;
 // Results are fetched from the core once per finished round / session end (never per refresh).
 const resultsKey = (s: Snapshot) => (s.state === 'REST' || s.state === 'COMPLETE' || s.state === 'ABORTED' ? `${s.state}:${s.roundsDone}` : null);
+const ENDED = new Set(['IDLE', 'COMPLETE', 'ABORTED']);
+const historyLabel = (r: SessionResults, s: Snapshot) => (r.mode === 'guided' ? r.drill?.name ?? 'Guided drill' : `Freeform ${s.controls?.length ? SHORT(s.controls) : ''}`.trim());
 
 export type SessionPanelProps = {
   runner: Pick<SessionRunner, 'configure' | 'getSnapshot'>;
@@ -37,6 +40,8 @@ export type SessionPanelProps = {
   coreStatus?: ReactNode;
   /** The session tone style: under Pulse the Guided audio choice only applies to Classic continuous. */
   toneStyle?: ToneStyle;
+  /** Browser-local history (ADR 0023): each finished session (complete, or stopped after at least one finished round) is saved once. */
+  history?: { save: (e: HistoryEntry) => Promise<boolean> };
 };
 
 /**
@@ -45,7 +50,7 @@ export type SessionPanelProps = {
  * survives closing the sheet and navigation; the runner is configured whether the sheet is open or not.
  * Results are fetched once per finished round and portalled into History.
  */
-export const SessionPanel = memo(function SessionPanel({ runner, bridge, previewSamples, resultsTarget, onResults, coreStatus, toneStyle }: SessionPanelProps) {
+export const SessionPanel = memo(function SessionPanel({ runner, bridge, previewSamples, resultsTarget, onResults, coreStatus, toneStyle, history }: SessionPanelProps) {
   const presets = useMemo(() => bridge.presets(), [bridge]);
   const defaults = presets.session ?? {};
   const [mode, setMode] = useState<'freeform' | 'guided'>('freeform');
@@ -72,6 +77,7 @@ export const SessionPanel = memo(function SessionPanel({ runner, bridge, preview
   const drillId = useId();
   const [results, setResults] = useState<SessionResults | null>(null);
   const resKey = useRef<string | null>(null);
+  const sessionId = useRef<string | null>(null); // set while a session runs in this mount; the history key
   // Typing in the parameter editor is debounced; presets and the common numbers apply on the next tick.
   const [delayMs, setDelayMs] = useState(0);
 
@@ -110,12 +116,18 @@ export const SessionPanel = memo(function SessionPanel({ runner, bridge, preview
   useEffect(() => {
     const id = setInterval(() => {
       const s = runner.getSnapshot();
+      if (!ENDED.has(s.state)) sessionId.current ??= crypto.randomUUID();
       const k = resultsKey(s);
       if (k !== resKey.current) {
         resKey.current = k;
         const r = k ? bridge.results() : null;
         setResults(r);
         onResults?.(!!r, r);
+        const id = sessionId.current;
+        if (r && id && (s.state === 'COMPLETE' || s.state === 'ABORTED')) {
+          sessionId.current = null;
+          if (s.roundsDone > 0) void history?.save({ id, endedAt: Date.now(), mode: r.mode, label: historyLabel(r, s), outcome: s.state === 'COMPLETE' ? 'complete' : 'stopped', results: r });
+        }
       }
     }, REFRESH_MS);
     return () => {
@@ -123,7 +135,7 @@ export const SessionPanel = memo(function SessionPanel({ runner, bridge, preview
       resKey.current = null;
       onResults?.(false, null); // results unmount with the panel (e.g. core reload)
     };
-  }, [runner, bridge, onResults]);
+  }, [runner, bridge, onResults, history]);
 
   const summary = mode === 'freeform' ? `Freeform ${SELECTIONS[sel]!.join(' and ')}` : (drill.name ?? 'Guided drill');
   const numErr = (path: string) => (coreError?.path === path ? { invalid: true, describedBy: errId(path) } : {});

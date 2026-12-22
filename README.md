@@ -48,9 +48,9 @@ controller setup). Windows, macOS and Edge are not yet tested with real
 hardware. Anything else should work; please
 [report how your setup works](https://trail-braking-trainer.aru.sh/feedback?kind=hardware).
 
-**Privacy:** your inputs and results stay in your browser and are gone when the
-tab closes; device setup is saved in your browser; feedback you send goes to the
-developer; page loads are counted by Cloudflare Web Analytics; voice commands,
+**Privacy:** your inputs and results stay in your browser: up to 200 finished
+sessions are kept in History until you delete them, and so is your device setup; feedback you
+send goes to the developer; page loads are counted by Cloudflare Web Analytics; voice commands,
 and network voices if you turn them on, may send audio or spoken text to your
 browser's maker.
 
@@ -92,7 +92,7 @@ macOS, Edge, Firefox, Safari, GT7 with a live PS5) is unverified until a row exi
 | Audio + speech | Sonification of position, movement and smoothness (dual tone / deviation / self-paced end-state), alerts, spoken cues with ducking. Owner listening test passed on Bose QC45 over Bluetooth (countdown clips, session brief, Pulse tones); other outputs and browser speech voices are unverified. |
 | Commands | One dispatcher for keyboard, learned gamepad buttons, voice (browser SpeechRecognition, privacy notice) and UI. Voice and gamepad buttons are unverified. |
 | Sessions | Freeform and guided (preset catalog, plus a parameter drill editor with core-validated preview), rounds/rest/countdown, source-loss handling. Sessions of every drill type complete in e2e with the synthetic test driver (e2e builds only, ADR 0013). |
-| Metrics, graphs | Separate accuracy / smoothness / timing / consistency metrics (no combined score; formulas in `docs/metric-definitions.md`), desired-vs-actual graphs per channel, suggestions applied only on confirm. Thresholds are PROPOSED. Results stay in memory only. |
+| Metrics, graphs | Separate accuracy / smoothness / timing / consistency metrics (no combined score; formulas in `docs/metric-definitions.md`), desired-vs-actual graphs per channel, suggestions applied only on confirm. Thresholds are PROPOSED. Finished sessions are saved in this browser only (History; switch off in Settings; ADR 0023). |
 | GT7 collector WebSocket | Consumes `gt7.inputs.v1` from gt7-telemetry-collector v0.3.0+ (ADR 0011). Tested against the collector's contract fixtures and a test collector server only; **not yet verified with a live PS5 from this app**. **GT7 steering is unavailable.** |
 | Feedback (R-038) | `/feedback` page posts to `/api/feedback` on the site's Worker (`apps/api`; ADR 0020), built to mail the developer via Mailgun. Rate-limited, honeypot, nothing stored on the site. The owner confirmed a test report arrived by email (2026-12-23). |
 | Phones (R-039) | The full site, plus one dismissible line saying training works best on a desktop with a wheel and pedals. Checked in phone emulation only; not tested on a real phone. |
@@ -161,7 +161,8 @@ gamepad and speech features.
    you hear an alert and the round is invalidated, never scored.
 7. **Review results.** You get accuracy, smoothness, timing and consistency per round and for
    the session (no overall score), plus desired-vs-actual graphs per channel. Suggestions
-   apply to the next session only if you confirm them. Results are gone on reload.
+   apply to the next session only if you confirm them. Finished sessions stay under Past sessions on History,
+   in this browser only (turn this off in Settings, or delete them on History).
 
 When something fails (no gamepad, microphone denied, audio suspended, collector unreachable,
 missing steering, core not loading, slow input, files not loading), the app says what
@@ -174,8 +175,9 @@ happened and what to do. The full list is in `docs/security.md`, "Error recovery
 - GT7: steering unavailable. Brake/throttle via collector v0.3.0 are unverified with a live PS5, an HTTPS page, LAN/`wss://` and Safari.
 - Background tabs are unsupported, and there is no native adapter.
 - Voice recognition depends on the browser and may be remote. It is not available offline.
-- There is no saved history or export: results are gone on reload. Device setup (mappings, calibration,
-  keys, speech and sound settings) is saved in the browser until you use Forget saved setup.
+- There is no export, and history stays in one browser (nothing syncs between devices). Device setup
+  (mappings, calibration, keys, speech and sound settings) is saved in the browser until you use Forget
+  saved setup.
 - Slow-input warning threshold (20 Hz) and source-loss timeout (250 ms) are PROPOSED.
 - Headless Firefox on the dev host ran synthetic test input slowly (~18 Hz). Real Firefox is unmeasured.
 
@@ -185,11 +187,13 @@ happened and what to do. The full list is in `docs/security.md`, "Error recovery
 the GT7 collector. The simulated MOCK input was removed from the app
 (ADR 0013); synthetic input exists only in automated tests.
 
-**Does it store my data?** Your inputs and results stay in memory only and are
-gone on reload. Device setup is saved in your browser; Settings, Forget saved
-setup clears it. A feedback report you send is emailed to the developer and not
-stored on the site. The production site loads Cloudflare Web Analytics (cookieless
-page-load metrics, no session data; ADR 0009).
+**Does it store my data?** Only in your browser: your finished sessions
+(History, on by default; turn it off in Settings or delete sessions on
+History) and the device setup (Settings, Forget saved setup clears it).
+Your inputs and results are never uploaded. A feedback report you send is
+emailed to the developer and not stored on the site. The production site
+loads Cloudflare Web Analytics (cookieless page-load metrics, no session
+data; ADR 0009).
 
 **Why is there no GT7 steering?** The evidence is inconclusive
 (`docs/research/gt7-steering-evidence.md`). The trainer never substitutes

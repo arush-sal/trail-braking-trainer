@@ -22,6 +22,7 @@ import { PairNotice, PrivacyContent } from '../features/account/pages';
 import { ACCOUNTS_PUBLIC, createAccount, headerLabel, useAccount } from '../features/account/client';
 import { PhoneHint } from '../phone/PhoneHint';
 import { GuideContent, HistoryEmpty, Link, MainContent } from './views';
+import { PastSessions } from '../features/history/PastSessions';
 import { Button, Sheet } from '../ui/components';
 import { Toaster } from '../ui/toast';
 import type { Snapshot } from '../wasm/sessionBridge';
@@ -304,6 +305,7 @@ export function App() {
             open={settingsOpen} onClose={() => setSettingsOpen(false)} bindings={svc.bindings} voice={svc.voice} announcer={svc.announcer}
             setup={svc.setup} g={g} hz={view ? view.hz : null}
             sound={sound} sonify={svc.sonify} audioState={audioState} getLatestFrame={getLatestFrame} onForgotten={() => selectSource('gamepad')}
+            history={svc.history}
           />
         )}
       </WithGamepad>
@@ -330,13 +332,14 @@ export function App() {
             audioState={audioState} audioInterrupted={svc.sonify.interrupted}
             onEnableSound={() => { svc.sonify.setMuted(false); void svc.sonify.unlock(); }} soundOff={soundOff} onDisableSound={() => { svc.sonify.setMuted(true); sound.previewsOff(); }}
             visible={path === '/train'} hasResults={hasResults} historyEl={historyEl} onResults={setHasResults}
-            coreStatus={coreStatus} toneStyle={svc.sonify.tones.style}
+            coreStatus={coreStatus} toneStyle={svc.sonify.tones.style} history={svc.history}
           />
         </View>
 
         <View at="/history" path={path} title="Debrief">
           <div ref={setHistoryEl} />
           {!hasResults && <HistoryEmpty />}
+          <PastSessions store={svc.history} />
         </View>
 
         <View at="/guide" path={path} title="Guide">

@@ -154,6 +154,57 @@ describe('SessionPanel', () => {
     target.remove();
   });
 
+  it('saves a finished session to history exactly once, with a stable id (R-049)', () => {
+    vi.useFakeTimers();
+    const r = fixture();
+    const f = fakes(undefined, r);
+    const save = vi.fn(async () => true);
+    render(<SessionPanel runner={f.runner} bridge={f.bridge} history={{ save }} />);
+    f.setSnap({ state: 'COUNTDOWN', round: 1, rounds: 2 });
+    act(() => void vi.advanceTimersByTime(300));
+    f.setSnap({ state: 'ACTIVE' });
+    act(() => void vi.advanceTimersByTime(300));
+    f.setSnap({ state: 'REST', roundsDone: 1 });
+    act(() => void vi.advanceTimersByTime(300));
+    expect(save).not.toHaveBeenCalled(); // only finished sessions are kept
+    f.setSnap({ state: 'COMPLETE', roundsDone: 2 });
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(save).toHaveBeenCalledTimes(1);
+    const [e] = save.mock.calls[0] as unknown as [{ id: string; outcome: string; mode: string; label: string; results: unknown; endedAt: number }];
+    expect(e).toMatchObject({ outcome: 'complete', mode: r.mode, results: r });
+    expect(e.id).toMatch(/\S{8,}/);
+    expect(e.label.length).toBeGreaterThan(0);
+    // the next session gets a new id
+    f.setSnap({ state: 'COUNTDOWN', roundsDone: 0 });
+    act(() => void vi.advanceTimersByTime(300));
+    f.setSnap({ state: 'ABORTED', roundsDone: 1 });
+    act(() => void vi.advanceTimersByTime(300));
+    expect(save).toHaveBeenCalledTimes(2);
+    const [e2] = save.mock.calls[1] as unknown as [{ id: string; outcome: string }];
+    expect(e2.outcome).toBe('stopped');
+    expect(e2.id).not.toBe(e.id);
+  });
+
+  it('does not save a stopped session with no finished round, or results seen only after a remount', () => {
+    vi.useFakeTimers();
+    const r = fixture(); // the core reports the open attempt as aborted: rounds is not empty, roundsDone is 0
+    const aborted = { ...r, rounds: [{ ...r.rounds[0]!, outcome: 'aborted' as const }] };
+    const f = fakes(undefined, aborted);
+    const save = vi.fn(async () => true);
+    const { unmount } = render(<SessionPanel runner={f.runner} bridge={f.bridge} history={{ save }} />);
+    f.setSnap({ state: 'ACTIVE', round: 1, rounds: 2 });
+    act(() => void vi.advanceTimersByTime(300));
+    f.setSnap({ state: 'ABORTED', roundsDone: 0 });
+    act(() => void vi.advanceTimersByTime(300));
+    expect(save).not.toHaveBeenCalled();
+    unmount();
+    const g = fakes();
+    g.setSnap({ state: 'COMPLETE', roundsDone: 2 }); // e.g. the panel remounts after a core reload
+    render(<SessionPanel runner={g.runner} bridge={g.bridge} history={{ save }} />);
+    act(() => void vi.advanceTimersByTime(1000));
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('a confirmed recommendation changes the setup for the next session only', () => {
     vi.useFakeTimers();
     const r = fixture();

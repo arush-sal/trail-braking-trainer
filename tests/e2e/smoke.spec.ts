@@ -22,7 +22,7 @@ test('app loads, gamepad input reads live, WASM core reports a version, no third
   await expect(about).toContainText('Tested so far on a few setups only (see Tested with in the Guide)');
   await expect(about).toContainText('not yet verified with a live PS5');
   await expect(about).toContainText('GT7 steering is unavailable');
-  await expect(about).toContainText("tab's memory only");
+  await expect(about).toContainText('Finished sessions are saved in this browser and never uploaded');
   await closeSettings(page);
   await expect(page.getByTestId('source-pill')).toHaveAttribute('aria-label', 'Input: Direct Device, no input'); // a pad with nothing mapped has no usable value yet
   await expect(page.getByText(/\bMOCK\b/)).toHaveCount(0);

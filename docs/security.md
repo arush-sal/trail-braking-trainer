@@ -5,9 +5,10 @@ R-001, R-005, R-027, R-029, R-031. Reporting process: `SECURITY.md`. Release cha
 `docs/release-process.md`.
 
 The trainer is a static bundle (HTML, JS, CSS, Go `core.wasm` + `wasm_exec.js`). It has no
-backend, accounts, cookies, or analytics. Since 2026-12-16 it stores one thing in the browser:
-the device setup under the `localStorage` key `tbt.setup.v1` (ADR 0014). Session results are
-still never stored. Optional accounts (ADR 0024; API core in the repo, not deployed) are covered in their
+backend, accounts, cookies, or analytics. Since 2026-12-16 it stores the device setup in the
+browser under the `localStorage` key `tbt.setup.v1` (ADR 0014). Since ADR 0023 it also keeps
+finished sessions in the browser-local IndexedDB database `tbt.history.v1` (on by default; switch
+in Settings; delete on History). Neither is ever uploaded. Optional accounts (ADR 0024; API core in the repo, not deployed) are covered in their
 own threat model below. Everything below is checked against this repository at the date above,
 amended for ADR 0014. Hardware and real-browser behavior is still unverified
 (`docs/validation-log.md`).
@@ -16,7 +17,7 @@ amended for ADR 0014. Hardware and real-browser behavior is still unverified
 
 | Asset | Where it lives | Why it matters |
 |---|---|---|
-| Session input traces and results | JS + Go memory in one tab. Gone on reload or reset | Personal training data. Spec 1.1 and R-027 forbid keeping or uploading it |
+| Session input traces and results | JS + Go memory in one tab while a session runs. Finished sessions (display traces and metrics, no full-resolution traces) go to IndexedDB `tbt.history.v1`, this browser only (ADR 0023): capped at 200 sessions or about 50 MB, oldest pruned | Personal training data. Spec 1.1 (amended) and R-027/R-049 forbid uploading it. History is on by default with an off switch (Settings) and delete one/all (History), and is not cleared by Forget saved setup |
 | Saved device setup (ADR 0014) | `localStorage` key `tbt.setup.v1`, this browser only: gamepad mappings and calibration (device id string, kind, index, invert, deadzone, min/max/center), key and gamepad-button bindings, speech settings (categories, style, radio blip, rate, voice name, the user's own "Allow network voices" consent), session volume, input source | No results and no PII beyond the device id string the browser reports. Never sent anywhere. Validated strictly on load (bad data is ignored). Cleared by "Forget saved setup" on Device |
 | Built-in voice clips (ADR 0015) | Content-hashed MP3 files under `/assets/`, fetched same-origin | Public, static, no user data. Rendered offline (Piper is a build tool, never shipped); integrity tracked by `manifest.json` sha256s and `manifest.test.ts` |
 | Microphone audio (voice commands, opt-in) | The browser's SpeechRecognition engine (may be a remote service) | Privacy. Spec 6.2 |
@@ -52,7 +53,7 @@ amended for ADR 0014. Hardware and real-browser behavior is still unverified
 | **T**ampered or hostile collector frames | 2 | `CLIENT_MAX_MESSAGE_BYTES` cap. Strict parser (`protocol.ts`). Duplicate and out-of-order frames are dropped. Gaps are counted. Go `Decode` rejects malformed frames. Steering is forced unavailable | - |
 | **T**ampered bundle in transit | 3 | HTTPS (`workers.dev` sits under the HSTS-preloaded `.dev` TLD; HSTS for the custom domain is a Cloudflare zone setting). `nosniff`. CSP `script-src 'self'` | No SRI. All scripts are same-origin, so it would add nothing |
 | **R**epudiation | - | No accounts. The only server-side action is mailing a feedback report the visitor chose to send; the sender is not verified (see Feedback Worker) | - |
-| **I**nformation disclosure: telemetry or session data leaves the device | 1, 3 | Results, traces and metrics are never stored. The only storage is the device setup under one `localStorage` key, `tbt.setup.v1` (no results, no PII beyond the browser's device id string; never sent; cleared by Forget saved setup; ADR 0014). No network calls from app code except same-origin assets, the user-initiated WS, and `POST /api/feedback` when the visitor sends the feedback form (never results or traces; see Feedback Worker). Production only: Cloudflare Web Analytics beacon, injected at the edge, page-load metrics only (ADR 0009). CSP `connect-src 'self' ws: wss: https://cloudflareinsights.com` blocks all other third-party HTTP. `Referrer-Policy: no-referrer` | `ws:`/`wss:` lets injected code open a WebSocket to any host (trade-off below) |
+| **I**nformation disclosure: telemetry or session data leaves the device | 1, 3 | Results, traces and metrics are never uploaded. Browser storage holds the device setup under one `localStorage` key, `tbt.setup.v1` (no results, no PII beyond the browser's device id string; never sent; cleared by Forget saved setup; ADR 0014), and finished sessions in IndexedDB `tbt.history.v1` (ADR 0023; off switch and delete; never sent). No network calls from app code except same-origin assets, the user-initiated WS, and `POST /api/feedback` when the visitor sends the feedback form (never results or traces; see Feedback Worker). Production only: Cloudflare Web Analytics beacon, injected at the edge, page-load metrics only (ADR 0009). CSP `connect-src 'self' ws: wss: https://cloudflareinsights.com` blocks all other third-party HTTP. `Referrer-Policy: no-referrer` | `ws:`/`wss:` lets injected code open a WebSocket to any host (trade-off below) |
 | **I**nformation disclosure: microphone | 5 | Voice is off by default. A privacy notice must be acknowledged before enabling. On-device recognition is used only when the browser reports it. Status shows whether processing may be remote. `Permissions-Policy: microphone=(self)` | Browser vendor processing (disclosed) |
 | **I**nformation disclosure: secrets in the bundle | 3, 4 | No secrets exist client-side or in the signed bundle (the Worker's are uploaded separately, see Feedback Worker). The Cloudflare token and Worker secrets live only in the `preview`/`production` environments. Bundle scan below | - |
 | **D**oS: collector flood, huge frames | 2 | Message size cap. Bounded reconnect backoff. UI refreshes at 4-10 Hz, not per sample. Session memory is capped in the core (`maxSamplesPerRound`) | - |

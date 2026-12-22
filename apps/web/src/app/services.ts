@@ -1,5 +1,6 @@
 // Page-wide services: one audio engine, announcer, voice, binding set and gamepad command poll.
 // Commands reach the session runner once the core has loaded (runnerRef).
+import { createHistoryStore } from '../history/store';
 import { SonifyEngine, type SonifyCtx, type Tones } from '../audio/sonify/SonifyEngine';
 import { createKeepAlive } from '../audio/keepAlive';
 import type { AudioAlert } from '../audio/sonify/types';
@@ -51,6 +52,8 @@ export type ServicesOptions = AnnouncerOptions & {
   raf?: AdapterOptions['raf'];
   /** Saved device setup; default the browser's storage (setupStore.browserStorage), null = tab-only. */
   storage?: StorageLike | null;
+  /** Training history (ADR 0023); default the browser's IndexedDB, null = none. */
+  idb?: IDBFactory | null;
 };
 
 /**
@@ -296,6 +299,7 @@ export function createServices(o: ServicesOptions = {}) {
 
   return {
     sonify, keepAlive, announcer, runnerRef, bindings, voice, hook, trace, setup,
+    history: createHistoryStore({ idb: o.idb }),
     pushFrame: (f: InputFrame) => runnerRef.current?.pushFrame(f),
     setTrainingMappings: (m: Mappings) => { trainingMaps = m; },
     watchPads,

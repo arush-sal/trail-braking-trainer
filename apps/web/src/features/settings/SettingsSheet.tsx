@@ -1,7 +1,8 @@
 // Settings (opened from the header gear, available on every view): the Sound, Keys, Voice and Speech
 // rows, then Diagnostics, Forget saved setup and the honesty notes. Each row opens its existing
 // sheet on top (a nested modal dialog). Lives in App so a running session is never disturbed.
-import { useReducer, useRef, useState } from 'react';
+import type { HistoryStore } from '../../history/store';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import type { Bindings } from '../../controls/bindings';
 import type { Voice } from '../../controls/voice';
 import { TOGGLEABLE, type Announcer } from '../../audio/speech/announcer';
@@ -26,6 +27,8 @@ export type SettingsProps = {
   voice: Voice;
   announcer: Announcer;
   setup: { available: boolean; forget: () => boolean; saved: Setup | null; setMappings: (m: Mappings) => void; changed: () => void; setTones: (t: Partial<Tones>) => void; keepAwake?: boolean; setKeepAwake?: (v: boolean) => void; padNav?: boolean; setPadNav?: (v: boolean) => void };
+  /** Browser-local training history (ADR 0023); the switch is hidden when absent. */
+  history?: HistoryStore;
   g: GamepadState;
   hz: number | null;
   /** Check sound: the same state and session engine Device step 3 uses. */
@@ -42,7 +45,25 @@ function focusOnce(el: HTMLElement | null, flag: { current: boolean }) {
   if (el && flag.current) { flag.current = false; el.focus(); }
 }
 
-export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup, g, hz, onForgotten, sound, sonify, audioState, getLatestFrame }: SettingsProps) {
+/** Browser-local history switch (ADR 0023): on by default; reflects the store, which may refuse (no IndexedDB). */
+function HistorySwitch({ history }: { history: HistoryStore }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () => void history.enabled().then((v) => { if (live) setOn(v); });
+    load();
+    const off = history.subscribe(load);
+    return () => { live = false; off(); };
+  }, [history]);
+  return (
+    <div className="setline">
+      <span className="setline__text"><strong>History</strong> <span>{history.error() === 'unavailable' ? "This browser can't keep history" : history.error() === 'quota' ? 'Storage full: delete sessions on History' : 'Finished sessions, this browser only'}</span></span>
+      <Switch label="Keep training history in this browser" checked={!!on} disabled={on === null || history.error() === 'unavailable'} onChange={(v) => void history.setEnabled(v)} />
+    </div>
+  );
+}
+
+export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup, g, hz, onForgotten, sound, sonify, audioState, getLatestFrame, history }: SettingsProps) {
   const [sheet, setSheet] = useState<SheetId>(null);
   const [askForget, setAskForget] = useState(false);
   const [, bump] = useReducer((n: number) => n + 1, 0);
@@ -74,6 +95,7 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
           {row('Keys', keysSummary(bindings.list()), 'keys', 'Customize keys')}
           {row('Voice', voiceSummary(voice.status, voice.supported), 'voice', 'Set up voice')}
           {row('Speech', speechSummary({ supported: announcer.supported, mode: announcer.voiceMode, style: announcer.style, enabled }), 'speech', 'Change speech')}
+          {history && <HistorySwitch history={history} />}
         </section>
         <p className="dvfoot"><Button variant="link" onClick={() => setSheet('diag')}>Diagnostics</Button>
           {setup.available && !askForget && <Button ref={(el) => focusOnce(el, focusForget)} variant="link" className="dvfoot__quiet" onClick={() => { setAskForget(true); focusCancel.current = true; }}>Forget saved setup</Button>}
@@ -89,7 +111,7 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
           <p className="hint" data-testid="about-build">
             Tested so far on a few setups only (see Tested with in the Guide). GT7 uses the
             gt7-telemetry-collector v0.3.0 stream (gt7.inputs.v1), not yet verified with a live PS5, and GT7 steering is
-            unavailable. Session results stay in this tab's memory only and are gone on reload. Device setup is saved in this browser.
+            unavailable. Finished sessions are saved in this browser and never uploaded (switch off under History). Device setup is saved in this browser.
           </p>
         </Disclosure>
       </Sheet>

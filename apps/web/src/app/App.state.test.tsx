@@ -205,7 +205,7 @@ it('results portalled into History survive navigation and the sheet', async () =
   const before = screen.getByRole('region', { name: 'Session results' });
   tour('History');
   expect(screen.getByRole('region', { name: 'Session results' })).toBe(before); // same DOM node: never remounted
-  expect(region('Debrief').queryByText(/No results yet/)).toBeNull();
+  expect(region('Debrief').queryByText(/No results in this tab yet/)).toBeNull();
 });
 
 it('applying a suggestion changes only the next session setup, and survives navigation and the sheets', async () => {

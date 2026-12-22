@@ -155,7 +155,7 @@ describe('App navigation', () => {
       fireEvent.click(gear);
       const d = within(screen.getByRole('dialog', { name: 'Settings' }));
       for (const b of ['Customize keys', 'Set up voice', 'Change speech', 'Diagnostics']) expect(d.getByRole('button', { name: b }), p).toBeTruthy();
-      expect(d.getByText('About this build').closest('details')!.textContent, p).toMatch(/Tested so far on a few setups only.*GT7 steering is\s+unavailable.*tab's memory only.*saved in this browser/s);
+      expect(d.getByText('About this build').closest('details')!.textContent, p).toMatch(/Tested so far on a few setups only.*GT7 steering is\s+unavailable.*Finished sessions are saved in this browser and never uploaded.*Device setup is saved in this browser/s);
       fireEvent.click(d.getByRole('button', { name: 'Close' }));
       expect(document.activeElement, p).toBe(gear);
       cleanup();
@@ -197,12 +197,13 @@ describe('App navigation', () => {
     expect(view('Guide').getByText(/not coaching advice/)).toBeTruthy();
   });
 
-  it('History shows an empty state until a session produces results', () => {
+  it('History shows an empty state until a session produces results', async () => {
     at('/history');
     render(<App />);
     expect(screen.getByRole('heading', { level: 1, name: 'Debrief' })).toBeTruthy();
-    expect(view('Debrief').getByText(/No results yet/)).toBeTruthy();
-    expect(view('Debrief').getByText(/this tab's memory/)).toBeTruthy();
+    expect(view('Debrief').getByText(/No results in this tab yet/)).toBeTruthy();
+    expect(await view('Debrief').findByRole('heading', { name: 'Past sessions' })).toBeTruthy(); // ADR 0023
+    expect(view('Debrief').queryByText(/this tab's memory/)).toBeNull();
   });
 });
 

@@ -20,7 +20,7 @@ export function PrivacyContent({ accounts }: { accounts: boolean }) {
     <div className="acct privacy">
       <section>
         <h2>Training</h2>
-        <p>Your inputs and results stay in this browser and are gone when the tab closes. Your device setup is saved in this browser only.</p>
+        <p>Your inputs and results are never uploaded. Up to 200 finished sessions are kept in this browser, under History, until you delete them. Your device setup is saved in this browser only.</p>
       </section>
       {accounts && (
         <section>

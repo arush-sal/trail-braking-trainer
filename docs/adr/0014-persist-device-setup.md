@@ -1,6 +1,6 @@
 # 0014. Persist device setup in the browser (results still never stored)
 
-- Status: accepted
+- Status: accepted; amended by ADR 0023 (finished sessions are now kept in browser-local history)
 - Date: 2026-12-16
 - Requirements: R-005, R-018, R-026, R-027
 
