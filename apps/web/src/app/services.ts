@@ -27,6 +27,7 @@ import { TOGGLEABLE } from '../audio/speech/announcer';
 import { DEFAULT_SETUP, browserStorage, createSetupStore, type Setup, type SpeechSetup, type StorageLike } from './setupStore';
 import { createCompanionHost, type CompanionHost, type HostDeps } from '../companion/host';
 import { createLink } from '../companion/link';
+import { createPhoneSetup } from './phoneSetup';
 
 const HOOK_MAX = 1000;
 export type HookAlert = AudioAlert & { latencyMs: number; scheduled: boolean };
@@ -190,6 +191,9 @@ export function createServices(o: ServicesOptions = {}) {
     },
   };
 
+  /** The page parts hand themselves over here while mounted; the companion host reads and changes the setup through it. */
+  const phoneSetup = createPhoneSetup({ sonify, announcer, setup });
+
   // Eyes-free recovery cues (spec 8): voice failures and lost session audio are spoken, not only shown.
   // Built-in clips need a running AudioContext; while it is suspended lines fall back to speechSynthesis, which is still heard.
   let micWas = voice.status;
@@ -305,6 +309,8 @@ export function createServices(o: ServicesOptions = {}) {
     (globalThis as unknown as { __tbtTest?: TestHook }).__tbtTest = h;
   }
 
+  const history = createHistoryStore({ idb: o.idb });
+
   // What a paired phone's second screen shows (R-048).
   let frame: InputFrame | null = null;
   let clock = INITIAL_CLOCK;
@@ -335,14 +341,14 @@ export function createServices(o: ServicesOptions = {}) {
       audio: () => (sonify.state === 'running' && !sonify.muted ? 'on' : 'locked'),
       view: () => toPath(location.pathname).slice(1) || 'main',
       appVersion: import.meta.env.VITE_APP_VERSION ?? 'dev',
-      ...phoneFeed,
+      ...phoneFeed, history, setup: phoneSetup.port,
       ...o.companion,
     }));
   };
 
   return {
-    sonify, keepAlive, announcer, runnerRef, bindings, voice, hook, trace, setup, companion, phoneFeed,
-    history: createHistoryStore({ idb: o.idb }),
+    sonify, keepAlive, announcer, runnerRef, bindings, voice, hook, trace, setup, companion, phoneFeed, phoneSetup,
+    history,
     pushFrame: (f: InputFrame) => {
       frame = f;
       runnerRef.current?.pushFrame(f);

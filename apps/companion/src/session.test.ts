@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Link, LinkOptions, LinkState } from '@web/companion/link';
-import type { BrowserMessage, PhoneMessage, SnapshotMsg } from '@web/companion/protocol';
+import { DETECT_MS } from '@web/companion/protocol';
+import type { BrowserMessage, PhoneMessage, RoundSummary, SetupMsg, SnapshotMsg } from '@web/companion/protocol';
 import type { Grant } from './native/localNetwork';
 import { SITE_ORIGIN } from './pairing';
 import { ANSWER_MS, LIVE_STALE_MS, OFFLINE_GRACE_MS, SLEEP_MS, createSession, type Scan, type SessionDeps } from './session';
@@ -326,7 +327,7 @@ describe('connecting', () => {
     expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
     l.push({ type: 'ready', audio: 'locked', visible: true, view: 'main' });
     l.push(snapshot());
-    expect(t.s.state).toEqual({ view: 'connected', ready: { type: 'ready', audio: 'locked', visible: true, view: 'main' }, snapshot: snapshot(), round: null, results: null });
+    expect(t.s.state).toEqual({ view: 'connected', ready: { type: 'ready', audio: 'locked', visible: true, view: 'main' }, snapshot: snapshot(), round: null, results: null, setup: null, history: null, past: null });
   });
 
   it('says the PC is offline only after a moment, and connects when it appears', async () => {
@@ -742,5 +743,121 @@ describe('endings', () => {
     expect(await t.s.unpair()).toBe(true);
     expect(t.s.state).toEqual({ view: 'unpaired', problem: 'left' });
     expect(t.saved.token).toBeNull();
+  });
+});
+
+describe('setup and past sessions (R-047, R-049)', () => {
+  const view = (s: ReturnType<typeof setup>['s']) => s.state as Extract<typeof s.state, { view: 'connected' }>;
+  const SETUP: SetupMsg = {
+    type: 'setup', channels: { brake: 'calibrated', steering: 'none', throttle: 'mapped' }, tuning: { brake: { invert: true, deadzone: 0.04 } },
+    sound: { volume: 0.15, toneStyle: 'pulse', speech: { countdown: true } }, drills: { presets: [{ id: 'hold-brake-40', name: '40% brake hold' }], selected: null },
+  };
+  const row = (id: string) => ({ id, endedAt: 5, mode: 'guided' as const, label: 'Brake hold', rounds: 2, outcome: 'complete' as const });
+  const pastRound = (n: number) => ({ round: n, attempt: 1, outcome: 'completedTimed', selfPaced: false, durationMs: 1000, phases: [], accuracy: [], smoothness: [], timing: [] }) as unknown as RoundSummary;
+  const item = (id: string): BrowserMessage => ({ type: 'historyItem', id, results: { apiVersion: 1, mode: 'guided', rounds: [pastRound(1), pastRound(2)], consistency: [], recommendations: [] } });
+  const chart = (id: string, index: number): BrowserMessage => ({ type: 'roundTraces', id, index, display: { brake: { t: [0, 1], actual: [0, index + 1], valid: [true, true] } } as never });
+
+  it('shows the setup the PC sent, and forgets it with the link', async () => {
+    const t = await connected();
+    FakeLink.last().push(SETUP);
+    expect(view(t.s).setup).toEqual(SETUP);
+    FakeLink.last().set('connecting');
+    FakeLink.last().open();
+    expect(view(t.s).setup).toBeNull();
+  });
+
+  it('sends a change and says in plain words why the PC refused it', async () => {
+    const t = await connected();
+    const l = FakeLink.last();
+    expect(await t.s.op({ kind: 'volume', value: 0.1 })).toBeNull();
+    expect(l.sent.at(-1)).toMatchObject({ type: 'op', kind: 'volume', value: 0.1 });
+    for (const [reason, text] of [
+      ['session-running', 'Stop the session first.'], ['no-gamepad', 'Choose Direct Device on your PC.'], ['not-mapped', 'Detect this control first.'],
+      ['no-movement', 'No movement seen. Try again.'], ['no-reading', 'No reading from this control.'], ['unsupported', 'Update the trainer site.'], ['???', "That didn't work on your PC."],
+    ]) {
+      l.reply = { ok: false, reason };
+      expect(await t.s.op({ kind: 'setCenter', axis: 'steering' })).toBe(text);
+    }
+  });
+
+  it("passes the core's own words about a drill on, so they reach the field they are about", async () => {
+    const t = await connected();
+    FakeLink.last().reply = { ok: false, reason: 'phases[0].durationMs: must be positive' };
+    expect(await t.s.op({ kind: 'setDrill', drill: { schemaVersion: 1 } as never })).toBe('phases[0].durationMs: must be positive');
+  });
+
+  it('waits longer for a control to be moved than for any other answer', async () => {
+    const t = await connected();
+    const l = FakeLink.last();
+    l.answers = false;
+    const done = vi.fn();
+    void t.s.op({ kind: 'detect', axis: 'brake' }).then(done);
+    await tick(DETECT_MS);
+    expect(done).not.toHaveBeenCalled();
+    l.push({ type: 'result', id: (l.sent.at(-1) as { id: string }).id, ok: true });
+    await tick();
+    expect(done).toHaveBeenCalledWith(null);
+  });
+
+  it('live values while idle: asked for, kept by a link check, and switched off', async () => {
+    const t = await connected();
+    const l = FakeLink.last();
+    t.s.idle(true);
+    expect(l.sent.at(-1)).toMatchObject({ type: 'op', kind: 'liveIdle', on: true });
+    t.s.setActive(true); // checks the link with the same op
+    await tick();
+    expect(l.sent.at(-1)).toMatchObject({ type: 'op', kind: 'liveIdle', on: true });
+    t.s.idle(false);
+    expect(l.sent.at(-1)).toMatchObject({ type: 'op', kind: 'liveIdle', on: false });
+  });
+
+  it('lists past sessions, opens one with its charts, and deletes it', async () => {
+    const t = await connected();
+    const l = FakeLink.last();
+    const list = t.s.op({ kind: 'historyList' });
+    l.push({ type: 'historyList', items: [row('a'), row('b')] });
+    expect(await list).toBeNull();
+    expect(view(t.s).history!.map((h) => h.id)).toEqual(['a', 'b']);
+
+    expect(await t.s.openPast('a')).toBeNull();
+    expect(view(t.s).past).toBeNull(); // the answer may overtake the session itself
+    l.push(item('a'));
+    expect(view(t.s).past).toMatchObject({ id: 'a', charts: 0 });
+    l.push(chart('a', 0));
+    l.push(chart('a', 1));
+    expect(view(t.s).past).toMatchObject({ charts: 2 });
+    expect(view(t.s).past!.results.rounds[1]!.display.brake!.actual).toEqual([0, 2]);
+    expect(view(t.s).results).toBeNull();
+    t.s.closePast();
+    expect(view(t.s).past).toBeNull();
+
+    expect(await t.s.op({ kind: 'historyDelete', session: 'a' })).toBeNull();
+    expect(view(t.s).history!.map((h) => h.id)).toEqual(['b']);
+  });
+
+  it('a session closed or replaced before it arrived does not open', async () => {
+    const t = await connected();
+    const l = FakeLink.last();
+    void t.s.openPast('a');
+    t.s.closePast();
+    l.push(item('a'));
+    expect(view(t.s).past).toBeNull();
+    void t.s.openPast('a');
+    void t.s.openPast('b');
+    l.push(item('a'));
+    expect(view(t.s).past).toBeNull();
+    l.push(item('b'));
+    expect(view(t.s).past!.id).toBe('b');
+  });
+
+  it('the session that just ended, opened again from the list, gets its charts in both places', async () => {
+    const t = await connected({ state: 'COMPLETE', round: 2, rounds: 2, roundsDone: 2 });
+    const l = FakeLink.last();
+    l.push({ ...item('a'), type: 'sessionResults' } as BrowserMessage);
+    void t.s.openPast('a');
+    l.push(item('a'));
+    for (const i of [0, 1, 0, 1]) l.push(chart('a', i));
+    expect(view(t.s).results).toMatchObject({ charts: 2 });
+    expect(view(t.s).past).toMatchObject({ charts: 2 });
   });
 });

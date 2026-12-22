@@ -577,7 +577,7 @@
         "mode",
         "label",
         "rounds",
-        "metrics"
+        "outcome"
       ],
       "properties": {
         "id": {
@@ -600,8 +600,11 @@
           "minimum": 0,
           "maximum": 1200
         },
-        "metrics": {
-          "$ref": "#/$defs/metrics"
+        "outcome": {
+          "enum": [
+            "complete",
+            "stopped"
+          ]
         }
       }
     },
@@ -969,6 +972,62 @@
             "throttle"
           ]
         },
+        "tuning": {
+          "type": "object",
+          "properties": {
+            "brake": {
+              "type": "object",
+              "required": [
+                "invert",
+                "deadzone"
+              ],
+              "properties": {
+                "invert": {
+                  "type": "boolean"
+                },
+                "deadzone": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 0.99
+                }
+              }
+            },
+            "steering": {
+              "type": "object",
+              "required": [
+                "invert",
+                "deadzone"
+              ],
+              "properties": {
+                "invert": {
+                  "type": "boolean"
+                },
+                "deadzone": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 0.99
+                }
+              }
+            },
+            "throttle": {
+              "type": "object",
+              "required": [
+                "invert",
+                "deadzone"
+              ],
+              "properties": {
+                "invert": {
+                  "type": "boolean"
+                },
+                "deadzone": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 0.99
+                }
+              }
+            }
+          }
+        },
         "sound": {
           "type": "object",
           "required": [
@@ -1044,6 +1103,9 @@
                   "$ref": "#/$defs/id"
                 }
               ]
+            },
+            "current": {
+              "$ref": "#/$defs/drill"
             }
           }
         }
@@ -1237,6 +1299,9 @@
         },
         "axis": {
           "$ref": "#/$defs/axis"
+        },
+        "cancel": {
+          "type": "boolean"
         }
       }
     },
@@ -1292,7 +1357,8 @@
         "step": {
           "enum": [
             "start",
-            "stop"
+            "stop",
+            "cancel"
           ]
         }
       }

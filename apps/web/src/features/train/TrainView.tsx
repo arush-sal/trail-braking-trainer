@@ -130,6 +130,7 @@ export type TrainViewProps = {
   toneStyle?: ToneStyle;
   /** Browser-local history (ADR 0023), handed to SessionPanel. */
   history?: SessionPanelProps['history'];
+  phoneDrills?: SessionPanelProps['phone'];
 };
 
 export function TrainView(p: TrainViewProps) {
@@ -313,7 +314,7 @@ export function TrainView(p: TrainViewProps) {
           {session && (
             <SessionPanel
               runner={session.runner as SessionRunner} bridge={session.bridge} previewSamples={session.bridge.previewSamples}
-              resultsTarget={p.historyEl} onResults={onResults} coreStatus={p.coreStatus} toneStyle={p.toneStyle} history={p.history}
+              resultsTarget={p.historyEl} onResults={onResults} coreStatus={p.coreStatus} toneStyle={p.toneStyle} history={p.history} phone={p.phoneDrills}
             />
           )}
         </div>

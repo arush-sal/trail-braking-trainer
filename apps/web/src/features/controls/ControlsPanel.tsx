@@ -3,13 +3,10 @@
 import { memo, useEffect, useReducer, useState } from 'react';
 import { ACTIONS, ACTION_LABEL, type Action, type Bindings } from '../../controls/bindings';
 import type { Voice } from '../../controls/voice';
-import { TOGGLEABLE, type Announcer, type Toggleable, type VoiceMode, type VoiceStyle } from '../../audio/speech/announcer';
+import { TOGGLEABLE, TOGGLE_LABEL, type Announcer, type Toggleable, type VoiceMode, type VoiceStyle } from '../../audio/speech/announcer';
 import { Badge, Button, SegmentedControl, Slider, Switch } from '../../ui/components';
 import { keyName } from '../device/summaries';
 
-const TOGGLE_LABEL: Record<Toggleable, string> = {
-  instructions: 'Exercise instructions', brief: 'Session brief', countdown: 'Countdown', roundSummary: 'Round summaries', sessionSummary: 'Session summary',
-};
 const STYLES: { value: VoiceStyle; label: string }[] = [{ value: 'engineer', label: 'Engineer' }, { value: 'plain', label: 'Plain' }];
 const MODES: { value: VoiceMode; label: string }[] = [{ value: 'builtin', label: 'Built-in' }, { value: 'system', label: 'System voice' }, { value: 'screenreader', label: 'Screen reader' }];
 const MODE_HINT: Record<VoiceMode, string> = {

@@ -3,6 +3,9 @@ export type Category = 'instructions' | 'brief' | 'countdown' | 'roundSummary' |
 /** Categories the user may switch off. 'alerts' (source loss, rejections, mic state) is always on. */
 export type Toggleable = Exclude<Category, 'alerts'>;
 export const TOGGLEABLE: Toggleable[] = ['instructions', 'brief', 'countdown', 'roundSummary', 'sessionSummary'];
+export const TOGGLE_LABEL: Record<Toggleable, string> = {
+  instructions: 'Exercise instructions', brief: 'Session brief', countdown: 'Countdown', roundSummary: 'Round summaries', sessionSummary: 'Session summary',
+};
 
 import { rankVoices, type VoiceInfo } from './voices';
 import type { VoiceStyle } from './bank';

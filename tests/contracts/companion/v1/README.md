@@ -1,7 +1,7 @@
 # tbt.companion.v1 contract fixtures
 
 App messages carried over the companion LAN data channel (ADR 0021,
-R-045/R-046/R-048). This repo owns the protocol; the browser host and the
+R-045..R-049). This repo owns the protocol; the browser host and the
 Android app (ADR 0022) both build from `apps/web/src/companion/protocol.ts`.
 
 ## Layout

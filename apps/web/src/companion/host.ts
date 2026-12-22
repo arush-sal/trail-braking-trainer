@@ -11,11 +11,11 @@ import type { Command, DispatchResult } from '../controls/dispatcher';
 import { COMMANDS } from '../controls/dispatcher';
 import type { RunnerSnapshot, SessionRunner } from '../features/session/sessionRunner';
 import type { Values } from '../features/train/live';
-import { compactResults } from '../history/store';
+import { compactResults, type HistoryStore } from '../history/store';
 import type { RoundResult, SessionResults, SessionState } from '../wasm/sessionBridge';
 import { BACKOFF_MS, createLink, type Link, type LinkOptions, type UnknownOp } from './link';
 import { fromRelay, toRelay } from './relaySignal';
-import { PROTOCOL, type Live, type PhoneMessage, type ResultsSummary, type RoundSummary, type SnapshotMsg } from './protocol';
+import { PROTOCOL, type Live, type Op, type PhoneMessage, type ResultsSummary, type RoundSummary, type SetupMsg, type SnapshotMsg } from './protocol';
 
 export const LOCK = 'tbt.companion.host';
 export const CHECK_MS = 5 * 60_000;
@@ -47,6 +47,16 @@ export type HostStatus = { readonly state: HostState; readonly peers: readonly {
 type Socket = Pick<WebSocket, 'send' | 'close' | 'onopen' | 'onmessage' | 'onclose'>;
 export type HostRunner = Pick<SessionRunner, 'getSnapshot' | 'allowed'> & { readonly setup: { name: string } | null; readonly active: { name: string } | null };
 
+export type Outcome = { ok: boolean; reason?: string };
+/** The ops that change this PC's setup, everything but live values and past sessions. */
+export type SetupOp = Exclude<Op, { kind: 'liveIdle' | 'historyList' | 'historyGet' | 'historyDelete' }>;
+/** What a phone may see and change of the setup (R-047); app/phoneSetup.ts. */
+export type SetupPort = {
+  /** null until the page parts that own it are there. */
+  read: () => Omit<SetupMsg, 'type'> | null;
+  run: (op: SetupOp) => Outcome | Promise<Outcome>;
+};
+
 export type HostDeps = {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
   WebSocket: new (url: string, protocols: string[]) => Socket;
@@ -76,13 +86,22 @@ export type HostDeps = {
   stage: () => number;
   /** The core's results(false) at this moment. */
   results: () => SessionResults | null;
+  /** This browser's past sessions (ADR 0023). */
+  history: Pick<HistoryStore, 'error' | 'list' | 'get' | 'remove'>;
+  setup: SetupPort;
   now?: () => number;
   timers?: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout' | 'setInterval' | 'clearInterval'>;
 };
 
 /** The round or session that just finished, while its state lasts. */
 type Ended = { id: string; whole: boolean; results: SessionResults };
-type Peer = { link: Link<'browser'>; signal: Set<(m: unknown) => void>; sent: { ready?: string; snapshot?: string; ended?: Ended; traces?: number } };
+/** The charts of one session, sent a round at a time. */
+type Charts = { id: string; rounds: SessionResults['rounds']; next: number };
+/** `sent` belongs to one open link: what it took, what is still to come, and whether that phone wants live values while idle. */
+/** `waiting`: how to cancel what this phone started and has not ended, by op and axis. */
+type Peer = { link: Link<'browser'>; signal: Set<(m: unknown) => void>; waiting: Map<string, SetupOp>; sent: { ready?: string; snapshot?: string; setup?: string; ended?: Ended; charts?: Charts; past?: Charts; idle?: boolean } };
+const OK: Outcome = { ok: true };
+const no = (reason: string): Outcome => ({ ok: false, reason });
 type Relayed = { type?: unknown; deviceId?: unknown; from?: unknown; state?: unknown };
 const NO_RUNNER: RunnerSnapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
 
@@ -389,11 +408,12 @@ export function createCompanionHost(d: HostDeps) {
         },
       },
     });
-    const p: Peer = { link, signal, sent: {} };
+    const p: Peer = { link, signal, waiting: new Map(), sent: {} };
     peers.set(id, p);
     link.onMessage((m) => fromPhone(id, p, m));
     link.onState((s) => {
       if (s === 'closed' && peers.get(id) === p) peers.delete(id);
+      if (s !== 'open') cancelWaiting(p); // its own cancel can't arrive any more
       if (s === 'open') {
         p.sent = {}; // a fresh session on the phone: tell it everything again
         push(p);
@@ -412,7 +432,10 @@ export function createCompanionHost(d: HostDeps) {
     lastPoll = t;
     if (!leased() && peers.size) sync(); // hard deadline: drop every link
     if (woke || t - lastCheck >= (lastOk >= lastCheck ? CHECK_MS : RETRY_MS)) void check();
-    for (const p of peers.values()) push(p);
+    for (const p of peers.values()) {
+      if (!resting()) cancelWaiting(p); // a session started on this PC
+      push(p);
+    }
     update(); // lanVerified may have changed
   }
 
@@ -429,13 +452,15 @@ export function createCompanionHost(d: HostDeps) {
   }
 
   function live() {
-    const s = d.runner()?.getSnapshot();
-    if (!s || !LIVE.includes(s.state) || !leased()) return;
+    const s = d.runner()?.getSnapshot() ?? NO_RUNNER;
+    const on = LIVE.includes(s.state);
+    const to = [...peers.values()].filter((p) => p.link.state === 'open' && (on || p.sent.idle));
+    if (!to.length || !leased()) return;
     const v = d.values();
-    const g = s.target?.values ?? s.terminalTargets;
+    const g = on ? (s.target?.values ?? s.terminalTargets) : undefined;
     const target = g && { b: clamp(g.brake, 0, 1) ?? undefined, s: clamp(g.steering, -1, 1) ?? undefined, t: clamp(g.throttle, 0, 1) ?? undefined };
     const m: Live = { type: 'live', b: clamp(v.brake, 0, 1), s: clamp(v.steering, -1, 1), t: clamp(v.throttle, 0, 1), ...(target && { target }) };
-    for (const p of peers.values()) if (p.link.state === 'open') p.link.send(m);
+    for (const p of to) p.link.send(m);
   }
 
   /** Read from the core once per state change, so results always belong to the state the phone was told. */
@@ -461,34 +486,104 @@ export function createCompanionHost(d: HostDeps) {
    */
   function push(p: Peer) {
     if (p.link.state !== 'open' || !leased()) return;
-    const send = (key: 'ready' | 'snapshot', m: Parameters<Peer['link']['send']>[0]) => {
+    const send = (key: 'ready' | 'snapshot' | 'setup', m: Parameters<Peer['link']['send']>[0]) => {
       const j = JSON.stringify(m);
       if (p.sent[key] !== j && p.link.send(m)) p.sent[key] = j;
     };
     send('ready', { type: 'ready', audio: d.audio(), visible: d.doc.visibilityState === 'visible', view: d.view() });
+    const setup = d.setup.read();
+    if (setup) send('setup', { type: 'setup', ...setup });
     send('snapshot', snapshot());
     const e = finished();
-    if (!e) return;
-    const { rounds } = e.results;
-    if (p.sent.ended !== e) {
-      p.sent.ended = e;
-      p.sent.traces = 0;
-      p.link.send(e.whole ? { type: 'sessionResults', id: e.id, results: resultsSummary(e.results) } : { type: 'roundResult', result: roundSummary(rounds.at(-1)!) });
-    } else if (e.whole && p.sent.traces! < rounds.length) {
-      const index = p.sent.traces!++;
-      const { display, shape } = rounds[index]!;
-      p.link.send({ type: 'roundTraces', id: e.id, index, display: short(display) as RoundResult['display'], ...(shape && { shape: short(shape) as RoundResult['shape'] }) });
+    if (p.sent.ended !== (e ?? undefined)) {
+      p.sent.ended = e ?? undefined;
+      p.sent.charts = undefined;
+      if (e?.whole) {
+        p.sent.charts = { id: e.id, rounds: e.results.rounds, next: 0 };
+        p.link.send({ type: 'sessionResults', id: e.id, results: resultsSummary(e.results) });
+      } else if (e) p.link.send({ type: 'roundResult', result: roundSummary(e.results.rounds.at(-1)!) });
+      return;
     }
+    const c = [p.sent.charts, p.sent.past].find((x) => x && x.next < x.rounds.length);
+    if (!c) return;
+    const index = c.next++;
+    const { display, shape } = c.rounds[index]!;
+    p.link.send({ type: 'roundTraces', id: c.id, index, display: short(display) as RoundResult['display'], ...(shape && { shape: short(shape) as RoundResult['shape'] }) });
   }
 
   function fromPhone(id: string, p: Peer, m: Exclude<PhoneMessage, { type: 'hello' | 'incompatible' }> | UnknownOp) {
-    if (!may(id)) return sync(); // e.g. after sleep, a message can beat every timer
-    const r = m.type === 'command' ? command(m.cmd) : { ok: false, reason: 'unsupported' }; // ops: Phase 5/6
-    p.link.send({ type: 'result', id: m.id, ...r });
+    /** Also after a wait: this phone may have been unpaired or replaced meanwhile. */
+    const here = () => peers.get(id) === p && may(id);
+    if (!here()) return sync(); // e.g. after sleep, a message can beat every timer
+    const reply = (r: Outcome) => void (here() && p.link.send({ type: 'result', id: m.id, ...r }));
+    if (m.type === 'command') reply(command(m.cmd));
+    else if (m.type === 'unknown') reply(no('unsupported'));
+    else op(p, m, here).then(reply, () => reply(no('failed')));
+  }
+
+  async function op(p: Peer, m: Extract<PhoneMessage, { type: 'op' }>, here: () => boolean): Promise<Outcome> {
+    const gone = () => d.history.error() === 'unavailable'; // full storage only stops saving: reading and deleting still work
+    switch (m.kind) {
+      case 'liveIdle':
+        p.sent.idle = m.on;
+        return OK;
+      case 'historyList': {
+        const items = (await d.history.list()).map(({ id, endedAt, mode: how, label, rounds, outcome }) => ({ id, endedAt, mode: how, label: label.slice(0, 256), rounds, outcome }));
+        if (gone()) return no('history-unavailable');
+        if (here()) p.link.send({ type: 'historyList', items });
+        return OK;
+      }
+      case 'historyGet': {
+        const e = await d.history.get(m.session);
+        if (!e) return no(gone() ? 'history-unavailable' : 'not-found');
+        if (e.results.apiVersion !== 1) return no('newer');
+        if (!here()) return no('failed');
+        p.sent.past = { id: e.id, rounds: e.results.rounds, next: 0 };
+        p.link.send({ type: 'historyItem', id: e.id, results: resultsSummary(e.results) });
+        return OK;
+      }
+      case 'historyDelete':
+        await d.history.remove(m.session);
+        if (await d.history.get(m.session)) return no('failed'); // remove() does not say when the browser refused
+        return gone() ? no('history-unavailable') : OK;
+      case 'detect': case 'invert': case 'captureRange': case 'setCenter': case 'deadzone':
+        if ((m.kind === 'detect' && m.cancel) || (m.kind === 'captureRange' && m.step === 'cancel')) break;
+        // A new calibration mid-round would change what the round is measured against.
+        if (!resting()) return no('session-running');
+        break;
+      default: // sound: now. A drill: for the next session.
+    }
+    const r = await calibrating(p, m);
+    if (here()) push(p); // the new setup goes before the answer
+    return r;
+  }
+
+  /** No session, or one that is over. */
+  function resting() {
+    const state = d.runner()?.getSnapshot().state ?? 'IDLE';
+    return state === 'IDLE' || state === 'COMPLETE' || state === 'ABORTED';
+  }
+
+  /** Runs the op and remembers how to cancel it while it waits for a movement. */
+  async function calibrating(p: Peer, m: SetupOp): Promise<Outcome> {
+    if (m.kind !== 'detect' && m.kind !== 'captureRange') return d.setup.run(m);
+    const key = `${m.kind} ${m.axis}`;
+    const undo: SetupOp | null = m.kind === 'detect' ? (m.cancel ? null : { ...m, cancel: true }) : m.step === 'start' ? { ...m, step: 'cancel' } : null;
+    if (undo) p.waiting.set(key, undo);
+    else p.waiting.delete(key);
+    const r = await d.setup.run(m);
+    if ((m.kind === 'detect' || !r.ok) && p.waiting.get(key) === undo) p.waiting.delete(key);
+    return r;
+  }
+
+  function cancelWaiting(p: Peer) {
+    const ops = [...p.waiting.values()];
+    p.waiting.clear();
+    for (const o of ops) void d.setup.run(o);
   }
 
   /** start, resume and retry all set a round running, so the PC must be able to show and sound it. */
-  function command(cmd: Command): { ok: boolean; reason?: string } {
+  function command(cmd: Command): Outcome {
     if (cmd === 'start' || cmd === 'resume' || cmd === 'retry') {
       if (d.doc.visibilityState !== 'visible') return { ok: false, reason: 'hidden' };
       if (d.audio() !== 'on') return { ok: false, reason: 'audio-locked' };

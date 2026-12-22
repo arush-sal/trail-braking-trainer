@@ -58,7 +58,8 @@ calibration (ADR 0014).
 **History view.** Gains a past-sessions list. It works logged out.
 
 **Paired phone.** The phone reads history over the LAN link only (ADR 0021).
-History is never uploaded.
+History is never uploaded. The phone can also delete a session, after a second
+yes; it keeps no copy.
 
 **Guards are updated deliberately, not loosened:**
 - The storage guard in `app/setupStore.test.ts` allows `history/store.ts`
@@ -72,7 +73,8 @@ History is never uploaded.
     true), `docs/security.md` (storage review) and the README ("Does it store
     my data?") are amended.
   - ADR 0014's "results are never stored" line is superseded by this ADR.
-- Anyone with access to this browser profile can read past results.
+- Anyone with access to this browser profile can read past results. So can a
+  paired phone, and it can delete them.
   Shared-computer users can turn history off or delete it.
 - Suggestions still apply only on explicit confirm. History does not change
   difficulty automatically (R-026).

@@ -70,12 +70,15 @@ failure: note the exact text on both screens.
    hidden or its sound is off, with a reason on the phone.
 4. Second screen: brake, throttle and steering follow the pedals; note any visible delay. The result
    appears after the last round.
-5. Leave and return: lock the phone for 5 minutes, close and reopen the app, restart the phone. It
+5. Setup from the phone, seated in the rig: Detect and Calibrate each control, Centre, Invert, Deadzone; the
+   values on the phone follow the pedals. Change the volume and the drill, start it. Open History, read an old
+   session and delete one; both are the same on the PC.
+6. Leave and return: lock the phone for 5 minutes, close and reopen the app, restart the phone. It
    reconnects without pairing again.
-6. Network: turn Wi-Fi off and on; try mobile data only and a guest network. The app says it can't reach
+7. Network: turn Wi-Fi off and on; try mobile data only and a guest network. The app says it can't reach
    the PC and recovers once both are on the same network.
-7. PC browser with and without microphone permission (this changes the addresses it reveals).
-8. Unpair on the PC while connected: the phone stops at once and asks to pair again. Then unpair from
+8. PC browser with and without microphone permission (this changes the addresses it reveals).
+9. Unpair on the PC while connected: the phone stops at once and asks to pair again. Then unpair from
    the phone.
-9. TalkBack on: pair, Start, Stop.
-10. The oldest phone at hand (Android 8 to 10).
+10. TalkBack on: pair, Start, Stop, calibrate one control.
+11. The oldest phone at hand (Android 8 to 10).

@@ -69,8 +69,6 @@ export function useGamepad({ active, onFrame, onPads, getGamepads, saved, onMapp
   /** Forget saved setup: drop pending and applied mappings. */
   const forget = useCallback(() => {
     cancelDetect.current?.(); // a late detection must not recreate a mapping
-    cancelDetect.current = null;
-    setDetecting(null);
     for (const a of AXES) adapter.cancelRangeCapture(a);
     saves.clear();
     for (const a of AXES) adapter.setMapping(a, null);
@@ -95,24 +93,35 @@ export function useGamepad({ active, onFrame, onPads, getGamepads, saved, onMapp
       clearInterval(id);
       adapter.stop(); // also discards captures: nothing partial is applied
       cancelDetect.current?.();
-      cancelDetect.current = null;
-      setDetecting(null);
       refresh();
     };
   }, [adapter, active, refresh]);
 
-  const detect = (axis: Axis) => {
+  /** Maps the next control that moves. `done` hears how it ended: true = mapped. Returns cancel. */
+  const waitFor = useCallback((axis: Axis, done?: (ok: boolean) => void) => {
     cancelDetect.current?.();
-    if (detecting === axis) { cancelDetect.current = null; setDetecting(null); return; }
-    setDetecting(axis);
-    cancelDetect.current = adapter.startDetect((d) => {
-      adapter.setMapping(axis, defaultMapping(d.deviceId, d.kind, d.index));
+    const end = (ok: boolean) => {
       cancelDetect.current = null;
       setDetecting(null);
+      done?.(ok);
+    };
+    const stop = adapter.startDetect((d) => {
+      adapter.setMapping(axis, defaultMapping(d.deviceId, d.kind, d.index));
+      end(true);
       refresh();
     });
-  };
+    const cancel = () => {
+      if (cancelDetect.current !== cancel) return;
+      stop();
+      end(false);
+    };
+    cancelDetect.current = cancel;
+    setDetecting(axis);
+    return cancel;
+  }, [adapter, refresh]);
+  /** The Detect button: a second press cancels. */
+  const detect = (axis: Axis) => void (detecting === axis ? cancelDetect.current?.() : waitFor(axis));
 
-  return { adapter, view, detecting, detect, refresh, forget };
+  return { adapter, view, detecting, detect, waitFor, refresh, forget };
 }
 export type GamepadState = ReturnType<typeof useGamepad>;

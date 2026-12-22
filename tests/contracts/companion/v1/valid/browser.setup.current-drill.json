@@ -1,0 +1,81 @@
+{
+  "type": "setup",
+  "channels": {
+    "brake": "calibrated",
+    "steering": "none",
+    "throttle": "mapped"
+  },
+  "sound": {
+    "volume": 0.15,
+    "toneStyle": "pulse",
+    "speech": {
+      "instructions": true,
+      "brief": true,
+      "countdown": true,
+      "roundSummary": false,
+      "sessionSummary": true
+    }
+  },
+  "drills": {
+    "presets": [
+      {
+        "id": "hold-brake-40",
+        "name": "40% brake hold"
+      },
+      {
+        "id": "hold-brake-40-sp",
+        "name": "Self-paced 40% brake hold"
+      }
+    ],
+    "selected": null,
+    "current": {
+      "schemaVersion": 1,
+      "name": "Brake, release, throttle",
+      "type": "multistage",
+      "timing": "selfPaced",
+      "controls": [
+        "brake",
+        "steering",
+        "throttle"
+      ],
+      "phases": [
+        {
+          "name": "Brake",
+          "targets": {
+            "brake": {
+              "from": 0.7,
+              "to": 0.7
+            }
+          }
+        },
+        {
+          "targets": {
+            "brake": {
+              "from": 0.7,
+              "to": 0,
+              "curve": "easeOut",
+              "intensity": 1
+            },
+            "steering": {
+              "from": 0,
+              "to": -0.5
+            }
+          }
+        },
+        {
+          "targets": {
+            "throttle": {
+              "from": 0,
+              "to": 0.8,
+              "curve": "easeIn",
+              "intensity": 1
+            }
+          }
+        }
+      ],
+      "controlTolerance": {
+        "steering": 0.1
+      }
+    }
+  }
+}

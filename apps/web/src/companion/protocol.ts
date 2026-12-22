@@ -6,6 +6,7 @@
 // Contract fixtures and JSON schema: tests/contracts/companion/v1/.
 import { COMMANDS, type Command } from '../controls/dispatcher';
 import type { Axis } from '../input/types';
+import type { HistoryOutcome } from '../history/store';
 import type { Curve, Difficulty, DrillDefinition, Metric, Outcome, Recommendation, RoundResult, SessionResults, SessionState, ShapeTrace, Trace } from '../wasm/sessionBridge';
 import { TOGGLEABLE, type Toggleable } from '../audio/speech/announcer';
 import { MAX_GAIN } from '../audio/synth/mapping';
@@ -56,13 +57,16 @@ export type ChannelStatus = 'none' | 'mapped' | 'calibrated';
 export type SetupMsg = {
   type: 'setup';
   channels: Record<Axis, ChannelStatus>;
+  /** The mapped channels' settings, so the phone's switches show the truth. */
+  tuning?: Partial<Record<Axis, { invert: boolean; deadzone: number }>>;
   /** volume is the gain [0, MAX_GAIN]; speech: the announcer category switches. */
   sound: { volume: number; toneStyle: ToneStyle; speech: Partial<Record<Toggleable, boolean>> };
   /** Built-in presets the phone can select; selected = preset id, or null (freeform or a custom drill). */
-  drills: { presets: { id: string; name: string }[]; selected: string | null };
+  /** `current`: the drill the next session trains, as set on the PC; absent in Freeform, or while it is not valid. */
+  drills: { presets: { id: string; name: string }[]; selected: string | null; current?: DrillDefinition };
 };
 /** A history list row (ADR 0023 `summaries`); endedAt is epoch ms. */
-export type HistorySummary = { id: string; endedAt: number; mode: 'freeform' | 'guided'; label: string; rounds: number; metrics: Metric[] };
+export type HistorySummary = { id: string; endedAt: number; mode: 'freeform' | 'guided'; label: string; rounds: number; outcome: HistoryOutcome };
 
 export type BrowserMessage =
   | Hello
@@ -82,14 +86,18 @@ export type BrowserMessage =
   /** Answers every command and op by id. */
   | { type: 'result'; id: string; ok: boolean; reason?: string };
 
+/** `detect` answers when a control moved, or after this long without one: the only op that takes longer than a moment. */
+export const DETECT_MS = 20_000;
+
 export type Op =
   | { kind: 'liveIdle'; on: boolean }
   | { kind: 'historyList' }
   | { kind: 'historyGet'; session: string }
   | { kind: 'historyDelete'; session: string }
-  | { kind: 'detect'; axis: Axis }
+  /** cancel: stop waiting for a movement. */
+  | { kind: 'detect'; axis: Axis; cancel?: boolean }
   | { kind: 'invert'; axis: Axis; on: boolean }
-  | { kind: 'captureRange'; axis: Axis; step: 'start' | 'stop' }
+  | { kind: 'captureRange'; axis: Axis; step: 'start' | 'stop' | 'cancel' }
   | { kind: 'setCenter'; axis: Axis }
   | { kind: 'deadzone'; axis: Axis; value: number }
   | { kind: 'selectDrill'; preset: string }
@@ -249,10 +257,10 @@ const BROWSER: Record<BrowserMessage['type'], V<BrowserMessage>> = {
   setup: msg('setup', {
     channels: object({ brake: STATUS, steering: STATUS, throttle: STATUS }),
     sound: object({ volume: num(0, MAX_GAIN), toneStyle: TONE, speech: flags(TOGGLEABLE) }),
-    drills: object({ presets: array(object({ id, name: text(256, 1) }), 64), selected: nullable(id) }),
-  }),
+    drills: object({ presets: array(object({ id, name: text(256, 1) }), 64), selected: nullable(id) }, { current: drill }),
+  }, { tuning: byAxis(object({ invert: bool, deadzone: num(0, 0.99) })) }),
   historyList: msg('historyList', {
-    items: array(object<HistorySummary>({ id, endedAt: int(0, 8.64e15), mode: MODE, label: text(256), rounds: int(0, MAX_ENTRIES), metrics }), MAX_HISTORY),
+    items: array(object<HistorySummary>({ id, endedAt: int(0, 8.64e15), mode: MODE, label: text(256), rounds: int(0, MAX_ENTRIES), outcome: oneOf(['complete', 'stopped'] as const) }), MAX_HISTORY),
   }),
   historyItem: msg('historyItem', { id, results: resultsSummary }),
   result: msg('result', { id, ok: bool }, { reason: text(512) }),
@@ -265,7 +273,7 @@ const OPS: { [K in Op['kind']]: Record<string, V> } = {
   historyDelete: { session: id },
   detect: { axis },
   invert: { axis, on: bool },
-  captureRange: { axis, step: oneOf(['start', 'stop']) },
+  captureRange: { axis, step: oneOf(['start', 'stop', 'cancel']) },
   setCenter: { axis },
   deadzone: { axis, value: num(0, 0.99) },
   selectDrill: { preset: match(/^[a-z0-9][a-z0-9-]{0,63}$/) },
@@ -275,7 +283,7 @@ const OPS: { [K in Op['kind']]: Record<string, V> } = {
   toneStyle: { style: TONE },
   speechToggle: { category: TOGGLE, on: bool },
 };
-const OP_VALIDATORS = Object.fromEntries(Object.entries(OPS).map(([kind, fields]) => [kind, msg('op', { id, kind: oneOf([kind]), ...fields })])) as Record<string, V<PhoneMessage>>;
+const OP_VALIDATORS = Object.fromEntries(Object.entries(OPS).map(([kind, fields]) => [kind, msg('op', { id, kind: oneOf([kind]), ...fields }, kind === 'detect' ? { cancel: bool } : {})])) as Record<string, V<PhoneMessage>>;
 
 const COMMAND = msg<PhoneMessage>('command', { id, cmd: oneOf(COMMANDS) });
 const unknownWithId = (m: O): Unknown => {

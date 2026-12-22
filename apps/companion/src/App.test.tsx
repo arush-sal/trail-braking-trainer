@@ -11,7 +11,7 @@ const snap = (over: Partial<SnapshotMsg> = {}): SnapshotMsg => ({
   type: 'snapshot', state: 'ACTIVE', round: 3, rounds: 8, roundsDone: 2, label: 'Brake release into steering',
   allowed: { pause: true, stop: true, retry: true, complete: false, skip: true }, ...over,
 });
-const connected = (over: Partial<SnapshotMsg> = {}, r: Partial<typeof ready> | Record<string, unknown> = {}): State => ({ view: 'connected', ready: { ...ready, ...r } as never, snapshot: snap(over), round: null, results: null });
+const connected = (over: Partial<SnapshotMsg> = {}, r: Partial<typeof ready> | Record<string, unknown> = {}): State => ({ view: 'connected', ready: { ...ready, ...r } as never, snapshot: snap(over), round: null, results: null, setup: null, history: null, past: null });
 const idle = (over: Partial<SnapshotMsg> = {}) => ({ state: 'IDLE', round: 0, rounds: 0, roundsDone: 0, allowed: { start: true }, ...over }) as Partial<SnapshotMsg>;
 
 function show(state: State) {
@@ -24,6 +24,7 @@ function show(state: State) {
     subscribe: (cb: () => void) => (subs.add(cb), () => void subs.delete(cb)),
     start: vi.fn(async () => undefined), scan: vi.fn(), cancel: vi.fn(() => true), retry: vi.fn(), openSettings: vi.fn(), setActive: vi.fn(),
     command: vi.fn<Session['command']>(async () => null), unpair: vi.fn(async () => true), rename: vi.fn(async (n: string) => n.trim() !== ''),
+    op: vi.fn<Session['op']>(async () => null), idle: vi.fn(), openPast: vi.fn<Session['openPast']>(async () => null), closePast: vi.fn(),
   };
   render(<App session={s} version="1.2.3" />);
   return { ...s, feed: (l: Live | null) => act(() => ((live = l), liveSubs.forEach((f) => f()))), go: (next: State) => act(() => ((s.state = next), subs.forEach((f) => f()))) };

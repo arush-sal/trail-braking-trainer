@@ -130,8 +130,8 @@ h1:focus-visible { outline: none; } /* focused by script for screen readers; not
 .last .num { font-size: clamp(34px, 10.5vw, 44px); font-weight: 600; line-height: 1; }
 .last small { font-size: 18px; color: var(--muted); }
 
-.results { display: contents; }
-.results .sheet { height: calc(100dvh - var(--sat)); max-height: none; }
+.results, .tall { display: contents; }
+.results .sheet, .tall .sheet { height: calc(100dvh - var(--sat)); max-height: none; }
 .results .hist { gap: var(--s7); }
 .results .hhead { margin-top: 0; }
 .results .hhead .lede { display: none; } /* "not needed while driving": the session is over */
@@ -149,9 +149,10 @@ h1:focus-visible { outline: none; } /* focused by script for screen readers; not
 .key--sm { flex-direction: column; min-height: 76px; font-size: 16px; padding-inline: var(--s1); }
 .key--stop { flex-direction: column; min-height: 124px; font-size: 21px; color: var(--led-r); }
 .key--stop .key__icon { width: 30px; height: 30px; }
-.key--results { min-height: 124px; font-size: 19px; }
 .key--main { order: 1; grid-column: span 2; min-height: 124px; font-size: clamp(28px, 8.6vw, 34px); gap: var(--s3); }
-.key--main:only-of-type { grid-column: 1 / -1; }
+.key--main:only-of-type, [data-more] .key--main { grid-column: 1 / -1; }
+.remote__keys[data-more="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.key--more { min-height: 68px; font-size: 18px; }
 .key--main .key__icon { width: 40px; height: 40px; }
 /* Android's text size is large (Remote.tsx measures it): one control per line, the main one first */
 .remote__keys[data-large] .key { grid-column: 1 / -1; grid-row: auto; flex-flow: row; min-height: 64px; }
@@ -178,6 +179,68 @@ h1:focus-visible { outline: none; } /* focused by script for screen readers; not
 .question .sheet__head .btn { display: none; }
 .question .sheet__body { grid-template-columns: 1fr 1fr; gap: var(--gap); }
 .question .big { min-height: 96px; }
+
+/* ---- setup and history ---- */
+.tall .sheet__body { position: relative; align-content: start; } /* positioned: else hidden inputs make the whole sheet scroll */
+.tall .notice { font-size: 17px; }
+.tall .notice:empty { position: absolute; } /* no gap while there is nothing to say */
+.tabs { position: sticky; top: 0; z-index: 1; padding-bottom: var(--s2); background: var(--surface); }
+.tabs .seg, .tabs .toggle-group { width: 100%; }
+.tabs .seg > .label { position: absolute; clip-path: inset(50%); } /* the sheet's title says it */
+.tabs .toggle-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.tall .toggle-group__item { min-height: 48px; font-size: 17px; }
+.tabs .toggle-group__item { width: 100%; justify-content: center; }
+
+.drills, .past { display: grid; gap: var(--s2); list-style: none; margin: 0; padding: 0; }
+.drill { display: flex; align-items: center; gap: var(--s3); min-height: 68px; padding-right: var(--s3); border: 1px solid var(--divider); border-radius: var(--r-control); background: var(--raised); }
+.drill:not(.is-on):active { background: var(--sunken); }
+.drill.is-on { border-color: var(--signal); box-shadow: inset 0 0 0 1px var(--signal); }
+.drill:focus-within:has(:focus-visible) { outline: 2px solid var(--signal); outline-offset: 2px; }
+.drill__name { flex: 1; display: grid; gap: 2px; align-content: center; min-width: 0; min-height: 68px; padding: var(--s3) 0 var(--s3) var(--s4); cursor: pointer; }
+.drill__name strong, .past__row strong { font-size: 18px; line-height: 1.25; overflow-wrap: anywhere; }
+.drill__name small, .past__row small { font-size: 15px; color: var(--muted); }
+
+.adjust { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: var(--s4); }
+.adjust .stepper { height: 52px; }
+.adjust .stepper__input { flex: 1; min-width: 0; }
+.foot { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1.6fr; gap: var(--gap); margin-inline: calc(-1 * var(--side)); padding: var(--s4) var(--side) var(--s5); background: linear-gradient(transparent, var(--surface) var(--s4)); }
+/* its last row stays at the bottom, nothing scrolls past below it */
+.tall .sheet__body:has(.foot) { padding-bottom: 0; }
+.sheet .drill-editor { gap: var(--s5); font-size: 17px; }
+.sheet .drill-editor p { margin: 0; }
+.sheet .drill-editor ol { display: grid; gap: var(--s4); list-style: none; margin: 0; padding: var(--s3) 0 0; }
+.sheet .drill-editor legend { padding-inline: var(--s2); margin-left: calc(-1 * var(--s2)); font-size: 15px; font-weight: 700; color: var(--muted); }
+.sheet .drill-editor li > fieldset { background: var(--raised); }
+.sheet .drill-editor fieldset:has(> ol) { padding: 0; border: 0; }
+.sheet .drill-editor fieldset:has(> label > [type="radio"]) { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: var(--s2) var(--s3); }
+.sheet .drill-editor fieldset > :is(p, small) { grid-column: 1 / -1; }
+.sheet .drill-editor div:has(> label) { display: grid; gap: var(--s2); }
+.sheet .drill-editor fieldset { display: grid; gap: var(--s4); padding: var(--s4); border: 1px solid var(--divider); border-radius: var(--r-control); }
+.sheet .drill-editor label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); min-height: 48px; }
+.sheet .drill-editor label:has([type="radio"], [type="checkbox"]) { flex-wrap: nowrap; justify-content: flex-start; }
+/* the shared editor uses bare fields: the look of .input and .btn */
+.sheet .drill-editor :is(input[type="number"], input[type="text"], select) { min-height: 52px; max-width: 100%; padding: 0 var(--s3); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--sunken); color: var(--text); font: inherit; font-size: 18px; user-select: text; -webkit-user-select: text; }
+.sheet .drill-editor button { min-height: 52px; padding: 0 var(--s4); border: 1px solid var(--line); border-radius: var(--r-control); background: none; color: var(--text); font: inherit; font-weight: 700; }
+.sheet .drill-editor button:disabled { opacity: .45; }
+.sheet .drill-editor input[type="number"] { width: 6.5em; }
+.sheet .drill-editor :is([type="radio"], [type="checkbox"]) { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--signal); }
+
+.ctl { display: grid; gap: var(--s4); padding: var(--s4); border: 1px solid var(--divider); border-radius: var(--r-panel); background: var(--raised); }
+.ctl[data-busy] { border-color: var(--signal); box-shadow: inset 0 0 0 1px var(--signal); }
+.ctl__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
+.ctl__head h3 { margin: 0; font-size: 21px; }
+.ctl__status { display: inline-flex; align-items: center; gap: var(--s2); font-size: 15px; font-weight: 700; color: var(--muted); }
+.ctl .bars { margin-top: 0; }
+.ctl__say { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.3; }
+.ctl__keys { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--s2); }
+.ctl__tune { display: grid; gap: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--divider); }
+.tall .switch-row { min-height: 52px; justify-content: space-between; flex-direction: row-reverse; font-size: 18px; }
+.tall .switch-row label { flex: 1; padding-block: var(--s3); }
+.speech { display: grid; }
+
+.past__row { display: grid; gap: 4px; width: 100%; min-height: 72px; padding: var(--s3) var(--s4); border: 1px solid var(--divider); border-radius: var(--r-control); background: var(--raised); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.past__row:active { background: var(--sunken); }
+.past__tag { margin-left: var(--s2); padding: 2px 8px; border-radius: var(--r-pill); background: var(--led-a-tint); color: var(--text); font-weight: 700; }
 
 /* ---- small and wide phones, tablets ---- */
 @media (max-height: 700px) and (orientation: portrait) {
@@ -224,7 +287,7 @@ h1:focus-visible { outline: none; } /* focused by script for screen readers; not
   .remote[data-stage="idle"] .remote__drill { font-size: 34px; }
   .remote[data-stage="idle"] .remote__info { align-content: center; }
   .remote__keys { grid-template-rows: auto auto minmax(0, 1fr); align-content: stretch; }
-  .key--main, .key--stop, .key--results { grid-row: 3; } /* full height, also when Start is alone */
+  .key--main, .key--stop { grid-row: 3; } /* full height, also when Start is alone */
   .key--sm { min-height: 68px; }
   .screen:has(.causes) .trail { display: none; }
 }

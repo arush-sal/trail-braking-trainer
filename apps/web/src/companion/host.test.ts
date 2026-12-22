@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CHECK_MS, LEASE_MS, LOCK, PING_MS, POLL_MS, RELAY_BACKOFF_MS, RETRY_MS, WAKE_MS, createCompanionHost, type HostDeps, type HostRunner } from './host';
+import { CHECK_MS, LEASE_MS, LIVE_MS, LOCK, PING_MS, POLL_MS, RELAY_BACKOFF_MS, RETRY_MS, WAKE_MS, createCompanionHost, type HostDeps, type HostRunner } from './host';
 import type { Link, LinkOptions, LinkState, UnknownOp } from './link';
 import type { BrowserMessage, PhoneMessage } from './protocol';
 import type { Command, DispatchResult } from '../controls/dispatcher';
 import type { RunnerSnapshot } from '../features/session/sessionRunner';
 import type { Values } from '../features/train/live';
+import type { HistoryEntry } from '../history/store';
 import type { RoundResult, SessionResults } from '../wasm/sessionBridge';
 import { parseBrowserMessage } from './protocol';
 
@@ -130,11 +131,22 @@ function env(o: { reply?: () => Promise<Response> | Response; locks?: ReturnType
   let seconds: number | null = null;
   let results: SessionResults | null = null;
   let stage = 0;
+  let saved: HistoryEntry[] = [];
+  let historyWorks = true;
+  const history: HostDeps['history'] = {
+    error: () => (historyWorks ? null : 'unavailable'),
+    list: async () => saved.map(({ results: r, ...e }) => ({ ...e, rounds: r.rounds.length, bytes: 1 })),
+    get: async (id) => saved.find((e) => e.id === id) ?? null,
+    remove: async (id) => void (saved = saved.filter((e) => e.id !== id)),
+  };
+  let setup: ReturnType<HostDeps['setup']['read']> = null;
+  const runSetup = vi.fn<HostDeps['setup']['run']>(() => ({ ok: true }));
   const locks = o.locks ?? fakeLocks();
   const deps: HostDeps = {
     fetch, WebSocket: FakeWS, locks, createLink: fakeCreateLink, doc, win, relayUrl: 'wss://tbt.test/api/relay',
     runner: () => runner, dispatch, audio: () => audio, view: () => view, navigate, appVersion: 'v1.2.3',
-    values: () => values, seconds: () => seconds, results: () => results, stage: () => stage,
+    values: () => values, seconds: () => seconds, results: () => results, stage: () => stage, history,
+    setup: { read: () => setup, run: runSetup },
   };
   const host = createCompanionHost(deps);
   return {
@@ -150,6 +162,11 @@ function env(o: { reply?: () => Promise<Response> | Response; locks?: ReturnType
     setValues: (v: Partial<Values>) => void (values = { ...values, ...v }),
     setSeconds: (n: number | null) => void (seconds = n),
     setResults: (r: SessionResults | null) => void (results = r),
+    setSaved: (e: HistoryEntry[]) => void (saved = e),
+    saved: () => saved.map((e) => e.id),
+    setHistoryWorks: (v: boolean) => void (historyWorks = v),
+    history, runSetup,
+    setSetup: (v: typeof setup) => void (setup = v),
     setVisible: (v: boolean) => {
       doc.visibilityState = v ? 'visible' : 'hidden';
       doc.dispatchEvent(new Event('visibilitychange'));
@@ -806,12 +823,11 @@ describe('commands from the phone', () => {
     expect(navigate.mock.invocationCallOrder[0]!).toBeLessThan(dispatch.mock.invocationCallOrder[1]!);
   });
 
-  it('answers every op, and an unknown op with an id, as unsupported', async () => {
+  it('answers an op it does not know, by id, as unsupported', async () => {
     const { link, dispatch } = await connected();
-    link.recv({ type: 'op', id: 'o1', kind: 'volume', value: 0.5 });
-    link.recv({ type: 'op', id: 'o2', kind: 'historyList' });
     link.recv({ type: 'unknown', id: 'o3' });
-    expect(results(link)).toEqual(['o1', 'o2', 'o3'].map((id) => ({ type: 'result', id, ok: false, reason: 'unsupported' })));
+    await tick();
+    expect(results(link)).toEqual([{ type: 'result', id: 'o3', ok: false, reason: 'unsupported' }]);
     expect(dispatch).not.toHaveBeenCalled();
   });
 });
@@ -878,5 +894,239 @@ describe('ready and snapshot to the phone', () => {
     relay().push({ type: 'peer', deviceId: 'd1', state: 'online' });
     live().at(-1)!.setState('open');
     expect(of(live().at(-1)!, 'snapshot')[0]).toMatchObject({ state: 'IDLE', label: '', allowed: { start: false, stop: false } });
+  });
+});
+
+describe('live values while idle (the phone calibrates)', () => {
+  it('sends them only while that phone asks, and not after it reconnects', async () => {
+    const { link, setValues } = await connected();
+    setValues({ brake: 0.5 });
+    await tick(LIVE_MS * 3);
+    expect(of(link, 'live')).toEqual([]);
+
+    link.recv({ type: 'op', id: 'o1', kind: 'liveIdle', on: true });
+    await tick(LIVE_MS * 2);
+    expect(results(link)).toEqual([{ type: 'result', id: 'o1', ok: true }]);
+    expect(of(link, 'live').at(-1)).toEqual({ type: 'live', b: 0.5, s: null, t: null });
+
+    link.recv({ type: 'op', id: 'o2', kind: 'liveIdle', on: false });
+    const n = of(link, 'live').length;
+    await tick(LIVE_MS * 3);
+    expect(of(link, 'live')).toHaveLength(n);
+
+    link.recv({ type: 'op', id: 'o3', kind: 'liveIdle', on: true });
+    link.setState('connecting');
+    link.setState('open');
+    const m = of(link, 'live').length;
+    await tick(LIVE_MS * 3);
+    expect(of(link, 'live')).toHaveLength(m);
+  });
+});
+
+describe('past sessions for the phone (R-049)', () => {
+  const pastRound = (round: number) => ({
+    round, attempt: 1, outcome: 'completedTimed', selfPaced: false, durationMs: 1000, phases: [], accuracy: [], smoothness: [], timing: [],
+    display: { brake: { t: [0, 1000], actual: [0.123456, 0.4] } },
+  }) as unknown as SessionResults['rounds'][number];
+  const entry = (id: string, endedAt = 1): HistoryEntry => ({
+    id, endedAt, mode: 'freeform', label: 'Freeform B', outcome: 'stopped',
+    results: { apiVersion: 1, mode: 'freeform', rounds: [pastRound(1), pastRound(2)], consistency: [], recommendations: [] } as SessionResults,
+  });
+
+  it('lists them, with how each ended', async () => {
+    const { link, setSaved } = await connected();
+    setSaved([entry('h1', 5)]);
+    link.recv({ type: 'op', id: 'o1', kind: 'historyList' });
+    await tick();
+    expect(of(link, 'historyList')).toEqual([{ type: 'historyList', items: [{ id: 'h1', endedAt: 5, mode: 'freeform', label: 'Freeform B', rounds: 2, outcome: 'stopped' }] }]);
+    expect(results(link)).toEqual([{ type: 'result', id: 'o1', ok: true }]);
+  });
+
+  it('sends one with its charts, a round at a time', async () => {
+    const { link, setSaved } = await connected();
+    setSaved([entry('h1')]);
+    link.recv({ type: 'op', id: 'o1', kind: 'historyGet', session: 'h1' });
+    await tick();
+    const [item] = of(link, 'historyItem');
+    expect(item).toMatchObject({ id: 'h1', results: { mode: 'freeform', rounds: [{ round: 1 }, { round: 2 }] } });
+    expect(item!.results.rounds[0]).not.toHaveProperty('display');
+    await tick(POLL_MS);
+    expect(of(link, 'roundTraces').map((m) => [m.id, m.index])).toEqual([['h1', 0]]);
+    expect(of(link, 'roundTraces')[0]!.display.brake!.actual).toEqual([0.1235, 0.4]);
+    await tick(POLL_MS * 5);
+    expect(of(link, 'roundTraces').map((m) => m.index)).toEqual([0, 1]);
+  });
+
+  it('opening another one stops the charts of the first', async () => {
+    const { link, setSaved } = await connected();
+    setSaved([entry('h1'), entry('h2')]);
+    link.recv({ type: 'op', id: 'o1', kind: 'historyGet', session: 'h1' });
+    await tick(POLL_MS);
+    link.recv({ type: 'op', id: 'o2', kind: 'historyGet', session: 'h2' });
+    await tick(POLL_MS * 5);
+    expect(of(link, 'roundTraces').map((m) => `${m.id}:${m.index}`)).toEqual(['h1:0', 'h2:0', 'h2:1']);
+  });
+
+  it('deletes one, and says so only once it is gone', async () => {
+    const { link, setSaved, saved, history } = await connected();
+    setSaved([entry('h1'), entry('h2')]);
+    link.recv({ type: 'op', id: 'o1', kind: 'historyDelete', session: 'h1' });
+    await tick();
+    expect(saved()).toEqual(['h2']);
+    history.remove = async () => undefined; // the browser refused
+    link.recv({ type: 'op', id: 'o2', kind: 'historyDelete', session: 'h2' });
+    await tick();
+    expect(results(link)).toEqual([{ type: 'result', id: 'o1', ok: true }, { type: 'result', id: 'o2', ok: false, reason: 'failed' }]);
+  });
+
+  it('says why it has nothing to show', async () => {
+    const { link, setHistoryWorks, setSaved } = await connected();
+    link.recv({ type: 'op', id: 'o1', kind: 'historyGet', session: 'gone' });
+    await tick();
+    setSaved([{ ...entry('h9'), results: { ...entry('h9').results, apiVersion: 2 } as unknown as SessionResults }]);
+    link.recv({ type: 'op', id: 'o2', kind: 'historyGet', session: 'h9' }); // saved by a newer version of the site
+    await tick();
+    setHistoryWorks(false);
+    link.recv({ type: 'op', id: 'o3', kind: 'historyList' });
+    await tick();
+    expect(results(link).map((r) => r.reason)).toEqual(['not-found', 'newer', 'history-unavailable']);
+    expect(of(link, 'historyItem')).toEqual([]);
+  });
+
+  it('a phone that was unpaired while the browser read gets nothing', async () => {
+    const { link, setSaved, history, setReply } = await connected();
+    setSaved([entry('h1')]);
+    let answer!: (e: HistoryEntry) => void;
+    history.get = () => new Promise((r) => { answer = r; });
+    link.recv({ type: 'op', id: 'o1', kind: 'historyGet', session: 'h1' });
+    setReply(() => json(200, []));
+    relay().push({ type: 'revoked', deviceId: 'd1' });
+    link.setState('open'); // even if the closed link still took messages
+    answer(entry('h1'));
+    await tick(POLL_MS);
+    expect(of(link, 'historyItem')).toEqual([]);
+  });
+});
+
+describe('setup from the phone (R-047)', () => {
+  const SETUP: NonNullable<ReturnType<HostDeps['setup']['read']>> = {
+    channels: { brake: 'mapped', steering: 'none', throttle: 'calibrated' },
+    sound: { volume: 0.15, toneStyle: 'pulse', speech: { countdown: true } },
+    drills: { presets: [{ id: 'hold-brake-40', name: '40% brake hold' }], selected: null },
+  };
+
+  it('sends the setup once it is known, again when it changes, and again to a phone that reconnects', async () => {
+    const { link, setSetup } = await connected();
+    await tick(POLL_MS * 2);
+    expect(of(link, 'setup')).toEqual([]);
+    setSetup(SETUP);
+    await tick(POLL_MS * 3);
+    expect(of(link, 'setup')).toEqual([{ type: 'setup', ...SETUP }]);
+    setSetup({ ...SETUP, drills: { ...SETUP.drills, selected: 'hold-brake-40' } });
+    await tick(POLL_MS * 2);
+    expect(of(link, 'setup')).toHaveLength(2);
+    link.setState('connecting');
+    link.setState('open');
+    await tick(POLL_MS);
+    expect(of(link, 'setup')).toHaveLength(3);
+    for (const m of of(link, 'setup')) expect(parseBrowserMessage(JSON.parse(JSON.stringify(m)))).toMatchObject({ type: 'setup' });
+  });
+
+  it('passes a change on and answers with its outcome', async () => {
+    const { link, runSetup } = await connected();
+    link.recv({ type: 'op', id: 'o1', kind: 'volume', value: 0.1 });
+    runSetup.mockReturnValueOnce({ ok: false, reason: 'no-movement' });
+    await tick();
+    link.recv({ type: 'op', id: 'o2', kind: 'captureRange', axis: 'brake', step: 'stop' });
+    await tick();
+    expect(runSetup.mock.calls.map(([o]) => o.kind)).toEqual(['volume', 'captureRange']);
+    expect(results(link)).toEqual([{ type: 'result', id: 'o1', ok: true }, { type: 'result', id: 'o2', ok: false, reason: 'no-movement' }]);
+  });
+
+  it.each(['PREPARE', 'COUNTDOWN', 'ACTIVE', 'REST', 'PAUSED', 'SOURCE_LOST'] as const)('refuses calibration in %s, not sound or the next drill', async (state) => {
+    const { link, setSnap, runSetup } = await connected();
+    setSnap({ state });
+    link.recv({ type: 'op', id: 'a', kind: 'detect', axis: 'brake' });
+    link.recv({ type: 'op', id: 'b', kind: 'invert', axis: 'brake', on: true });
+    link.recv({ type: 'op', id: 'c', kind: 'captureRange', axis: 'brake', step: 'start' });
+    link.recv({ type: 'op', id: 'd', kind: 'setCenter', axis: 'steering' });
+    link.recv({ type: 'op', id: 'e', kind: 'deadzone', axis: 'brake', value: 0.1 });
+    await tick();
+    expect(runSetup).not.toHaveBeenCalled();
+    expect(results(link)).toEqual(['a', 'b', 'c', 'd', 'e'].map((id) => ({ type: 'result', id, ok: false, reason: 'session-running' })));
+    link.recv({ type: 'op', id: 'f', kind: 'volume', value: 0.1 });
+    link.recv({ type: 'op', id: 'g', kind: 'selectDrill', preset: 'hold-brake-40' });
+    await tick();
+    expect(runSetup).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets a running wait be cancelled whatever the session does', async () => {
+    const { link, setSnap, runSetup } = await connected();
+    setSnap({ state: 'ACTIVE' });
+    link.recv({ type: 'op', id: 'a', kind: 'detect', axis: 'brake', cancel: true });
+    link.recv({ type: 'op', id: 'b', kind: 'captureRange', axis: 'brake', step: 'cancel' });
+    await tick();
+    expect(results(link).map((r) => r.ok)).toEqual([true, true]);
+    expect(runSetup).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends the changed setup before the answer, so the phone never shows the old value again', async () => {
+    const { link, setSetup, runSetup } = await connected();
+    setSetup(SETUP);
+    await tick(POLL_MS);
+    link.sent.length = 0;
+    runSetup.mockImplementation(() => (setSetup({ ...SETUP, sound: { ...SETUP.sound, volume: 0.1 } }), { ok: true }));
+    link.recv({ type: 'op', id: 'a', kind: 'volume', value: 0.1 });
+    await tick();
+    expect(link.sent.map((m) => m.type)).toEqual(['setup', 'result']);
+  });
+
+  // What the phone started waits on this PC. The next press must not count once nobody can see it, or mid-round.
+  describe.each([
+    ['a detection', { kind: 'detect', axis: 'brake' }, { kind: 'detect', axis: 'brake', cancel: true }],
+    ['a range', { kind: 'captureRange', axis: 'brake', step: 'start' }, { kind: 'captureRange', axis: 'brake', step: 'cancel' }],
+  ] as const)('%s left open', (_what, start, cancel) => {
+    const waiting = async () => {
+      const e = await connected();
+      if (start.kind === 'detect') e.runSetup.mockReturnValueOnce(new Promise(() => undefined));
+      e.link.recv({ type: 'op', id: 'a', ...start });
+      await tick(POLL_MS * 2);
+      expect(e.runSetup).toHaveBeenCalledTimes(1);
+      return e;
+    };
+    it.each([
+      ['a session starts here', (e) => e.setSnap({ state: 'PREPARE' })],
+      ['the phone is gone', (e) => e.link.setState('connecting')],
+      ['the phone is disconnected', (e) => e.host.disconnect('d1')],
+      ['the host stops', (e) => e.host.stop()],
+    ] as [string, (e: Awaited<ReturnType<typeof waiting>>) => void][])('ends, once, when %s', async (_when, happen) => {
+      const e = await waiting();
+      happen(e);
+      await tick(POLL_MS * 3);
+      expect(e.runSetup).toHaveBeenCalledTimes(2);
+      expect(e.runSetup).toHaveBeenLastCalledWith(expect.objectContaining(cancel));
+    });
+  });
+
+  it('cancels nothing that has ended by itself', async () => {
+    const { link, setSnap, runSetup } = await connected();
+    link.recv({ type: 'op', id: 'a', kind: 'detect', axis: 'brake' }); // found at once
+    link.recv({ type: 'op', id: 'b', kind: 'captureRange', axis: 'brake', step: 'start' });
+    link.recv({ type: 'op', id: 'c', kind: 'captureRange', axis: 'brake', step: 'stop' });
+    runSetup.mockReturnValueOnce({ ok: false, reason: 'not-mapped' });
+    link.recv({ type: 'op', id: 'd', kind: 'captureRange', axis: 'steering', step: 'start' });
+    await tick();
+    setSnap({ state: 'PREPARE' });
+    await tick(POLL_MS * 2);
+    link.setState('closed');
+    expect(runSetup).toHaveBeenCalledTimes(4);
+  });
+
+  it('calibration works again once the session is over', async () => {
+    const { link, setSnap, runSetup } = await connected();
+    setSnap({ state: 'COMPLETE' });
+    link.recv({ type: 'op', id: 'a', kind: 'detect', axis: 'brake' });
+    await tick();
+    expect(runSetup).toHaveBeenCalledTimes(1);
   });
 });

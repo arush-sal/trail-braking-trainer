@@ -5,6 +5,9 @@ import type { Setup } from './sessionRunner';
 import type { SessionResults, Snapshot } from '../../wasm/sessionBridge';
 import { fixture } from '../results/fixtures';
 import { createBindings } from '../../controls/bindings';
+import type { DrillPart } from '../../app/phoneSetup';
+import { PRESETS } from '../drills/presets';
+import { buildDrill, fromDrill } from '../drills/form';
 
 afterEach(() => {
   cleanup();
@@ -324,5 +327,66 @@ describe('SessionPanel', () => {
     act(() => { window.dispatchEvent(new Event(CHANGE_SESSION_EVENT)); });
     expect(host.querySelector('dialog')).toBeNull();
     host.remove();
+  });
+});
+
+describe('the drill for the phone (R-047)', () => {
+  const show = (f = fakes()) => {
+    const phone: { drills: DrillPart | null } = { drills: null };
+    const r = render(<SessionPanel runner={f.runner} bridge={f.bridge} phone={(p) => void (phone.drills = p)} />);
+    return { ...f, phone, unmount: r.unmount };
+  };
+  const hold = PRESETS.find((p) => p.id === 'hold-brake-40')!.def;
+
+  it('choosing a preset switches to guided and configures it, and shows on the PC', () => {
+    vi.useFakeTimers();
+    const { phone, setups } = show();
+    expect(phone.drills!.selected).toBeNull(); // freeform
+    act(() => phone.drills!.choose('stage-direct'));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(setups.at(-1)).toMatchObject({ name: 'Full trail brake' });
+    expect(phone.drills!.selected).toBe('stage-direct');
+    expect(screen.getByText('Full trail brake')).toBeTruthy();
+  });
+
+  it('takes a changed drill as custom, with its own rounds and rest', () => {
+    vi.useFakeTimers();
+    const { phone, setups } = show();
+    const mine = buildDrill({ ...fromDrill(hold), name: 'Mine', durationS: 4, rounds: 3, restS: 7 });
+    act(() => expect(phone.drills!.custom(mine)).toBe(true));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(setups.at(-1)).toMatchObject({ name: 'Mine', config: { drill: mine } });
+    expect(phone.drills!.selected).toBeNull();
+  });
+
+  it('shows the phone the drill as it would be trained, also after a change on the page', () => {
+    vi.useFakeTimers();
+    const { phone } = show();
+    expect(phone.drills!.current).toBeNull(); // freeform
+    act(() => phone.drills!.choose('hold-brake-40'));
+    act(() => void vi.advanceTimersByTime(200));
+    const before = phone.drills!.current!;
+    expect(before.name).toBe(hold.name);
+    act(() => void window.dispatchEvent(new Event(CHANGE_SESSION_EVENT)));
+    act(() => void fireEvent.change(screen.getByLabelText('Rounds', { exact: true }), { target: { value: '9' } }));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(phone.drills!.current).toEqual({ ...before, rounds: 9 });
+    expect(phone.drills!.selected).toBe('hold-brake-40');
+  });
+
+  it('refuses a drill its editor would change, whatever the key order of the rest', () => {
+    const { phone, setups } = show();
+    const n = setups.length;
+    const twoSteps = { ...hold, phases: [...hold.phases, ...hold.phases] }; // a hold has one step in the editor
+    act(() => expect(phone.drills!.custom(twoSteps)).toBe(false));
+    expect(setups).toHaveLength(n);
+    const reversed = Object.fromEntries(Object.entries(hold).reverse()) as typeof hold;
+    act(() => expect(phone.drills!.custom(reversed)).toBe(true));
+  });
+
+  it('is gone with the panel', () => {
+    const { phone, unmount } = show();
+    unmount();
+    expect(phone.drills).toBeNull();
   });
 });

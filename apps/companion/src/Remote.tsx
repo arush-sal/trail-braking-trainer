@@ -15,12 +15,13 @@ const ICON = {
 const LABEL: Record<Command, string> = { start: 'Start', resume: 'Resume', pause: 'Pause', stop: 'Stop', retry: 'Retry round', complete: 'Complete', skip: 'Skip' };
 const SECONDARY = ['retry', 'complete', 'skip'] as const;
 
-type Props = { state: Extract<State, { view: 'connected' }>; session: Pick<Session, 'command' | 'live'>; onResults: () => void };
+type Props = { state: Extract<State, { view: 'connected' }>; session: Pick<Session, 'command' | 'live'>; /** Between sessions; absent when there is nothing to open. */
+  onResults?: () => void; onSetup?: () => void; onHistory?: () => void };
 
-export function Remote({ state: { ready, snapshot: s, round: last, results }, session: { command, live }, onResults }: Props) {
+export function Remote({ state: { ready, snapshot: s, round: last }, session: { command, live }, onResults, onSetup, onHistory }: Props) {
   const over = s.state === 'IDLE' || s.state === 'COMPLETE' || s.state === 'ABORTED';
   const stage = s.held ? 'PAUSED' : s.state;
-  const hasResults = results !== null;
+  const more = over ? ([['Results', onResults], ['Setup', onSetup], ['History', onHistory]] as const).filter(([, open]) => open) : [];
   const primary = over ? 'start' : stage === 'PAUSED' || stage === 'SOURCE_LOST' ? 'resume' : 'pause';
 
   // Start, Resume and Retry need the trainer tab in front with its sound on: the PC refuses them otherwise.
@@ -58,7 +59,7 @@ export function Remote({ state: { ready, snapshot: s, round: last, results }, se
     fit();
     addEventListener('resize', fit);
     return () => removeEventListener('resize', fit);
-  }, [over, primary, hasResults]);
+  }, [over, primary, more.length]);
 
   const [asking, setAsking] = useState(false);
   if (asking && !can('stop')) setAsking(false); // it ended by itself
@@ -91,13 +92,13 @@ export function Remote({ state: { ready, snapshot: s, round: last, results }, se
         )}
         {!over && ((stage === 'REST' && lastRound(last, s.controls)) || <LiveBars live={live} controls={s.controls} />)}
       </div>
-      <div className="remote__keys" role="group" aria-label="Controls" ref={keys}>
+      <div className="remote__keys" role="group" aria-label="Controls" ref={keys} data-more={more.length || undefined}>
         <p className="notice" id="why" role="status" aria-label="Notice" data-tone={stage === 'SOURCE_LOST' && !refused ? 'err' : undefined}>{why}</p>
         {/* The main control comes first for screen readers and switch access; CSS puts it under the thumb. */}
         {key(primary, 'key--main')}
         {!over && SECONDARY.map((c) => key(c, 'key--sm'))}
         {!over && key('stop', 'key--stop')}
-        {over && hasResults && <Button keycap="default" className="key key--results" onClick={onResults}>Results</Button>}
+        {more.map(([name, open]) => <Button key={name} keycap="default" className="key key--sm key--more" onClick={open}>{name}</Button>)}
       </div>
       <div className="question">
         <Sheet title="Stop the session?" open={asking} onClose={() => setAsking(false)} side="bottom">

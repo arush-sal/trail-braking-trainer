@@ -1,7 +1,7 @@
 import { memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Axis } from '../../input/types';
-import type { Difficulty, Recommendation, SessionBridge, SessionResults, Snapshot } from '../../wasm/sessionBridge';
+import type { Difficulty, DrillDefinition, Recommendation, SessionBridge, SessionResults, Snapshot } from '../../wasm/sessionBridge';
 import { ResultsView } from '../results/ResultsView';
 import type { AudioChoice, SessionRunner, Setup } from './sessionRunner';
 import { PRESETS } from '../drills/presets';
@@ -14,6 +14,7 @@ import { SetupPreview, type PreviewSamples } from '../drills/SetupPreview';
 import { useDrillValidation } from '../drills/useDrillValidation';
 import type { ToneStyle } from '../../audio/sonify/SonifyEngine';
 import type { HistoryEntry } from '../../history/store';
+import type { DrillPart } from '../../app/phoneSetup';
 
 // Freeform offers only the legal contiguous selections (spec 3.2); B+T is deliberately absent.
 const SELECTIONS: Axis[][] = LEGAL;
@@ -25,6 +26,10 @@ const EDIT_DEBOUNCE_MS = 150;
 // Results are fetched from the core once per finished round / session end (never per refresh).
 const resultsKey = (s: Snapshot) => (s.state === 'REST' || s.state === 'COMPLETE' || s.state === 'ABORTED' ? `${s.state}:${s.roundsDone}` : null);
 const ENDED = new Set(['IDLE', 'COMPLETE', 'ABORTED']);
+/** What is trained is the same: `a` (built by the form) may only add defaults that `b` left out. */
+const sameDrill = (a: DrillDefinition, b: DrillDefinition) => Object.entries(b).every(([k, v]) => canonical(a[k as keyof DrillDefinition]) === canonical(v));
+/** JSON with sorted keys: key order means nothing. */
+const canonical = (v: unknown) => JSON.stringify(v, (_, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 const historyLabel = (r: SessionResults, s: Snapshot) => (r.mode === 'guided' ? r.drill?.name ?? 'Guided drill' : `Freeform ${s.controls?.length ? SHORT(s.controls) : ''}`.trim());
 
 export type SessionPanelProps = {
@@ -42,6 +47,8 @@ export type SessionPanelProps = {
   toneStyle?: ToneStyle;
   /** Browser-local history (ADR 0023): each finished session (complete, or stopped after at least one finished round) is saved once. */
   history?: { save: (e: HistoryEntry) => Promise<boolean> };
+  /** Hands the drill choice to the paired phone while mounted (R-047). */
+  phone?: (drills: DrillPart | null) => void;
 };
 
 /**
@@ -50,7 +57,7 @@ export type SessionPanelProps = {
  * survives closing the sheet and navigation; the runner is configured whether the sheet is open or not.
  * Results are fetched once per finished round and portalled into History.
  */
-export const SessionPanel = memo(function SessionPanel({ runner, bridge, previewSamples, resultsTarget, onResults, coreStatus, toneStyle, history }: SessionPanelProps) {
+export const SessionPanel = memo(function SessionPanel({ runner, bridge, previewSamples, resultsTarget, onResults, coreStatus, toneStyle, history, phone }: SessionPanelProps) {
   const presets = useMemo(() => bridge.presets(), [bridge]);
   const defaults = presets.session ?? {};
   const [mode, setMode] = useState<'freeform' | 'guided'>('freeform');
@@ -112,6 +119,25 @@ export const SessionPanel = memo(function SessionPanel({ runner, bridge, preview
     setPresetId(id);
     setForm((f) => ({ ...fromDrill(p.def), rounds: f.rounds, restS: f.restS, countdownS: f.countdownS }));
   };
+
+  useEffect(() => {
+    phone?.({
+      selected: guided && presetId !== CUSTOM ? presetId : null,
+      current: guided && !blocked ? drill : null,
+      choose: (id) => { setMode('guided'); choosePreset(id); },
+      validate: bridge.validateDrill,
+      custom: (d) => {
+        const f = fromDrill(d);
+        if (!sameDrill(buildDrill(f), d)) return false; // the form cannot hold it: never train something else silently
+        setDelayMs(0);
+        setMode('guided');
+        setPresetId(CUSTOM);
+        setForm(f);
+        return true;
+      },
+    });
+    return () => phone?.(null);
+  }, [phone, bridge, guided, presetId, blocked, drill]);
 
   useEffect(() => {
     const id = setInterval(() => {

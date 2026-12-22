@@ -7,20 +7,8 @@
       "mode": "guided",
       "label": "40% brake hold",
       "rounds": 8,
-      "metrics": [
-        {
-          "id": "accuracy.mae",
-          "label": "Mean absolute error",
-          "axis": "brake",
-          "value": 4.2,
-          "unit": "pp",
-          "better": "lower",
-          "applicable": true,
-          "coverage": 0.98,
-          "formulaVersion": "accuracy/v1"
-        }
-      ],
-      "futureDurationMs": 1
+      "futureDurationMs": 1,
+      "outcome": "complete"
     }
   ]
 }

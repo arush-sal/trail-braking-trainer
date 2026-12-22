@@ -153,7 +153,7 @@ a LAN-only WebRTC data channel (`tbt.companion.v1`). A Cloudflare relay Worker
 route (ADR 0021). The browser stays the single authority:
 
 - Phone commands enter the existing `createDispatcher` as source `phone`.
-- Setup operations go through one shared controller.
+- Setup operations go to the page parts that own calibration, drill and sound (`app/phoneSetup.ts`).
 - Snapshots (runner state plus per-command `allowed` flags), live values
   and results (metrics, then one message per round) stream to the phone.
 - Every phone command or op gets a `result` reply.
@@ -163,7 +163,7 @@ route (ADR 0021). The browser stays the single authority:
 - Live values also stream while idle when the phone's Calibrate screen asks
   (`liveIdle`).
 
-Training history is browser-local IndexedDB (ADR 0023, implemented); the paired phone will read it over the link.
+Training history is browser-local IndexedDB (ADR 0023, implemented); the paired phone reads it over the link.
 
 **Implemented so far (the relay is deployed, but no released site uses it yet; not verified on a physical phone):**
 the signaling relay (`apps/relay`, built by `cf build` in `deploy/relay/`;
@@ -210,13 +210,24 @@ While `/api/me` gives no answer, `App` asks again every 30 s, when the network r
 - To the phone: `ready` and `snapshot` (runner snapshot, `allowed` per command, label, whole seconds left in a
   countdown or rest) on change, at most 5 per second, and a `result` for every `command` and `op`. Commands go through the
   shared dispatcher as source `phone`; Start, Resume and Retry answer `hidden` or `audio-locked`
-  first and switch the PC to Train. Every op, and any command a newer phone knows and this site does
-  not, answers `unsupported`.
+  first and switch the PC to Train. Any op or command a newer phone knows and this site does not answers
+  `unsupported`.
 - Second screen (R-048): `live` (inputs and target) ten times a second in COUNTDOWN, ACTIVE and REST;
   `roundResult` when a round ends; `sessionResults`, then one `roundTraces` per poll, when the session
   ends. The host reads results from the core as the state changes, so they always match the state it
   sent. A phone that connects later gets them too, for as long as that state lasts. The inputs, the
   clock and the results come from `phoneFeed` in `app/services.ts`.
+- Setup (R-047): `setup` (channel status with invert and deadzone, sound, the drill list, the chosen one and the drill as it would be trained)
+  on connect and on every change. `app/phoneSetup.ts` runs the ops. The parts of the page stay the owners:
+  `GamepadHost` and `SessionPanel` hand over calibration and the drill form while they are mounted, so a change
+  from the phone goes through the same code, checks and saving as one made on the PC. Calibration ops answer
+  `session-running` unless the session is idle or over; a cancel always passes. `detect` waits up to 20 s for a
+  movement. The host itself cancels a waiting `detect` or range when a session starts on the PC and when the phone
+  is gone, so a later press never remaps anything. The new `setup` is sent before the op's `result` (a drill
+  choice follows with the next poll).
+  `setDrill` is judged by the core, and its error text goes back to the phone. `liveIdle` turns on `live` outside a session.
+- Past sessions (R-049): `historyList` answers with summaries, `historyGet` with the metrics and then one
+  `roundTraces` per round, `historyDelete` deletes on the PC.
 - Settings shows a Phone row (Connected with Disconnect, In use by another tab, Waiting for your
   phone, Disconnected, Replaced by another tab) only when the host is not idle.
 
@@ -246,6 +257,10 @@ tokens through `@web`:
   and the site's `ResultsView` after it. Live values have their own subscription, so they redraw only the bars,
   and they disappear after 2.5 s without news. Results are kept in memory only, until the next session or the
   link's end; an open Results sheet comes back after a reconnect.
+- `Setup.tsx`, `History.tsx`: two sheets between sessions, offered only when the PC sends its `setup` (an older
+  site does not) and closed when a session starts. Setup shows a change once the PC has it; the drill editor is
+  the site's own. A dragged slider sends one value at a time and always the last. Leaving a detection or a range
+  cancels it on the PC. Past sessions are kept in memory only while open.
 - `index.html` has a CSP whose only connection is the site's relay; the pairing API uses native HTTP. The site
   is fixed at build time (`VITE_SITE_ORIGIN`). `?demo=<state>` shows any screen on the dev server only.
 

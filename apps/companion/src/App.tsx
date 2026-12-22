@@ -1,8 +1,10 @@
 // The app's screens (R-044, R-046): one shell that shows the session's state. No router; the state decides.
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button, Sheet } from '@web/ui/components';
+import { History } from './History';
 import { Remote } from './Remote';
 import { Results } from './SecondScreen';
+import { Setup } from './Setup';
 import { RETRYABLE, type Problem, type Session, type State } from './session';
 
 const APP_SETTINGS = 'Settings > Apps > Trail Braking Trainer > Permissions';
@@ -121,6 +123,24 @@ function Connecting({ why, session }: { why: keyof typeof WHY; session: Session 
   );
 }
 
+/** The remote, and between sessions what opens from it. */
+function Connected({ state, session, reading, onRead }: { state: Extract<State, { view: 'connected' }>; session: Session; reading: string | null; onRead: (id: string | null) => void }) {
+  const { snapshot, results, setup, history, past } = state;
+  const [open, setOpen] = useState<'setup' | 'history' | null>(null);
+  const idle = ['IDLE', 'COMPLETE', 'ABORTED'].includes(snapshot.state);
+  if (open && !(idle && setup)) setOpen(null); // a session started, maybe from the PC
+  const close = () => setOpen(null);
+  return (
+    <>
+      <Remote state={state} session={session} onResults={results ? () => onRead(results.id) : undefined}
+        onSetup={setup ? () => setOpen('setup') : undefined} onHistory={setup ? () => setOpen('history') : undefined} />
+      <Results results={results} open={reading !== null && reading === results?.id} onClose={() => onRead(null)} />
+      {idle && setup && <Setup setup={setup} label={snapshot.label} session={session} open={open === 'setup'} onClose={close} />}
+      {idle && setup && <History rows={history} past={past} session={session} open={open === 'history'} onClose={close} />}
+    </>
+  );
+}
+
 function View({ state, session }: { state: State; session: Session }) {
   const [reading, setReading] = useState<string | null>(null); // results stay open through a reconnect, never for another session
   const retry = (label: string) => <Button keycap="signal" className="big" onClick={session.retry}>{label}</Button>;
@@ -147,10 +167,7 @@ function View({ state, session }: { state: State; session: Session }) {
       return <Connecting why={state.why} session={session} />;
     case 'connected':
       return (
-        <>
-          <Remote state={state} session={session} onResults={() => setReading(state.results!.id)} />
-          <Results results={state.results} open={reading !== null && reading === state.results?.id} onClose={() => setReading(null)} />
-        </>
+        <Connected state={state} session={session} reading={reading} onRead={setReading} />
       );
     case 'unpairing':
       return <Screen title="Unpairing" art={<Trail live className="trail--lg" />} />;

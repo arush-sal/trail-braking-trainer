@@ -89,7 +89,7 @@ function parseSignal(m: unknown): SignalMsg | null {
 }
 
 /** Large and not urgent. Results come before their traces, so both are in the same lane. */
-const BULK: ReadonlySet<string> = new Set(['sessionResults', 'historyItem', 'roundTraces']);
+const BULK: ReadonlySet<string> = new Set(['sessionResults', 'historyItem', 'historyList', 'roundTraces']);
 
 export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
   const rtc = o.rtc ?? (() => new RTCPeerConnection({ iceServers: [] }));

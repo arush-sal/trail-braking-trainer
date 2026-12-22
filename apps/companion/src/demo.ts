@@ -1,15 +1,27 @@
 // Dev server only (see main.tsx): fixed states for reviewing the screens in a browser, e.g. /?demo=active.
-import type { Live, SnapshotMsg } from '@web/companion/protocol';
+import type { HistorySummary, Live, SetupMsg, SnapshotMsg } from '@web/companion/protocol';
+import { PRESETS } from '@web/features/drills/presets';
 import type { Metric, RoundResult, SessionResults } from '@web/wasm/sessionBridge';
 import type { Problem, Session, State } from './session';
 
-const label = 'Brake release into steering';
+const label = 'Full trail brake';
+const setup: SetupMsg = {
+  type: 'setup', channels: { brake: 'calibrated', steering: 'mapped', throttle: 'none' },
+  tuning: { brake: { invert: false, deadzone: 0.04 }, steering: { invert: false, deadzone: 0 } },
+  sound: { volume: 0.18, toneStyle: 'pulse', speech: { instructions: true, brief: true, countdown: true, roundSummary: false, sessionSummary: true } },
+  drills: { presets: PRESETS.map((p) => ({ id: p.id, name: p.def.name! })), selected: 'stage-direct', current: PRESETS.find((p) => p.id === 'stage-direct')!.def },
+};
+const rows: HistorySummary[] = [
+  { id: 'h1', endedAt: Date.UTC(2026, 11, 22, 18, 5), mode: 'guided', label: 'Full trail brake', rounds: 8, outcome: 'complete' },
+  { id: 'h2', endedAt: Date.UTC(2026, 11, 21, 19, 40), mode: 'guided', label: '40% brake hold', rounds: 3, outcome: 'stopped' },
+  { id: 'h3', endedAt: Date.UTC(2026, 11, 20, 9, 12), mode: 'freeform', label: 'Freeform B+S', rounds: 1, outcome: 'complete' },
+];
 const running = { pause: true, stop: true, retry: true, skip: true, complete: false };
 const at = (over: Partial<SnapshotMsg>, ready: Partial<{ audio: 'on' | 'locked'; visible: boolean }> = {}): State => ({
   view: 'connected',
   ready: { type: 'ready', audio: 'on', visible: true, view: 'train', ...ready },
   snapshot: { type: 'snapshot', state: 'ACTIVE', round: 3, rounds: 8, roundsDone: 2, label, allowed: running, controls: ['brake', 'steering', 'throttle'], ...over },
-  round: null, results: null,
+  round: null, results: null, setup, history: rows, past: { id: 'h1', results, charts: 8 },
 });
 const idle: Partial<SnapshotMsg> = { state: 'IDLE', round: 0, rounds: 0, roundsDone: 0, allowed: { start: true } };
 const m = (id: string, label: string, value: number, unit: string, axis?: 'brake' | 'steering'): Metric => ({ id, label, axis, value, unit, better: 'lower', applicable: true, coverage: 1, formulaVersion: 'demo' });
@@ -29,6 +41,7 @@ const results: SessionResults = {
   recommendations: [{ id: 'r', text: 'Brake error grew over the last rounds. Try a longer rest.' } as SessionResults['recommendations'][number]],
 };
 const live: Live = { type: 'live', b: 0.62, s: -0.18, t: 0, target: { b: 0.55, s: -0.25 } };
+const idleLive: Live = { ...live, target: undefined };
 const problem = (p: Problem): State => ({ view: 'unpaired', problem: p });
 
 export const DEMOS: Record<string, State> = {
@@ -72,7 +85,7 @@ export function demoSession(name: string | null): Session | null {
   if (!state) return null;
   const none = () => undefined;
   return {
-    state, live: { get: () => (/^(active|countdown)/.test(name!) ? live : null), subscribe: () => none }, name: 'Pixel 7', subscribe: () => none, start: async () => undefined, scan: none, cancel: () => true, retry: none, openSettings: none, setActive: none,
-    command: async () => 'Not available right now.', unpair: async () => false, rename: async (n) => n.trim() !== '',
+    state, live: { get: () => (/^(active|countdown)/.test(name!) ? live : idleLive), subscribe: () => none }, name: 'Pixel 7', subscribe: () => none, start: async () => undefined, scan: none, cancel: () => true, retry: none, openSettings: none, setActive: none,
+    command: async () => 'Not available right now.', op: async (o) => (/^(detect|captureRange|history)/.test(o.kind) ? null : 'Not available right now.'), idle: none, openPast: async () => null, closePast: none, unpair: async () => false, rename: async (n) => n.trim() !== '',
   };
 }

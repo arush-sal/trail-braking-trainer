@@ -3,7 +3,7 @@
 // (re)build it, so an open link outlives a relay outage. A link is made when the relay says the PC is online.
 import type { Command } from '@web/controls/dispatcher';
 import { createLink, type Link, type LinkOptions } from '@web/companion/link';
-import { PROTOCOL_VERSION, type BrowserMessage, type Live, type RoundSummary, type SnapshotMsg } from '@web/companion/protocol';
+import { DETECT_MS, PROTOCOL_VERSION, type BrowserMessage, type HistorySummary, type Live, type Op, type ResultsSummary, type RoundSummary, type SetupMsg, type SnapshotMsg } from '@web/companion/protocol';
 import type { SessionResults } from '@web/wasm/sessionBridge';
 import type { LocalNetworkPlugin } from './native/localNetwork';
 import { SITE_ORIGIN, newAttempt, pairStatus, parseQr, runPairing, unpairToken, validName, type Attempt, type Http, type PairFail } from './pairing';
@@ -20,7 +20,7 @@ export const SLEEP_MS = 60_000;
 /** Live values older than this are gone, not shown as if they were current. */
 export const LIVE_STALE_MS = 2500;
 
-/** The finished session. Its charts arrive round by round, in order: `charts` rounds have theirs. */
+/** A finished session, the last one or a past one. Its charts arrive round by round, in order: `charts` rounds have theirs. */
 export type PhoneResults = { id: string; results: SessionResults; charts: number };
 export type Ready = Extract<BrowserMessage, { type: 'ready' }>;
 /** What the scanner returned; null: the user closed it. */
@@ -43,8 +43,11 @@ export type State =
   | { view: 'permission'; denied: boolean }
   /** offline: this phone can't reach the site. pc-offline: the PC isn't there. unreachable: no LAN route. All keep trying. */
   | { view: 'connecting'; why: 'searching' | 'offline' | 'pc-offline' | 'unreachable' }
-  /** round: the one just finished, while resting. results: the session just finished. */
-  | { view: 'connected'; ready: Ready; snapshot: SnapshotMsg; round: RoundSummary | null; results: PhoneResults | null }
+  /**
+   * round: the one just finished, while resting. results: the session just finished. setup: null from a site that
+   * is too old for it. history: the list, once asked for. past: the opened past session.
+   */
+  | { view: 'connected'; ready: Ready; snapshot: SnapshotMsg; round: RoundSummary | null; results: PhoneResults | null; setup: SetupMsg | null; history: HistorySummary[] | null; past: PhoneResults | null }
   /** Another copy of this phone took over; Retry takes it back. */
   | { view: 'replaced' }
   | { view: 'unpairing' }
@@ -69,11 +72,29 @@ const REFUSED: Record<string, string> = {
   'audio-locked': 'Click Enable sound on your PC.',
   'not-allowed': 'Not available right now.',
   unsupported: 'Update the trainer site.',
+  'session-running': 'Stop the session first.',
+  'no-gamepad': 'Choose Direct Device on your PC.',
+  'not-mapped': 'Detect this control first.',
+  'no-movement': 'No movement seen. Try again.',
+  'no-reading': 'No reading from this control.',
+  'not-found': "It's no longer on your PC.",
+  'history-unavailable': "Your PC can't open its history.",
+  newer: 'Reload the trainer on your PC.',
 };
+const NO_ANSWER = 'No answer from your PC.';
+const words = (reason: string | undefined) => (Object.hasOwn(REFUSED, reason ?? '') ? REFUSED[reason!]! : null);
 const RUNNING: readonly SnapshotMsg['state'][] = ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'REST', 'PAUSED', 'SOURCE_LOST'];
 
 const LIVE: readonly SnapshotMsg['state'][] = ['COUNTDOWN', 'ACTIVE', 'REST'];
 const OVER: readonly SnapshotMsg['state'][] = ['COMPLETE', 'ABORTED'];
+
+const withoutCharts = (id: string, r: ResultsSummary): PhoneResults => ({ id, results: { ...r, rounds: r.rounds.map((x) => ({ ...x, display: {} })) }, charts: 0 });
+/** The next round's charts, if they are this session's. */
+function withCharts(r: PhoneResults | null, m: Extract<BrowserMessage, { type: 'roundTraces' }>): PhoneResults | null {
+  if (r?.id !== m.id || m.index !== r.charts || !r.results.rounds[m.index]) return r;
+  const rounds = r.results.rounds.with(m.index, { ...r.results.rounds[m.index]!, display: m.display, shape: m.shape });
+  return { id: r.id, results: { ...r.results, rounds }, charts: m.index + 1 };
+}
 
 export function createSession(d: SessionDeps) {
   const makeLink = d.createLink ?? createLink;
@@ -97,6 +118,11 @@ export function createSession(d: SessionDeps) {
   let snapshot: SnapshotMsg | null = null;
   let round: RoundSummary | null = null;
   let results: PhoneResults | null = null;
+  let setup: SetupMsg | null = null;
+  let history: HistorySummary[] | null = null;
+  let past: PhoneResults | null = null;
+  let wanted: string | null = null; // the past session on screen; its data may take a while
+  let idleLive = false; // a screen shows live values while no session runs
   let live: Live | null = null;
   let liveEnd: ReturnType<typeof setTimeout> | undefined;
   const liveSubs = new Set<() => void>();
@@ -219,14 +245,13 @@ export function createSession(d: SessionDeps) {
           break;
         // Large results can arrive after the snapshot of the next session: then they are not wanted any more.
         case 'roundResult': if (snapshot?.state === 'REST') round = m.result; break;
-        case 'sessionResults': if (snapshot && OVER.includes(snapshot.state)) results = { id: m.id, results: { ...m.results, rounds: m.results.rounds.map((r) => ({ ...r, display: {} })) }, charts: 0 }; break;
-        case 'roundTraces': {
-          if (results?.id !== m.id || m.index !== results.charts || !results.results.rounds[m.index]) return;
-          const rounds = results.results.rounds.with(m.index, { ...results.results.rounds[m.index]!, display: m.display, shape: m.shape });
-          results = { id: m.id, results: { ...results.results, rounds }, charts: m.index + 1 };
-          break;
-        }
-        default: return; // setup and history: later phases
+        case 'sessionResults': if (snapshot && OVER.includes(snapshot.state)) results = withoutCharts(m.id, m.results); break;
+        // The session just finished can be open from the list as well: each takes the round it waits for.
+        case 'roundTraces': results = withCharts(results, m); past = withCharts(past, m); break;
+        case 'setup': setup = m; break;
+        case 'historyList': history = m.items; break;
+        case 'historyItem': if (m.id === wanted) past = withoutCharts(m.id, m.results); break;
+        default: return;
       }
       refresh();
     });
@@ -247,7 +272,9 @@ export function createSession(d: SessionDeps) {
 
   /** What the PC said is stale once its link is gone. */
   function forget() {
-    ready = snapshot = round = results = null;
+    ready = snapshot = round = results = setup = history = past = null;
+    wanted = null;
+    idleLive = false;
     setLive(null);
     waiting.forEach((settle) => settle(null));
   }
@@ -268,7 +295,7 @@ export function createSession(d: SessionDeps) {
 
   function refresh() {
     if (!relay) return;
-    if (link?.state === 'open' && ready && snapshot) return set({ view: 'connected', ready, snapshot, round, results });
+    if (link?.state === 'open' && ready && snapshot) return set({ view: 'connected', ready, snapshot, round, results, setup, history, past });
     if (link && link.incompatible !== null) return set({ view: 'incompatible', update: link.incompatible > PROTOCOL_VERSION ? 'app' : 'site' });
     set({ view: 'connecting', why: relay.failed ? 'offline' : pcGone ? 'pc-offline' : link?.state === 'failed' ? 'unreachable' : 'searching' });
   }
@@ -302,26 +329,49 @@ export function createSession(d: SessionDeps) {
   // ---- messages ----
 
   /** The PC's result for this id; null when none comes. */
-  const answer = (id: string) =>
+  const answer = (id: string, wait = ANSWER_MS) =>
     new Promise<Result | null>((done) => {
       const settle = (r: Result | null) => {
         clearTimeout(t);
         waiting.delete(id);
         done(r);
       };
-      const t = setTimeout(settle, ANSWER_MS, null);
+      const t = setTimeout(settle, wait, null);
       waiting.set(id, settle);
     });
 
-  /** An open link must still answer (a reloaded PC page, a phone back from sleep); the PC answers any op by id, so this one changes nothing. */
+  /** An open link must still answer (a reloaded PC page, a phone back from sleep); the PC answers any op by id, and this one repeats what it knows. */
   async function checkLink() {
     const l = link;
     if (l?.state !== 'open') return startLink();
     const id = `p${++seq}`;
-    l.send({ type: 'op', id, kind: 'liveIdle', on: false });
+    l.send({ type: 'op', id, kind: 'liveIdle', on: idleLive });
     if ((await answer(id)) || link !== l || l.state !== 'open') return;
     dropLink();
     kick();
+  }
+
+  /** Asks the PC; null when no answer came. */
+  async function ask(m: { type: 'command'; cmd: Command } | ({ type: 'op' } & Op), wait?: number): Promise<Result | null> {
+    const id = `${m.type[0]}${++seq}`;
+    const r = link?.send({ ...m, id }) ? await answer(id, wait) : null;
+    if (!r && link?.state === 'open') void checkLink();
+    return r;
+  }
+  /** Resolves once the PC answered: null when it did it, otherwise why not, in plain words. */
+  async function op(o: Op): Promise<string | null> {
+    const r = await ask({ type: 'op', ...o }, o.kind === 'detect' ? DETECT_MS + ANSWER_MS : undefined);
+    if (!r) return NO_ANSWER;
+    if (!r.ok) return words(r.reason) ?? (o.kind === 'setDrill' && r.reason ? r.reason : "That didn't work on your PC."); // setDrill: the core names the field
+    if (o.kind === 'historyDelete' && history) {
+      history = history.filter((h) => h.id !== o.session);
+      refresh();
+    }
+    return null;
+  }
+  function closePast() {
+    wanted = past = null;
+    refresh();
   }
 
   return {
@@ -366,15 +416,28 @@ export function createSession(d: SessionDeps) {
 
     /** Resolves once the PC answered: null when it did it, otherwise why not, in plain words. */
     async command(cmd: Command): Promise<string | null> {
-      const id = `c${++seq}`;
-      const r = link?.send({ type: 'command', id, cmd }) ? await answer(id) : null;
-      if (!r) {
-        if (link?.state === 'open') void checkLink();
-        return 'No answer from your PC.';
-      }
+      const r = await ask({ type: 'command', cmd });
+      if (!r) return NO_ANSWER;
       if (r.ok || r.reason === 'duplicate') return null; // duplicate: the same command was just taken
-      return (Object.hasOwn(REFUSED, r.reason ?? '') && REFUSED[r.reason!]) || "That didn't work on your PC.";
+      return words(r.reason) ?? "That didn't work on your PC.";
     },
+
+    op,
+    /** Live values while no session runs, for as long as a screen shows them. */
+    idle(on: boolean) {
+      if (link?.state !== 'open') return;
+      idleLive = on;
+      void ask({ type: 'op', kind: 'liveIdle', on });
+    },
+    /** Opens a past session: it appears as `past`, its charts follow. */
+    async openPast(id: string): Promise<string | null> {
+      wanted = id;
+      past = null;
+      const why = await op({ kind: 'historyGet', session: id });
+      if (why && wanted === id) wanted = null;
+      return why;
+    },
+    closePast,
 
     /**
      * The server first, while the token is still known; then this phone forgets it, whatever the server said.

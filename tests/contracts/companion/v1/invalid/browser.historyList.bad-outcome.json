@@ -1,0 +1,13 @@
+{
+  "type": "historyList",
+  "items": [
+    {
+      "id": "3b7e9c1a-5f2d-4e8b-9a6c-0d1e2f3a4b5c",
+      "endedAt": 1766400000000,
+      "mode": "guided",
+      "label": "40% brake hold",
+      "rounds": 8,
+      "outcome": "abandoned"
+    }
+  ]
+}

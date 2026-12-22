@@ -277,7 +277,7 @@ export function App() {
   const accountLabel = headerLabel(acct);
 
   return (
-    <GamepadHost active={source === 'gamepad'} onFrame={onFrame} onPads={onPads} saved={svc.setup.saved?.mappings} onMappings={svc.setup.setMappings}>
+    <GamepadHost active={source === 'gamepad'} onFrame={onFrame} onPads={onPads} saved={svc.setup.saved?.mappings} onMappings={svc.setup.setMappings} phone={svc.phoneSetup.setPad}>
       <a className="skip" href="#content">Skip to content</a>
       <header className="hdr">
         <div className="hdr__in">
@@ -352,7 +352,7 @@ export function App() {
             audioState={audioState} audioInterrupted={svc.sonify.interrupted}
             onEnableSound={() => { svc.sonify.setMuted(false); void svc.sonify.unlock(); }} soundOff={soundOff} onDisableSound={() => { svc.sonify.setMuted(true); sound.previewsOff(); }}
             visible={path === '/train'} hasResults={hasResults} historyEl={historyEl} onResults={setHasResults}
-            coreStatus={coreStatus} toneStyle={svc.sonify.tones.style} history={svc.history}
+            coreStatus={coreStatus} toneStyle={svc.sonify.tones.style} history={svc.history} phoneDrills={svc.phoneSetup.setDrills}
           />
         </View>
 

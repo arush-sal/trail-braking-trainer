@@ -1,0 +1,7 @@
+{
+  "type": "op",
+  "id": "o-31",
+  "kind": "captureRange",
+  "axis": "brake",
+  "step": "cancel"
+}
