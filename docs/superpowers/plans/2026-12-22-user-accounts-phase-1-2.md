@@ -158,6 +158,12 @@ own plan files once phase 2's harness exists.
 >   namespace object instead).
 > - `apiEmpty()` was added to `http.ts`. Sign-out returns 401 for a missing or foreign Origin and
 >   415 for non-JSON.
+>
+> Phase 2 review (Codex): no must-fix. Applied: revoke timeout + non-2xx warning, sign-in ends the
+> presented session, stronger revoke/Authorization tests, corrected revoke comments. Deferred to
+> phase 5 e2e (needs the signed Worker bundle): a workerd-level `/api/relay` upgrade test with a
+> stub Durable Object. Verification: `apps/api` 100/100; `act` Tests `check` job on kronos passed
+> through perf (only `act`'s artifact uploads fail); `act` Security OSV-Scanner + Trivy passed.
 
 **Prerequisite:** deployment-engg's `apps/api` skeleton is on master. Before you start,
 read its layout and use its names wherever these tasks overlap: package scripts,
