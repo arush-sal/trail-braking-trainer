@@ -3,7 +3,7 @@ import type { Link, LinkOptions, LinkState } from '@web/companion/link';
 import type { BrowserMessage, PhoneMessage, SnapshotMsg } from '@web/companion/protocol';
 import type { Grant } from './native/localNetwork';
 import { SITE_ORIGIN } from './pairing';
-import { ANSWER_MS, OFFLINE_GRACE_MS, SLEEP_MS, createSession, type Scan, type SessionDeps } from './session';
+import { ANSWER_MS, LIVE_STALE_MS, OFFLINE_GRACE_MS, SLEEP_MS, createSession, type Scan, type SessionDeps } from './session';
 import { FakeWS } from './test/fakeWebSocket';
 
 const CODE = 'c'.repeat(43);
@@ -326,7 +326,7 @@ describe('connecting', () => {
     expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
     l.push({ type: 'ready', audio: 'locked', visible: true, view: 'main' });
     l.push(snapshot());
-    expect(t.s.state).toEqual({ view: 'connected', ready: { type: 'ready', audio: 'locked', visible: true, view: 'main' }, snapshot: snapshot() });
+    expect(t.s.state).toEqual({ view: 'connected', ready: { type: 'ready', audio: 'locked', visible: true, view: 'main' }, snapshot: snapshot(), round: null, results: null });
   });
 
   it('says the PC is offline only after a moment, and connects when it appears', async () => {
@@ -491,6 +491,65 @@ describe('connected', () => {
     say('ACTIVE');
     FakeLink.last().set('connecting');
     expect(awake).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe('second screen (R-048)', () => {
+  const live = { type: 'live', b: 0.4, s: null, t: 0, target: { b: 0.5 } } as const;
+  const summary = (round: number) => ({ round, attempt: 1, outcome: 'completedTimed', selfPaced: false, durationMs: 5000, phases: [], accuracy: [], smoothness: [], timing: [] }) as const;
+  const all = (id: string, rounds = 2) => ({ type: 'sessionResults', id, results: { apiVersion: 1, mode: 'guided', rounds: Array.from({ length: rounds }, (_, i) => summary(i + 1)), consistency: [], recommendations: [] } }) as unknown as BrowserMessage;
+  const traces = (id: string, index: number) => ({ type: 'roundTraces', id, index, display: { brake: { t: [0], actual: [0.5], valid: [true] } } }) as BrowserMessage;
+  const view = (s: ReturnType<typeof setup>['s']) => s.state as Extract<typeof s.state, { view: 'connected' }>;
+
+  it('live values reach their own subscribers, without redrawing the screens', async () => {
+    const { s } = await connected({ state: 'ACTIVE' });
+    const drawn = vi.fn(), bars = vi.fn();
+    s.subscribe(drawn);
+    s.live.subscribe(bars);
+    FakeLink.last().push(live);
+    expect(s.live.get()).toEqual(live);
+    expect([bars.mock.calls.length, drawn.mock.calls.length]).toEqual([1, 0]);
+  });
+  it('old values never stay on screen: they go when the PC stops sending, the stage ends or the link drops', async () => {
+    const { s } = await connected({ state: 'ACTIVE' });
+    const l = FakeLink.last();
+    l.push(live);
+    await tick(LIVE_STALE_MS);
+    expect(s.live.get()).toBeNull();
+    l.push(live);
+    l.push(snapshot({ state: 'PAUSED' }));
+    expect(s.live.get()).toBeNull();
+    l.push(snapshot({ state: 'ACTIVE' }));
+    l.push(live);
+    l.set('failed');
+    expect(s.live.get()).toBeNull();
+  });
+  it('the last round shows while resting, and goes with the next one', async () => {
+    const { s } = await connected({ state: 'REST' });
+    FakeLink.last().push({ type: 'roundResult', result: summary(1) } as unknown as BrowserMessage);
+    expect(view(s).round?.round).toBe(1);
+    FakeLink.last().push(snapshot({ state: 'REST', seconds: 3 }));
+    expect(view(s).round?.round).toBe(1);
+    FakeLink.last().push(snapshot({ state: 'COUNTDOWN' }));
+    expect(view(s).round).toBeNull();
+  });
+  it('session results come first, then the charts of each round', async () => {
+    const { s } = await connected({ state: 'COMPLETE' });
+    const l = FakeLink.last();
+    l.push(traces('r1', 0)); // of a session this phone never saw
+    expect(view(s).results).toBeNull();
+    l.push(all('r1'));
+    expect(view(s).results).toMatchObject({ id: 'r1', charts: 0 });
+    expect(view(s).results!.results.rounds.map((r) => r.display)).toEqual([{}, {}]);
+    l.push(traces('other', 0));
+    expect(view(s).results!.charts).toBe(0);
+    l.push(traces('r1', 0));
+    l.push(traces('r1', 1));
+    l.push(traces('r1', 7)); // no such round
+    expect(view(s).results!.charts).toBe(2);
+    expect(view(s).results!.results.rounds[1]!.display.brake!.t).toEqual([0]);
+    l.push(snapshot({ state: 'PREPARE' }));
+    expect(view(s).results).toBeNull();
   });
 });
 

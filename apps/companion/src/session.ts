@@ -3,7 +3,8 @@
 // (re)build it, so an open link outlives a relay outage. A link is made when the relay says the PC is online.
 import type { Command } from '@web/controls/dispatcher';
 import { createLink, type Link, type LinkOptions } from '@web/companion/link';
-import { PROTOCOL_VERSION, type BrowserMessage, type SnapshotMsg } from '@web/companion/protocol';
+import { PROTOCOL_VERSION, type BrowserMessage, type Live, type RoundSummary, type SnapshotMsg } from '@web/companion/protocol';
+import type { SessionResults } from '@web/wasm/sessionBridge';
 import type { LocalNetworkPlugin } from './native/localNetwork';
 import { SITE_ORIGIN, newAttempt, pairStatus, parseQr, runPairing, unpairToken, validName, type Attempt, type Http, type PairFail } from './pairing';
 import { createRelay, type Presence, type Relay, type SocketClass } from './relay';
@@ -16,6 +17,11 @@ export const OFFLINE_GRACE_MS = 3000;
 /** This long in the background, then the connection closes to save battery. Newer Androids freeze the app sooner (Android 17: 10-15 s). */
 export const SLEEP_MS = 60_000;
 
+/** Live values older than this are gone, not shown as if they were current. */
+export const LIVE_STALE_MS = 2500;
+
+/** The finished session. Its charts arrive round by round, in order: `charts` rounds have theirs. */
+export type PhoneResults = { id: string; results: SessionResults; charts: number };
 export type Ready = Extract<BrowserMessage, { type: 'ready' }>;
 /** What the scanner returned; null: the user closed it. */
 export type Scan = { text: string } | { problem: 'camera' | 'scanner' } | null;
@@ -37,7 +43,8 @@ export type State =
   | { view: 'permission'; denied: boolean }
   /** offline: this phone can't reach the site. pc-offline: the PC isn't there. unreachable: no LAN route. All keep trying. */
   | { view: 'connecting'; why: 'searching' | 'offline' | 'pc-offline' | 'unreachable' }
-  | { view: 'connected'; ready: Ready; snapshot: SnapshotMsg }
+  /** round: the one just finished, while resting. results: the session just finished. */
+  | { view: 'connected'; ready: Ready; snapshot: SnapshotMsg; round: RoundSummary | null; results: PhoneResults | null }
   /** Another copy of this phone took over; Retry takes it back. */
   | { view: 'replaced' }
   | { view: 'unpairing' }
@@ -65,6 +72,9 @@ const REFUSED: Record<string, string> = {
 };
 const RUNNING: readonly SnapshotMsg['state'][] = ['PREPARE', 'COUNTDOWN', 'ACTIVE', 'REST', 'PAUSED', 'SOURCE_LOST'];
 
+const LIVE: readonly SnapshotMsg['state'][] = ['COUNTDOWN', 'ACTIVE', 'REST'];
+const OVER: readonly SnapshotMsg['state'][] = ['COMPLETE', 'ABORTED'];
+
 export function createSession(d: SessionDeps) {
   const makeLink = d.createLink ?? createLink;
   const subs = new Set<() => void>();
@@ -85,6 +95,11 @@ export function createSession(d: SessionDeps) {
   let toLink: ((m: unknown) => void) | null = null;
   let ready: Ready | null = null;
   let snapshot: SnapshotMsg | null = null;
+  let round: RoundSummary | null = null;
+  let results: PhoneResults | null = null;
+  let live: Live | null = null;
+  let liveEnd: ReturnType<typeof setTimeout> | undefined;
+  const liveSubs = new Set<() => void>();
   let seq = 0;
   const waiting = new Map<string, (r: Result | null) => void>();
 
@@ -192,9 +207,26 @@ export function createSession(d: SessionDeps) {
       },
     }));
     l.onMessage((m) => {
-      if (m.type === 'ready') ready = m;
-      else if (m.type === 'snapshot') snapshot = m;
-      else return m.type === 'result' ? waiting.get(m.id)?.(m) : undefined; // the rest: Phase 5
+      switch (m.type) {
+        case 'result': return waiting.get(m.id)?.(m);
+        case 'live': return setLive(m);
+        case 'ready': ready = m; break;
+        case 'snapshot':
+          snapshot = m;
+          if (!LIVE.includes(m.state)) setLive(null);
+          if (m.state !== 'REST') round = null;
+          if (!OVER.includes(m.state)) results = null;
+          break;
+        case 'roundResult': round = m.result; break;
+        case 'sessionResults': results = { id: m.id, results: { ...m.results, rounds: m.results.rounds.map((r) => ({ ...r, display: {} })) }, charts: 0 }; break;
+        case 'roundTraces': {
+          if (results?.id !== m.id || m.index !== results.charts || !results.results.rounds[m.index]) return;
+          const rounds = results.results.rounds.with(m.index, { ...results.results.rounds[m.index]!, display: m.display, shape: m.shape });
+          results = { id: m.id, results: { ...results.results, rounds }, charts: m.index + 1 };
+          break;
+        }
+        default: return; // setup and history: later phases
+      }
       refresh();
     });
     l.onState((s) => {
@@ -204,9 +236,18 @@ export function createSession(d: SessionDeps) {
     });
   }
 
+  function setLive(m: Live | null) {
+    clearTimeout(liveEnd);
+    if (m) liveEnd = setTimeout(setLive, LIVE_STALE_MS, null);
+    if (m === live) return;
+    live = m;
+    liveSubs.forEach((f) => f());
+  }
+
   /** What the PC said is stale once its link is gone. */
   function forget() {
-    ready = snapshot = null;
+    ready = snapshot = round = results = null;
+    setLive(null);
     waiting.forEach((settle) => settle(null));
   }
   function dropLink() {
@@ -226,7 +267,7 @@ export function createSession(d: SessionDeps) {
 
   function refresh() {
     if (!relay) return;
-    if (link?.state === 'open' && ready && snapshot) return set({ view: 'connected', ready, snapshot });
+    if (link?.state === 'open' && ready && snapshot) return set({ view: 'connected', ready, snapshot, round, results });
     if (link && link.incompatible !== null) return set({ view: 'incompatible', update: link.incompatible > PROTOCOL_VERSION ? 'app' : 'site' });
     set({ view: 'connecting', why: relay.failed ? 'offline' : pcGone ? 'pc-offline' : link?.state === 'failed' ? 'unreachable' : 'searching' });
   }
@@ -292,6 +333,15 @@ export function createSession(d: SessionDeps) {
     subscribe(cb: () => void) {
       subs.add(cb);
       return () => void subs.delete(cb);
+    },
+
+    /** Inputs and target now, or null; apart from `state`, because they change ten times a second. */
+    live: {
+      get: () => live,
+      subscribe(cb: () => void) {
+        liveSubs.add(cb);
+        return () => void liveSubs.delete(cb);
+      },
     },
 
     start,

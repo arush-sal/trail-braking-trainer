@@ -4,6 +4,8 @@ import { KeepAwake } from '@capacitor-community/keep-awake';
 import { createRoot } from 'react-dom/client';
 import '@web/styles/tokens.css';
 import '@web/styles/components.css';
+import '@web/styles/train.css';
+import '@web/styles/history.css';
 import './companion.css';
 import { App, closeTopDialog } from './App';
 import { LocalNetwork } from './native/localNetwork';

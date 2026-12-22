@@ -95,7 +95,7 @@
 .hsugg { display: grid; gap: var(--s4); padding: var(--s6) var(--s7); border: 0; border-radius: var(--r-panel); background: var(--surface); box-shadow: inset 3px 0 0 var(--signal); }
 .hsugg__text { font-size: 17px; line-height: 1.5; }
 .hsugg__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s4); }
-.confirm { display: grid; gap: var(--s2); padding: var(--s4) var(--s5); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--raised); }
+.hsugg .confirm { display: grid; gap: var(--s2); padding: var(--s4) var(--s5); border: 1px solid var(--line); border-radius: var(--r-control); background: var(--raised); }
 .confirm__title { font-weight: 700; }
 .confirm__actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s1); }
 

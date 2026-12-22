@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Button, Sheet } from '@web/ui/components';
 import { Remote } from './Remote';
+import { Results } from './SecondScreen';
 import { RETRYABLE, type Problem, type Session, type State } from './session';
 
 const APP_SETTINGS = 'Settings > Apps > Trail Braking Trainer > Permissions';
@@ -121,6 +122,7 @@ function Connecting({ why, session }: { why: keyof typeof WHY; session: Session 
 }
 
 function View({ state, session }: { state: State; session: Session }) {
+  const [reading, setReading] = useState<string | null>(null); // results stay open through a reconnect, never for another session
   const retry = (label: string) => <Button keycap="signal" className="big" onClick={session.retry}>{label}</Button>;
   switch (state.view) {
     case 'loading':
@@ -144,7 +146,12 @@ function View({ state, session }: { state: State; session: Session }) {
     case 'connecting':
       return <Connecting why={state.why} session={session} />;
     case 'connected':
-      return <Remote ready={state.ready} snapshot={state.snapshot} command={session.command} />;
+      return (
+        <>
+          <Remote state={state} session={session} onResults={() => setReading(state.results!.id)} />
+          <Results results={state.results} open={reading !== null && reading === state.results?.id} onClose={() => setReading(null)} />
+        </>
+      );
     case 'unpairing':
       return <Screen title="Unpairing" art={<Trail live className="trail--lg" />} />;
     case 'replaced':

@@ -74,7 +74,7 @@ h1:focus-visible { outline: none; } /* focused by script for screen readers; not
   background-repeat: no-repeat; }
 .finder .trail { width: 92px; height: 92px; margin: 0; }
 
-.confirm { justify-self: stretch; min-width: 0; transform-origin: 0 50%; font-size: clamp(112px, 38vw, 200px); font-weight: 700; line-height: .95; letter-spacing: .02em; color: var(--signal); }
+.app .confirm { justify-self: stretch; min-width: 0; transform-origin: 0 50%; font-size: clamp(112px, 38vw, 200px); font-weight: 700; line-height: .95; letter-spacing: .02em; color: var(--signal); }
 
 /* ---- remote ---- */
 .remote { --stage: var(--signal); display: grid; grid-template-rows: 1fr auto; gap: var(--s6); }
@@ -88,10 +88,13 @@ h1:focus-visible { outline: none; } /* focused by script for screen readers; not
 .remote__info { display: grid; gap: var(--s4); align-content: center; min-width: 0; }
 .remote .stage { height: auto; min-height: 60px; padding: var(--s2) 26px; gap: var(--s3); font-size: 28px; line-height: 1.15; white-space: normal; border-radius: 36px; }
 .remote .stage__icon { width: 28px; height: 28px; }
+.remote .stage[data-stage="countdown"] { padding-inline: 26px; }
+.remote .stage[data-stage="countdown"] .stage__n { font-size: 44px; }
+.remote .stage__group .led { width: 11px; height: 11px; }
 /* no seconds from the PC: the word instead of the lights. Red outline only: a red fill means input lost */
-.remote .stage[data-stage="countdown"] { border-color: var(--led-r); padding-inline: 26px; }
-.remote .stage[data-stage="countdown"] :is(.stage__lights, .stage__n) { display: none; }
-.remote .stage[data-stage="countdown"] .stage__text { display: inline; }
+.remote:not([data-clock]) .stage[data-stage="countdown"] { border-color: var(--led-r); }
+.remote:not([data-clock]) .stage[data-stage="countdown"] :is(.stage__lights, .stage__n) { display: none; }
+.remote:not([data-clock]) .stage[data-stage="countdown"] .stage__text { display: inline; }
 .stage--ready { --c: var(--line); color: var(--text); }
 .remote__drill { font-size: 26px; line-height: 1.2; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; }
 .remote[data-stage="idle"] .remote__drill { font-size: 40px; line-height: 1.1; letter-spacing: -.02em; }
@@ -103,6 +106,37 @@ h1:focus-visible { outline: none; } /* focused by script for screen readers; not
   background: linear-gradient(90deg, var(--stage) calc(100% * var(--done) / var(--n)), color-mix(in srgb, var(--stage) 45%, var(--led-off)) 0 calc(100% * var(--now) / var(--n)), var(--led-off) 0);
   mask: repeating-linear-gradient(90deg, var(--shade) 0 calc((100% + 5px) / var(--n) - 5px), transparent 0 calc((100% + 5px) / var(--n))); }
 .laps[data-fine] { mask: none; }
+/* while it runs, the inputs get the room */
+.remote:not([data-over]) .remote__n { font-size: clamp(72px, 24vw, 120px); }
+.remote:not([data-over]) .remote__drill { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: clip; } /* whole before and after */
+
+/* ---- second screen ---- */
+.bars { display: grid; gap: var(--s3); margin-top: var(--s3); }
+.bar { --lo: 0; --hi: 0; --goal: 0; --c: var(--brake); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s4); }
+.bar[data-ch="steering"] { --c: var(--steer); }
+.bar[data-ch="throttle"] { --c: var(--throttle); }
+.bar__track { position: relative; height: 34px; border-radius: var(--r-control); background: var(--sunken); overflow: clip; }
+.bar__fill { position: absolute; inset: 0; background: var(--c); transform-origin: 0 50%; transform: translateX(calc(var(--lo) * 100%)) scaleX(calc(var(--hi) - var(--lo))); }
+.bar[data-ch="steering"] .bar__track::before { content: ""; position: absolute; inset: 0 auto 0 50%; width: 1px; background: var(--line); }
+/* the target: a light mark with a dark edge, clear on the fill and on the track */
+.bar__goal { position: absolute; inset: 0 auto 0 calc(var(--goal) * (100% - 6px)); width: 6px; border-radius: 3px; background: var(--text); box-shadow: 0 0 0 3px var(--bg); }
+.bar__v { min-width: 2.6em; font-size: 30px; font-weight: 600; line-height: 1; text-align: right; color: var(--c); }
+.bars[data-quiet] { opacity: .45; }
+
+.last { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: var(--s4); margin: var(--s3) 0 0; }
+.last div { display: grid; align-content: space-between; gap: var(--s2); }
+.last dt { font-size: 15px; font-weight: 700; line-height: 1.25; color: var(--muted); }
+.last dd { display: flex; align-items: baseline; gap: 4px; margin: 0; }
+.last .num { font-size: clamp(34px, 10.5vw, 44px); font-weight: 600; line-height: 1; }
+.last small { font-size: 18px; color: var(--muted); }
+
+.results { display: contents; }
+.results .sheet { height: calc(100dvh - var(--sat)); max-height: none; }
+.results .hist { gap: var(--s7); }
+.results .hhead { margin-top: 0; }
+.results .hhead .lede { display: none; } /* "not needed while driving": the session is over */
+.results .hsess { font-size: 17px; }
+.results .hkey { min-width: 44px; height: 44px; }
 
 /* The shared chip also has its own hidden text; here the status line beside it already says the stage. */
 .remote__stage .stage .sr-only { display: none; }
@@ -115,6 +149,7 @@ h1:focus-visible { outline: none; } /* focused by script for screen readers; not
 .key--sm { flex-direction: column; min-height: 76px; font-size: 16px; padding-inline: var(--s1); }
 .key--stop { flex-direction: column; min-height: 124px; font-size: 21px; color: var(--led-r); }
 .key--stop .key__icon { width: 30px; height: 30px; }
+.key--results { min-height: 124px; font-size: 19px; }
 .key--main { order: 1; grid-column: span 2; min-height: 124px; font-size: clamp(28px, 8.6vw, 34px); gap: var(--s3); }
 .key--main:only-of-type { grid-column: 1 / -1; }
 .key--main .key__icon { width: 40px; height: 40px; }
@@ -151,6 +186,12 @@ h1:focus-visible { outline: none; } /* focused by script for screen readers; not
   .remote { gap: var(--s4); }
   .remote__info { gap: var(--s3); }
   .remote__n { font-size: 112px; }
+  .remote .stage { min-height: 52px; }
+  .remote:not([data-over]) .remote__n { font-size: 64px; }
+  .remote:not([data-over]) .remote__drill { font-size: 21px; -webkit-line-clamp: 1; }
+  .remote__round { gap: var(--s3); }
+  .bars { gap: var(--s2); margin-top: var(--s1); }
+  .bar__track { height: 30px; }
   .key--stop, .key--main { min-height: 100px; }
   .key--sm { min-height: 68px; }
   .screen { gap: var(--s4); }
@@ -168,14 +209,22 @@ h1:focus-visible { outline: none; } /* focused by script for screen readers; not
   .screen .trail--lg { width: 72px; height: 72px; margin-bottom: 0; }
   .finder { width: 104px; margin-bottom: 0; }
   .finder .trail { width: 64px; height: 64px; }
-  .confirm { font-size: clamp(96px, 20vw, 180px); }
+  .app .confirm { font-size: clamp(96px, 20vw, 180px); }
   .remote__info { align-content: space-between; }
   .remote__n { font-size: clamp(96px, 32vh, 160px); }
   .remote__drill { font-size: 22px; }
+  .remote .stage { min-height: 48px; font-size: 24px; }
+  .remote:not([data-over]) .remote__info { gap: var(--s2); }
+  .remote:not([data-over]) .remote__n { font-size: 56px; }
+  .remote:not([data-over]) .remote__drill { -webkit-line-clamp: 1; }
+  .remote__round { gap: var(--s2); }
+  .bars, .last { margin-top: 0; }
+  .bars { gap: var(--s2); }
+  .bar__track { height: 28px; }
   .remote[data-stage="idle"] .remote__drill { font-size: 34px; }
   .remote[data-stage="idle"] .remote__info { align-content: center; }
   .remote__keys { grid-template-rows: auto auto minmax(0, 1fr); align-content: stretch; }
-  .key--main, .key--stop { grid-row: 3; } /* full height, also when Start is alone */
+  .key--main, .key--stop, .key--results { grid-row: 3; } /* full height, also when Start is alone */
   .key--sm { min-height: 68px; }
   .screen:has(.causes) .trail { display: none; }
 }

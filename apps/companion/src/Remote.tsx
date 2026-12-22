@@ -4,8 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Command } from '@web/controls/dispatcher';
 import { StageChip } from '@web/features/train/StageChip';
 import { Button, Sheet } from '@web/ui/components';
-import type { SnapshotMsg } from '@web/companion/protocol';
-import type { Ready, Session } from './session';
+import { LiveBars, lastRound } from './SecondScreen';
+import type { Session, State } from './session';
 
 const NOTICE_MS = 6000;
 const ICON = {
@@ -15,7 +15,9 @@ const ICON = {
 const LABEL: Record<Command, string> = { start: 'Start', resume: 'Resume', pause: 'Pause', stop: 'Stop', retry: 'Retry round', complete: 'Complete', skip: 'Skip' };
 const SECONDARY = ['retry', 'complete', 'skip'] as const;
 
-export function Remote({ ready, snapshot: s, command }: { ready: Ready; snapshot: SnapshotMsg; command: Session['command'] }) {
+type Props = { state: Extract<State, { view: 'connected' }>; session: Pick<Session, 'command' | 'live'>; onResults: () => void };
+
+export function Remote({ state: { ready, snapshot: s, round: last, results }, session: { command, live }, onResults }: Props) {
   const over = s.state === 'IDLE' || s.state === 'COMPLETE' || s.state === 'ABORTED';
   const stage = s.held ? 'PAUSED' : s.state;
   const primary = over ? 'start' : stage === 'PAUSED' || stage === 'SOURCE_LOST' ? 'resume' : 'pause';
@@ -55,7 +57,7 @@ export function Remote({ ready, snapshot: s, command }: { ready: Ready; snapshot
     fit();
     addEventListener('resize', fit);
     return () => removeEventListener('resize', fit);
-  }, [over, primary]);
+  }, [over, primary, !results]);
 
   const [asking, setAsking] = useState(false);
   if (asking && !can('stop')) setAsking(false); // it ended by itself
@@ -71,12 +73,12 @@ export function Remote({ ready, snapshot: s, command }: { ready: Ready; snapshot
 
   const round = s.state === 'COMPLETE' ? s.roundsDone : s.round;
   return (
-    <main className="remote" data-stage={stage.toLowerCase()}>
+    <main className="remote" data-stage={stage.toLowerCase()} data-over={over || undefined} data-clock={s.seconds !== undefined || undefined}>
       <div className="remote__info">
         <div className="remote__stage">
           {s.state === 'IDLE' && can('start') && <span className="stage stage--ready">Ready</span>}
-          {/* The countdown's seconds and the rest left are not in the snapshot: the chip shows the stage only. */}
-          <StageChip state={stage} countdown={null} restLeft={null} round={s.round} rounds={s.rounds} />
+          {/* An older site sends no seconds: the chip then shows the word instead of the lights. */}
+          <StageChip state={stage} countdown={stage === 'COUNTDOWN' ? (s.seconds ?? null) : null} restLeft={stage === 'REST' ? (s.seconds ?? null) : null} round={s.round} rounds={s.rounds} />
         </div>
         <h1 className="remote__drill">{s.label || 'No drill yet'}</h1>
         {s.rounds > 0 && (
@@ -86,6 +88,7 @@ export function Remote({ ready, snapshot: s, command }: { ready: Ready; snapshot
             <span className="laps" aria-hidden="true" ref={(el) => { el?.style.setProperty('--n', String(s.rounds)); el?.style.setProperty('--done', String(s.roundsDone)); el?.style.setProperty('--now', String(over ? 0 : s.round)); }} data-fine={s.rounds > 24 || undefined} />
           </div>
         )}
+        {!over && ((stage === 'REST' && lastRound(last, s.controls)) || <LiveBars live={live} controls={s.controls} />)}
       </div>
       <div className="remote__keys" role="group" aria-label="Controls" ref={keys}>
         <p className="notice" id="why" role="status" aria-label="Notice" data-tone={stage === 'SOURCE_LOST' && !refused ? 'err' : undefined}>{why}</p>
@@ -93,6 +96,7 @@ export function Remote({ ready, snapshot: s, command }: { ready: Ready; snapshot
         {key(primary, 'key--main')}
         {!over && SECONDARY.map((c) => key(c, 'key--sm'))}
         {!over && key('stop', 'key--stop')}
+        {over && results && <Button keycap="default" className="key key--results" onClick={onResults}>Results</Button>}
       </div>
       <div className="question">
         <Sheet title="Stop the session?" open={asking} onClose={() => setAsking(false)} side="bottom">

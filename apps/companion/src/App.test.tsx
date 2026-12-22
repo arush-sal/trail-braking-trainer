@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SnapshotMsg } from '@web/companion/protocol';
 import { App, closeTopDialog } from './App';
+import type { Live, RoundSummary } from '@web/companion/protocol';
+import type { Metric, SessionResults } from '@web/wasm/sessionBridge';
 import type { Problem, Session, State } from './session';
 
 const ready = { type: 'ready', audio: 'on', visible: true, view: 'train' } as const;
@@ -9,19 +11,22 @@ const snap = (over: Partial<SnapshotMsg> = {}): SnapshotMsg => ({
   type: 'snapshot', state: 'ACTIVE', round: 3, rounds: 8, roundsDone: 2, label: 'Brake release into steering',
   allowed: { pause: true, stop: true, retry: true, complete: false, skip: true }, ...over,
 });
-const connected = (over: Partial<SnapshotMsg> = {}, r: Partial<typeof ready> | Record<string, unknown> = {}): State => ({ view: 'connected', ready: { ...ready, ...r } as never, snapshot: snap(over) });
+const connected = (over: Partial<SnapshotMsg> = {}, r: Partial<typeof ready> | Record<string, unknown> = {}): State => ({ view: 'connected', ready: { ...ready, ...r } as never, snapshot: snap(over), round: null, results: null });
 const idle = (over: Partial<SnapshotMsg> = {}) => ({ state: 'IDLE', round: 0, rounds: 0, roundsDone: 0, allowed: { start: true }, ...over }) as Partial<SnapshotMsg>;
 
 function show(state: State) {
   const subs = new Set<() => void>();
+  const liveSubs = new Set<() => void>();
+  let live: Live | null = null;
   const s = {
+    live: { get: () => live, subscribe: (cb: () => void) => (liveSubs.add(cb), () => void liveSubs.delete(cb)) },
     state, name: 'Pixel 7',
     subscribe: (cb: () => void) => (subs.add(cb), () => void subs.delete(cb)),
     start: vi.fn(async () => undefined), scan: vi.fn(), cancel: vi.fn(() => true), retry: vi.fn(), openSettings: vi.fn(), setActive: vi.fn(),
     command: vi.fn<Session['command']>(async () => null), unpair: vi.fn(async () => true), rename: vi.fn(async (n: string) => n.trim() !== ''),
   };
   render(<App session={s} version="1.2.3" />);
-  return { ...s, go: (next: State) => act(() => ((s.state = next), subs.forEach((f) => f()))) };
+  return { ...s, feed: (l: Live | null) => act(() => ((live = l), liveSubs.forEach((f) => f()))), go: (next: State) => act(() => ((s.state = next), subs.forEach((f) => f()))) };
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const off = (name: string | RegExp) => button(name).getAttribute('aria-disabled') === 'true';
@@ -319,4 +324,77 @@ it('every screen has one h1, a main landmark and named buttons', () => {
     expect(screen.getAllByRole('main')).toHaveLength(1);
     for (const b of screen.getAllByRole('button')) expect(b.getAttribute('aria-label') || b.textContent).toBeTruthy();
   }
+});
+
+describe('second screen (R-048)', () => {
+  const metric = (id: string, value: number, unit: string, axis?: string) => ({ id, label: id, axis, value, unit, better: 'lower', applicable: true, coverage: 1, formulaVersion: 'v1' }) as Metric;
+  const round = (n: number): RoundSummary => ({
+    round: n, attempt: 1, outcome: 'completedTimed', selfPaced: false, durationMs: 5000, phases: [], smoothness: [], timing: [],
+    accuracy: [metric('accuracy.mae', 4.23, 'pp', 'brake'), metric('accuracy.withinTolerance', 0.82, 'fraction', 'brake')],
+  });
+  const results: SessionResults = { apiVersion: 1, mode: 'guided', rounds: [round(1), round(2)].map((r) => ({ ...r, display: {} })), consistency: [], recommendations: [] };
+  const done = (charts: number, id = 'r1'): State => ({ ...connected({ state: 'COMPLETE', allowed: { start: true } }), results: { id, results, charts } }) as State;
+  const bar = (name: string) => screen.getByRole('meter', { name });
+
+  it('shows the inputs of the drill, live, with the target', () => {
+    const s = show(connected({ controls: ['brake', 'steering'] }));
+    expect(screen.getAllByRole('meter')).toHaveLength(2);
+    s.feed({ type: 'live', b: 0.412, s: -0.2, t: 0.9, target: { b: 0.5 } });
+    expect(bar('Brake').getAttribute('aria-valuetext')).toBe('41%, target 50%');
+    expect(bar('Steering').getAttribute('aria-valuetext')).toBe('-20%');
+    expect(bar('Brake').textContent).toContain('41');
+  });
+  it('a missing reading says n/a, never 0; without any news from the PC it says nothing', () => {
+    const s = show(connected({ controls: ['brake'] }));
+    expect(bar('Brake').getAttribute('aria-valuetext')).toBe('no reading');
+    expect(bar('Brake').textContent).not.toContain('n/a');
+    s.feed({ type: 'live', b: null, s: null, t: null });
+    expect(bar('Brake').textContent).toContain('n/a');
+    expect(bar('Brake').textContent).not.toMatch(/\d/);
+  });
+  it('has no bars before or after a session', () => {
+    const s = show(connected(idle()));
+    expect(screen.queryByRole('meter')).toBeNull();
+    s.go(connected({ state: 'COMPLETE', allowed: { start: true } }));
+    expect(screen.queryByRole('meter')).toBeNull();
+  });
+  it('counts down and shows the rest left; an older site sends no seconds', () => {
+    const s = show(connected({ state: 'COUNTDOWN', seconds: 3 }));
+    expect(screen.getAllByText('Countdown, 3').length).toBeGreaterThan(0);
+    s.go(connected({ state: 'REST', seconds: 4 }));
+    expect(screen.getAllByText('Rest 4 s').length).toBeGreaterThan(0);
+    s.go(connected({ state: 'REST' }));
+    expect(screen.getAllByText('Rest').length).toBeGreaterThan(0);
+  });
+  it('while resting, the last round in numbers instead of the bars', () => {
+    show({ ...connected({ state: 'REST', controls: ['brake'], round: 2, roundsDone: 1 }), round: round(1) } as State);
+    const g = screen.getByRole('group', { name: 'Round 1' });
+    expect(g.textContent).toMatch(/Brake error.*4\.2.*pp.*In tolerance.*82.*%/);
+    expect(screen.queryByRole('meter')).toBeNull();
+  });
+  it('Results opens after a session, survives a reconnect and closes with a new session', async () => {
+    const s = show(done(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await press('Results');
+    const d = screen.getByRole('dialog', { name: 'Results' });
+    expect(within(d).getByRole('list', { name: 'Choose a round' }).children).toHaveLength(2);
+    s.go({ view: 'connecting', why: 'searching' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    s.go(done(2));
+    expect(screen.getByRole('dialog', { name: 'Results' })).toBeTruthy();
+    s.go(connected());
+    s.go(done(0, 'r2')); // another session: not opened by itself
+    expect(screen.queryByRole('dialog')).toBeNull();
+    s.go(connected({ state: 'COMPLETE', allowed: { start: true } }));
+    expect(screen.queryByRole('button', { name: 'Results' })).toBeNull(); // none yet, or nothing measured
+  });
+  it('says a chart is still coming, not that there is none', async () => {
+    const s = show(done(0));
+    await press('Results');
+    expect(screen.getByText('Loading the charts.')).toBeTruthy();
+    expect(screen.queryByText(/no data for this round/)).toBeNull();
+    s.go(done(2));
+    expect(screen.queryByText('Loading the charts.')).toBeNull();
+    expect(screen.getAllByText(/no data for this round/)).toHaveLength(3);
+  });
 });

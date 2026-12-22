@@ -240,8 +240,11 @@ function tileValue(t: Tile): { v: string; unit?: string; sub?: string } {
   return { v: fmtNum(m.value), unit: unitShort(m.unit), sub: t.sub };
 }
 
-/** label: the region's accessible name; past sessions pass their own so several can coexist. */
-export function ResultsView({ results, onApplyRecommendation, label = 'Session results' }: { results: SessionResults; onApplyRecommendation?: (rec: Recommendation) => void; label?: string }) {
+/**
+ * label: the region's accessible name; past sessions pass their own so several can coexist.
+ * charts: how many rounds, from the first, have their chart data; a phone gets it after the numbers.
+ */
+export function ResultsView({ results, onApplyRecommendation, label = 'Session results', charts = Infinity }: { results: SessionResults; onApplyRecommendation?: (rec: Recommendation) => void; label?: string; charts?: number }) {
   const [idx, setIdx] = useState(0);
   const [filtered, setFiltered] = useState(false);
   const [mode, setMode] = useState<XMode>('norm');
@@ -378,7 +381,7 @@ export function ResultsView({ results, onApplyRecommendation, label = 'Session r
             </div>
           </div>
           <div className="hplot" role="group" aria-label="Input charts. Plus and minus zoom, arrows pan, 0 resets." aria-keyshortcuts="+ - ArrowLeft ArrowRight 0" tabIndex={0} onKeyDown={onKey}>
-            {panels.map(({ axis, data }) => data ? (
+            {sel >= charts ? <p className="hint">Loading the charts.</p> : panels.map(({ axis, data }) => data ? (
               <div key={axis} className="hpanel">
                 <p className="hpanel__name"><span className={`ch ch--${LETTER[axis]}`} aria-hidden="true">{LETTER[axis].toUpperCase()}</span>{NAME[axis]} <span className="muted">({UNIT[axis]})</span></p>
                 {data.note && <p className="hint">{data.note}</p>}
@@ -433,7 +436,7 @@ export function ResultsView({ results, onApplyRecommendation, label = 'Session r
 
       <section className="hsuggs" aria-labelledby={`${ids}-sugg`} {...rv()}>
         <h2 id={`${ids}-sugg`} className="hh2">Suggestions</h2>
-        <p className="hint">Based on this session only. Nothing changes unless you apply it.</p>
+        <p className="hint">Based on this session only.{onApplyRecommendation && ' Nothing changes unless you apply it.'}</p>
         {results.recommendations.length === 0 ? <p className="muted">No suggestions.</p>
           : results.recommendations.map((r) => <Suggestion key={r.id} rec={r} onApply={onApplyRecommendation} />)}
       </section>
