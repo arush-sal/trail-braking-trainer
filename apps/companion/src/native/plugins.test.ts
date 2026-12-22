@@ -26,4 +26,11 @@ it.each([
   ['Mozilla/5.0 (Linux; Android 13; SM-S911B; wv) AppleWebKit/537.36', 'SM-S911B'],
   ['Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36', 'Android phone'], // reduced user agent
   ['Mozilla/5.0 (X11; Linux x86_64)', 'Android phone'],
-])('names the phone after its model: %s', (ua, name) => expect(modelName(ua)).toBe(name));
+])('names the phone after its model: %s', async (userAgent, name) => expect(await modelName({ userAgent })).toBe(name));
+it('newer WebViews tell the model as a client hint only', async () => {
+  const userAgent = 'Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36';
+  const hint = (getHighEntropyValues: () => Promise<{ model?: string }>) => modelName({ userAgent, userAgentData: { getHighEntropyValues } });
+  expect(await hint(async () => ({ model: 'Pixel 9' }))).toBe('Pixel 9');
+  expect(await hint(async () => ({ model: '' }))).toBe('Android phone');
+  expect(await hint(() => Promise.reject(new Error('NotAllowedError')))).toBe('Android phone');
+});

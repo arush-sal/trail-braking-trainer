@@ -29,7 +29,7 @@ async function main() {
     keepAwake: (on) => void (on ? KeepAwake.keepAwake() : KeepAwake.allowSleep()).catch(() => undefined),
     WebSocket,
     appVersion: version,
-    defaultName: modelName(navigator.userAgent),
+    defaultName: await modelName(navigator),
   });
   void Native.addListener('appStateChange', ({ isActive }) => session.setActive(isActive));
   // Back: a sheet, then a pairing in progress; otherwise out of the way. It never ends a session.

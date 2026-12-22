@@ -19,6 +19,15 @@ button { touch-action: manipulation; }
   padding: var(--sat) calc(var(--side) + var(--sar)) calc(var(--s5) + var(--sab)) calc(var(--side) + var(--sal));
 }
 
+/* With large text the page scrolls: once it does, the status bar gets a solid ground. Older WebViews
+   without scroll timelines (< 115) don't draw under the status bar, so they never need it. */
+.app::before {
+  content: ""; position: fixed; z-index: 1; inset: 0 0 auto; height: var(--sat); background: var(--bg); opacity: 0; pointer-events: none;
+  animation: under-bar linear both; animation-timeline: scroll(root); animation-range: 0 24px;
+}
+@supports not (animation-timeline: scroll(root)) { .app::before { content: none; } }
+@keyframes under-bar { to { opacity: 1; } }
+
 /* ---- top line ---- */
 .top { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); min-height: 64px; color: var(--muted); font-weight: 700; font-size: 15px; }
 .top__on { display: inline-flex; align-items: center; gap: var(--s2); }

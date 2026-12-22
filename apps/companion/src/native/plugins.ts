@@ -21,8 +21,10 @@ export async function scanQr(): Promise<Scan> {
   }
 }
 
-/** The phone's model from the WebView's user agent, as the first device name. */
-export function modelName(ua: string): string {
-  const model = /Android [^;)]+; ([^;)]+?)(?: Build\/|[;)])/.exec(ua)?.[1];
+type Nav = { userAgent: string; userAgentData?: { getHighEntropyValues(hints: string[]): Promise<{ model?: string }> } };
+/** The phone's model, as the first device name. Newer WebViews tell it as a client hint only; their user agent says "K". */
+export async function modelName(nav: Nav): Promise<string> {
+  const hint = await nav.userAgentData?.getHighEntropyValues(['model']).then((h) => h.model, () => undefined);
+  const model = hint || /Android [^;)]+; ([^;)]+?)(?: Build\/|[;)])/.exec(nav.userAgent)?.[1];
   return model && model !== 'K' ? model.slice(0, 64) : 'Android phone';
 }
