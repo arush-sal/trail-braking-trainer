@@ -145,7 +145,8 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
 
   function wire(p: RTCPeerConnection, e: number) {
     p.onicecandidate = ({ candidate: c }) => {
-      if (c && filterCandidate(c, o.lan)) o.signal.send({ kind: 'candidate', epoch: e, candidate: c.candidate, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex });
+      const f = c ? filterCandidate(c, o.lan) : null;
+      if (f) o.signal.send({ kind: 'candidate', epoch: e, candidate: f.candidate!, sdpMid: f.sdpMid ?? null, sdpMLineIndex: f.sdpMLineIndex ?? null });
     };
     // ponytail: 'disconnected' waits for ICE 'failed' (consent expiry, ~30 s); add a grace timer if the
     // Phase 7 Wi-Fi-change run needs faster recovery.
@@ -181,7 +182,7 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
   async function checkPair(p: RTCPeerConnection) {
     try {
       const addr = selectedRemoteAddress(await p.getStats());
-      if (pc === p && addr !== null && !isLanAddress(addr, o.lan)) lost();
+      if (pc === p && addr && !isLanAddress(addr, o.lan)) lost(); // '' = hidden, null = none
     } catch {
       // No stats: the candidate filter plus iceServers: [] remains the control.
     }
@@ -224,14 +225,15 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
     for (const c of q) if (pc === p) await p.addIceCandidate(c).catch(() => {});
   }
 
+  /** Only the candidate rebuilt from validated fields reaches the browser, never the received string. */
   function addRemote(c: RTCIceCandidateInit) {
-    const p = pc;
-    if (!p || !filterCandidate(c, o.lan)) return;
+    const p = pc, f = filterCandidate(c, o.lan);
+    if (!p || !f) return;
     if (!p.remoteDescription) {
-      if (pending.length < MAX_PENDING) pending.push(c);
+      if (pending.length < MAX_PENDING) pending.push(f);
       return;
     }
-    p.addIceCandidate(c).catch(() => {});
+    p.addIceCandidate(f).catch(() => {});
   }
 
   /** Phone: a fresh connection and offer. */

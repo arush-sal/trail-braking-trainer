@@ -230,6 +230,14 @@ describe('LAN enforcement', () => {
     expect(phonePc.added.map((c) => c.candidate)).toEqual([cand('fe80::2')]);
   });
 
+  it('passes only the candidate rebuilt from validated fields to addIceCandidate, never the original', async () => {
+    const { r, browserPc } = await pair();
+    r.deliver('browser', { kind: 'candidate', epoch: 1, candidate: 'candidate:1 1 UDP 0212226022 10.0.0.3 50000 typ host', sdpMid: '0', sdpMLineIndex: 0 });
+    r.deliver('browser', { kind: 'candidate', epoch: 1, candidate: 'candidate:2 1 udp 1 10.0.0.4  50000 typ host', sdpMid: '0', sdpMLineIndex: 0 });
+    await tick();
+    expect(browserPc.added).toEqual([{ candidate: 'candidate:1 1 udp 212226022 10.0.0.3 50000 typ host', sdpMid: '0', sdpMLineIndex: 0 }]);
+  });
+
   it('never signals a local candidate that fails the filter', async () => {
     const { r, phonePc, browserPc } = await pair();
     phonePc.ice('8.8.8.8');
