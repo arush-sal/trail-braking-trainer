@@ -9,7 +9,9 @@ export default defineConfig({
     name: 'trail-braking-trainer-relay',
     compatibilityDate: '2026-11-01',
     entrypoint,
+    // No public URL of any kind: the relay trusts the X-Tbt-* headers and /internal/revoke.
     workersDev: false,
+    previewUrls: false,
     exports: { Relay: exports.durableObject({ storage: 'sqlite' }) },
   },
 });
