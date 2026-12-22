@@ -45,13 +45,11 @@ test.describe('phone', () => {
   });
 });
 
-test.describe('touch laptop', () => {
-  test.skip(({ browserName }) => browserName !== 'chromium', 'touch emulation checked on Chromium');
-  test.use({ hasTouch: true, isMobile: false });
-
-  test('touch laptop gets full site', async ({ page }) => {
-    await page.goto('/');
-    await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible();
-    await expect(page.getByText(DESKTOP)).toHaveCount(0);
-  });
+// A touchscreen laptop keeps the full site because its primary pointer (trackpad/mouse) is fine and
+// hovers, so the phone query does not match (unit test: src/phone/isPhone.test.ts). Playwright cannot
+// emulate that: hasTouch makes touch the primary pointer. Here: a desktop never gets the phone shell.
+test('desktop gets the full site', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('navigation', { name: 'Primary' })).toBeVisible();
+  await expect(page.getByText(DESKTOP)).toHaveCount(0);
 });

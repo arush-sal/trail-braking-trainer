@@ -30,7 +30,7 @@
 
 1. Feedback submission fails (offline, 429, 502, 503): the visitor's text must stay in the form and a "Copy report" button must appear -> Task 7 test `keeps text and offers copy on failure`.
 2. Multibyte messages (emoji, accents) at the 4000 limit must be accepted by client and server alike (count code points, not UTF-16 units) -> Task 3 test `accepts 4000 emoji` and Task 7 counter test.
-3. Touchscreen laptop (touch + fine primary pointer) must get the full site, not the phone shell -> Task 8 e2e `touch laptop gets full site`.
+3. Touchscreen laptop (touch + fine primary pointer) must get the full site, not the phone shell -> Task 8 unit test on the media query (`isPhone.test.ts`); Playwright's hasTouch makes touch the primary pointer, so e2e checks only that a desktop gets the full site.
 4. Phone deep link to `/train`, `/history` or `/device` must render Main without fetching the core -> Task 8 e2e `phone deep links render Main without core`.
 5. Social scrapers read static HTML only: `og:image` and canonical must be absolute `https://trail-braking-trainer.aru.sh/...` URLs in `index.html` -> Task 10 unit test `meta tags are absolute`.
 
