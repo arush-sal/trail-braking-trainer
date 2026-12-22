@@ -1,6 +1,7 @@
 // GET /api/relay: authenticated entry to the companion relay Durable Object (android-app's
-// Worker, ADR 0021). Auth happens here so the relay needs no database. The DO's 101 response is
-// returned unwrapped: a WebSocket response cannot be rebuilt with extra headers.
+// Worker, ADR 0021). Auth happens here so the relay needs no database; it refuses ids it was
+// recently told were revoked (revoke.ts). The DO's 101 response is returned unwrapped: a
+// WebSocket response cannot be rebuilt with extra headers.
 import type { Request as CfRequest } from '@cloudflare/workers-types';
 import { apiJson } from '../http';
 import type { AccountEnv } from './gate';

@@ -116,6 +116,16 @@ describe('startSession', () => {
     expect(cookieValue(s.setCookies, BROWSER_COOKIE)).toBe(s.browserId);
   });
 
+  it('signing in again deletes the session this browser presented, even another user\'s', async () => {
+    await addUser('ua');
+    await addUser('ub');
+    const a = await startSession(env, reqWith(), 'ua', NOW);
+    const aToken = cookieValue(a.setCookies, SESSION_COOKIE);
+    const b = await startSession(env, reqWith(`${SESSION_COOKIE}=${aToken}; ${BROWSER_COOKIE}=${a.browserId}`), 'ub', NOW);
+    const ids = (await t.db.prepare('SELECT id FROM web_sessions ORDER BY id').all<{ id: string }>()).results.map((r) => r.id);
+    expect(ids).toEqual([b.sessionId]);
+  });
+
   it('labels the browser from its User-Agent', async () => {
     await addUser('u1');
     const s = await startSession(env, reqWith(undefined, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0'), 'u1', NOW);

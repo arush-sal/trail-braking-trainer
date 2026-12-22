@@ -103,8 +103,16 @@ describe('POST /api/auth/signout', () => {
   });
 
   it('calls the relay revoke hook with the web session id', async () => {
-    const fetchSpy = vi.fn(async () => new Response(null, { status: 204 }));
-    const relay = { idFromName: (n: string) => ({ name: n }), get: () => ({ fetch: fetchSpy }) };
+    const calls: unknown[] = [];
+    const relay = {
+      idFromName: (n: string) => ({ name: n }),
+      get: (id: { name: string }) => ({
+        fetch: async (url: string, init: RequestInit) => {
+          calls.push({ id: id.name, url, method: init.method, body: init.body });
+          return new Response(null, { status: 204 });
+        },
+      }),
+    };
     const r = await handle(
       new Request('https://tbt.test/api/auth/signout', {
         method: 'POST',
@@ -115,7 +123,7 @@ describe('POST /api/auth/signout', () => {
       routes,
     );
     expect(r.status).toBe(204);
-    expect(fetchSpy).toHaveBeenCalledOnce();
+    expect(calls).toEqual([{ id: 'u1', url: 'https://relay/internal/revoke', method: 'POST', body: '{"webSessionId":"s1"}' }]);
   });
 });
 
@@ -137,6 +145,24 @@ describe('revoke', () => {
     };
     await revoke({ ...env, RELAY: relay } as unknown as Env, 'u1', { browserId: 'b2' });
     expect(calls).toEqual([{ id: 'u1', url: 'https://relay/internal/revoke', method: 'POST', body: '{"browserId":"b2"}' }]);
+  });
+
+  it('bounds the wait with a timeout signal and warns on a non-2xx reply', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let signal: AbortSignal | undefined;
+    const relay = {
+      idFromName: (n: string) => n,
+      get: () => ({
+        fetch: async (_url: string, init: RequestInit) => {
+          signal = init.signal ?? undefined;
+          return new Response(null, { status: 500 });
+        },
+      }),
+    };
+    await revoke({ ...env, RELAY: relay } as unknown as Env, 'u1', { deviceId: 'd1' });
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('swallows relay errors (best-effort)', async () => {
