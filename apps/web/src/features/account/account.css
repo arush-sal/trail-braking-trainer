@@ -28,3 +28,4 @@
 
 /* Narrow headers: the Menu sheet carries the same link. */
 @media (max-width: 900px) { .hdr .hdr__account { display: none; } }
+.pair:focus { outline: none; }

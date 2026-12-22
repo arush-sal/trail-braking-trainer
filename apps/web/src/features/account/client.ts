@@ -7,7 +7,8 @@ export type BrowserRow = { id: string; label: string; lastSeenAt: number; curren
 export type Passkey = { id: string; createdAt: number; lastUsedAt: number | null };
 export type Me = { email: string; passkeys: Passkey[]; browsers: BrowserRow[] };
 export type AccountState =
-  | { status: 'loading' | 'off' }
+  /** `error`: the server could not be reached or failed; worth another try, unlike `off`. */
+  | { status: 'loading' | 'off' | 'error' }
   /** `hidden`: accounts work but are not announced yet, so the header shows no Sign in link. */
   | { status: 'signedOut'; hidden: boolean }
   | { status: 'signedIn'; me: Me };
@@ -69,10 +70,11 @@ export function createAccount(fetchImpl: typeof fetch = (...a) => fetch(...a), s
       if (mine !== latest) return;
       if (r.status === 200 && r.json) mark(true);
       else if (r.status === 401 || r.status === 404) mark(false);
-      if (r.status === 0 && state.status !== 'loading') return; // offline: keep what we know
       if (r.status === 200 && r.json) set({ status: 'signedIn', me: r.data as unknown as Me });
       else if (r.status === 401) set({ status: 'signedOut', hidden: r.data.mode !== 'on' });
-      else if (state.status !== 'signedIn' || r.status === 404) set({ status: 'off' });
+      else if (r.status === 0 || r.status === 429 || r.status >= 500) {
+        if (state.status !== 'signedIn' && state.status !== 'signedOut') set({ status: 'error' }); // otherwise keep what we know
+      } else set({ status: 'off' });
     },
     post: (path, body = {}) => reply(request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })),
     getJson: (path) => reply(request(path)),

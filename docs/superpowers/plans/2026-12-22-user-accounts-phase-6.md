@@ -23,6 +23,12 @@ Cockpit v3 style, tested against the real Worker.
   also the workerd smoke test for `jose` and `@simplewebauthn/server`.
 - `tests/e2e/account-pages.spec.ts` (every browser): off, hidden and public modes, the phone layout.
 
+## Review (Codex, 2026-12-22)
+Nine findings, all applied: lost and refused Allow replies, late email sign-ins moving the visitor off
+another page, overlapping passkey prompts, wrong messages for server errors, a failed first load shown
+as "not available", the pairing question read out, polling that stopped too late, and the cookie line
+on `/privacy`.
+
 ## Left for later
 - android-app's companion host: call `svc.companion()?.start()` once signed in, `refresh()` after
   Allow, Unpair and Remove browser, and `stop()` on sign-out and account deletion. Its branch must
