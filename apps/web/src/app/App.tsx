@@ -16,6 +16,7 @@ import { NAV_ROUTES, ROUTES, usePath, useSearch, type Path } from './route';
 import { FeedbackView } from '../features/feedback/FeedbackView';
 import { collectDetails } from '../features/feedback/details';
 import { kindFrom } from '../features/feedback/client';
+import { PhoneHint } from '../phone/PhoneHint';
 import { GuideContent, HistoryEmpty, Link, MainContent } from './views';
 import { Button, Sheet } from '../ui/components';
 import { Toaster } from '../ui/toast';
@@ -296,6 +297,7 @@ export function App() {
           />
         )}
       </WithGamepad>
+      <PhoneHint />
       <main id="content">
         <View at="/" path={path} title={<>Brake release, <span className="hl">trained by ear.</span></>}>
           <MainContent values={view ?? NO_VALUES} snap={snap} />

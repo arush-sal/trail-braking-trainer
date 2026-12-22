@@ -23,15 +23,15 @@
 - Feedback limits: message 1-4000 code points; email optional, <= 254 chars, one address, no control chars; details <= 8192 bytes serialized; request body <= 32768 bytes (spec's 16 KB raised: 4000 four-byte code points alone are 16000 bytes).
 - Rate limits: per IP 5 / 60 s, global 30 / 60 s.
 - Worker API headers on every `/api` response: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`.
-- Phone mode = `(hover: none) and (pointer: coarse)` unless `sessionStorage['tbt.fullSite'] === '1'`; phones get Main + `/feedback` only, and never request `core-*.wasm`.
+- Phones get the full site plus one dismissible hint on touch-first devices, `(hover: none) and (pointer: coarse)` (owner decision 2026-12-22; replaces the phone shell).
 - ASCII in all files unless no equivalent exists.
 
 ## Review Focus
 
 1. Feedback submission fails (offline, 429, 502, 503): the visitor's text must stay in the form and a "Copy report" button must appear -> Task 7 test `keeps text and offers copy on failure`.
 2. Multibyte messages (emoji, accents) at the 4000 limit must be accepted by client and server alike (count code points, not UTF-16 units) -> Task 3 test `accepts 4000 emoji` and Task 7 counter test.
-3. Touchscreen laptop (touch + fine primary pointer) must get the full site, not the phone shell -> Task 8 unit test on the media query (`isPhone.test.ts`); Playwright's hasTouch makes touch the primary pointer, so e2e checks only that a desktop gets the full site.
-4. Phone deep link to `/train`, `/history` or `/device` must render Main without fetching the core -> Task 8 e2e `phone deep links render Main without core`.
+3. Touchscreen laptop (touch + fine primary pointer) must not see the phone hint -> Task 8 unit test on the media query (`touch.test.ts`); Playwright's hasTouch cannot emulate one.
+4. Every page must render the full site on a phone without page errors -> Task 8 e2e `every page renders the full site on a phone, with a dismissible hint`.
 5. Social scrapers read static HTML only: `og:image` and canonical must be absolute `https://trail-braking-trainer.aru.sh/...` URLs in `index.html` -> Task 10 unit test `meta tags are absolute`.
 
 ---
@@ -218,6 +218,8 @@ UI copy (exact): heading `Feedback`; kinds `Bug`, `Hardware report`, `Idea`; che
 ## Phase 3: Phone shell, public copy, sharing basics (branch `launch-phase-3`)
 
 ### Task 8: Phone shell before mount
+
+> **Superseded 2026-12-22 (owner decision).** Phones get the full site. What shipped instead: `apps/web/src/phone/touch.ts` (`isTouchFirst`), `apps/web/src/phone/PhoneHint.tsx` (one dismissible line, mounted in `App`), and `tests/e2e/phone.spec.ts` checking every page on a phone. `main.tsx` is unchanged. The steps below record the original plan.
 
 **Files:**
 - Create: `apps/web/src/phone/isPhone.ts`, `apps/web/src/phone/PhoneShell.tsx`, `apps/web/src/phone/phone.css`

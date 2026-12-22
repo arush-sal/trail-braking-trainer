@@ -112,7 +112,7 @@ export function MainContent({ values, snap }: { values: Values; snap: Snapshot }
 
       <section className="block" aria-labelledby="h-need">
         <h2 id="h-need" className="block__title">What you need</h2>
-        <p>A desktop browser and a wheel, pedals or a controller. Chrome recommended.</p>
+        <p>A wheel, pedals or a controller, and a browser. A desktop works best; Chrome recommended.</p>
         <TestedList />
         <p><Link to="/feedback" search="?kind=hardware">Report your setup</Link></p>
         <p className="hint">{PRIVACY}</p>
