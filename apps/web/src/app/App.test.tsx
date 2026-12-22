@@ -207,6 +207,20 @@ describe('App navigation', () => {
   });
 });
 
+describe('companion host (ADR 0021)', () => {
+  it('is not started by the app itself, so a visitor without an account makes no account request (R-001)', async () => {
+    const fetch = vi.fn(async () => new Response('', { status: 404 }));
+    vi.stubGlobal('fetch', fetch);
+    // The host exists only where Web Locks do (not in jsdom): give it some, so it could start.
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: vi.fn(async () => undefined), query: vi.fn(async () => ({ held: [], pending: [] })) } });
+    render(<App />);
+    await act(async () => {});
+    expect(fetch.mock.calls.map((c) => String((c as unknown[])[0])).filter((u) => u.includes('/api/'))).toEqual([]);
+    vi.unstubAllGlobals();
+    delete (navigator as { locks?: unknown }).locks;
+  });
+});
+
 describe('header icons', () => {
   it('logo and gear share a red-orange-yellow-purple gradient, each with its own id, and no inline styles', () => {
     render(<App />);

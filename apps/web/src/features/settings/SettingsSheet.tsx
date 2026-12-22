@@ -67,7 +67,8 @@ function HistorySwitch({ history }: { history: HistoryStore }) {
 }
 
 const PHONE_TEXT: Record<Exclude<HostState, 'idle'>, string> = {
-  connected: 'Connected', 'other-tab': 'Connected in another tab', waiting: 'Waiting for your phone', replaced: 'Replaced by another tab', error: 'Unavailable',
+  connected: 'Connected', 'other-tab': 'In use by another tab', waiting: 'Waiting for your phone',
+  disconnected: 'Disconnected. Reload to reconnect.', replaced: 'Replaced by another tab', error: 'Unavailable',
 };
 
 /** Companion phone (ADR 0021). Idle (signed out, accounts off, nothing paired) shows nothing. */

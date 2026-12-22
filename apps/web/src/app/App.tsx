@@ -161,12 +161,11 @@ export function App() {
   useEffect(() => svc.bindings.attach(window), [svc]);
   useEffect(() => svc.watchPads(), [svc]);
   useEffect(() => svc.setup.watch(window), [svc]);
-  // Companion host (ADR 0021): it self-idles signed out, with accounts off or nothing paired (R-001).
+  // Companion host (ADR 0021). Not started here: the account client calls start() once /api/me says
+  // someone is signed in, refresh() after a phone is paired and stop() on sign-out (ADR 0024), so a
+  // visitor without an account makes no companion request (R-001).
   const [phone] = useState(() => svc.companion());
-  useEffect(() => {
-    void phone?.start();
-    return () => phone?.stop();
-  }, [phone]);
+  useEffect(() => () => phone?.stop(), [phone]);
 
   const coreReady = useSyncExternalStore(coreBridge.subscribe, () => coreBridge.getState().status === 'ready');
   useEffect(() => {

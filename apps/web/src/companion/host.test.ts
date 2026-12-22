@@ -361,24 +361,24 @@ describe('peers', () => {
     expect(live()[0]).not.toBe(link);
   });
 
-  it('translates relay signals to link signals (per-device offer epochs) and back', async () => {
+  it('translates relay signals to link signals and back, keeping the attempt epoch', async () => {
     const { link } = await connected();
-    relay().push({ type: 'signal', from: 'd1', sdp: { type: 'offer', sdp: 'o1' } });
-    relay().push({ type: 'signal', from: 'd1', candidate: { candidate: 'c1', sdpMid: '0', sdpMLineIndex: 0 } });
-    relay().push({ type: 'signal', from: 'd1', candidate: { candidate: 'c2' } });
-    relay().push({ type: 'signal', from: 'd9', sdp: { type: 'offer', sdp: 'x' } });
-    relay().push({ type: 'signal', from: 'd1', sdp: { type: 'offer', sdp: 'o2' } });
+    relay().push({ type: 'signal', from: 'd1', epoch: 4, sdp: { type: 'offer', sdp: 'o1' } });
+    relay().push({ type: 'signal', from: 'd1', epoch: 4, candidate: { candidate: 'c1', sdpMid: '0', sdpMLineIndex: 0 } });
+    relay().push({ type: 'signal', from: 'd1', epoch: 4, candidate: { candidate: 'c2' } });
+    relay().push({ type: 'signal', from: 'd9', epoch: 4, sdp: { type: 'offer', sdp: 'x' } });
+    relay().push({ type: 'signal', from: 'd1', epoch: 5, sdp: { type: 'offer', sdp: 'o2' } });
     expect(link.signals).toEqual([
-      { kind: 'offer', epoch: 1, sdp: 'o1' },
-      { kind: 'candidate', epoch: 1, candidate: 'c1', sdpMid: '0', sdpMLineIndex: 0 },
-      { kind: 'candidate', epoch: 1, candidate: 'c2', sdpMid: null, sdpMLineIndex: null },
-      { kind: 'offer', epoch: 2, sdp: 'o2' },
+      { kind: 'offer', epoch: 4, sdp: 'o1' },
+      { kind: 'candidate', epoch: 4, candidate: 'c1', sdpMid: '0', sdpMLineIndex: 0 },
+      { kind: 'candidate', epoch: 4, candidate: 'c2', sdpMid: null, sdpMLineIndex: null },
+      { kind: 'offer', epoch: 5, sdp: 'o2' },
     ]);
-    link.opts.signal.send({ kind: 'answer', epoch: 2, sdp: 'a2' });
-    link.opts.signal.send({ kind: 'candidate', epoch: 2, candidate: 'c3', sdpMid: null, sdpMLineIndex: 0 });
+    link.opts.signal.send({ kind: 'answer', epoch: 5, sdp: 'a2' });
+    link.opts.signal.send({ kind: 'candidate', epoch: 5, candidate: 'c3', sdpMid: null, sdpMLineIndex: 0 });
     expect(relay().sent).toEqual([
-      { type: 'signal', to: 'd1', sdp: { type: 'answer', sdp: 'a2' } },
-      { type: 'signal', to: 'd1', candidate: { candidate: 'c3', sdpMid: null, sdpMLineIndex: 0 } },
+      { type: 'signal', to: 'd1', epoch: 5, sdp: { type: 'answer', sdp: 'a2' } },
+      { type: 'signal', to: 'd1', epoch: 5, candidate: { candidate: 'c3', sdpMid: null, sdpMLineIndex: 0 } },
     ]);
   });
 
@@ -392,8 +392,9 @@ describe('peers', () => {
     const { host, link } = await connected();
     host.disconnect('d1');
     expect(link.closed).toBe(true);
-    expect(host.status.state).toBe('waiting');
+    expect(host.status).toEqual({ state: 'disconnected', peers: [] }); // still online, but ignored
     relay().push({ type: 'peer', deviceId: 'd1', state: 'offline' });
+    expect(host.status.state).toBe('waiting');
     relay().push({ type: 'peer', deviceId: 'd1', state: 'online' });
     expect(live()).toEqual([]);
   });

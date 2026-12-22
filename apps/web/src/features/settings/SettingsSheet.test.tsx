@@ -10,7 +10,7 @@ function fakeHost(initial: HostStatus) {
     status = s;
     subs.forEach((f) => f());
   };
-  const disconnect = vi.fn(() => set({ state: 'waiting', peers: [] }));
+  const disconnect = vi.fn(() => set({ state: 'disconnected', peers: [] }));
   const host = { get status() { return status; }, subscribe: (cb: () => void) => (subs.add(cb), () => void subs.delete(cb)), disconnect } as unknown as CompanionHost;
   return { host, set: (s: HostStatus) => act(() => set(s)), disconnect };
 }
@@ -25,7 +25,8 @@ describe('Settings Phone row (ADR 0021)', () => {
   });
 
   it.each([
-    ['other-tab', 'Connected in another tab'],
+    ['other-tab', 'In use by another tab'],
+    ['disconnected', 'Disconnected. Reload to reconnect.'],
     ['waiting', 'Waiting for your phone'],
     ['replaced', 'Replaced by another tab'],
   ] as const)('%s: says "%s", no action', (state, text) => {
@@ -44,7 +45,7 @@ describe('Settings Phone row (ADR 0021)', () => {
     fireEvent.click(b);
     expect(f.disconnect).toHaveBeenCalledWith('d1');
     expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
-    expect(screen.getByRole('status').textContent).toBe('Waiting for your phone');
+    expect(screen.getByRole('status').textContent).toBe('Disconnected. Reload to reconnect.');
     expect(document.activeElement).toBe(screen.getByRole('status'));
   });
 

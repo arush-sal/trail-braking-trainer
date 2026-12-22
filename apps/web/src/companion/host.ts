@@ -10,7 +10,8 @@
 import type { Command, DispatchResult } from '../controls/dispatcher';
 import { COMMANDS } from '../controls/dispatcher';
 import type { RunnerSnapshot, SessionRunner } from '../features/session/sessionRunner';
-import { BACKOFF_MS, createLink, type Link, type LinkOptions, type SignalMsg, type UnknownOp } from './link';
+import { BACKOFF_MS, createLink, type Link, type LinkOptions, type UnknownOp } from './link';
+import { fromRelay, toRelay } from './relaySignal';
 import { PROTOCOL, type PhoneMessage, type SnapshotMsg } from './protocol';
 
 export const LOCK = 'tbt.companion.host';
@@ -25,8 +26,8 @@ export const RELAY_BACKOFF_MS = [...BACKOFF_MS, 30_000, 60_000];
 const REPLACED = 4001;
 const REVOKED = 4003;
 
-export type HostState = 'idle' | 'other-tab' | 'waiting' | 'connected' | 'replaced' | 'error';
-/** peers: the open links (connected only). */
+export type HostState = 'idle' | 'other-tab' | 'waiting' | 'connected' | 'disconnected' | 'replaced' | 'error';
+/** peers: the open links (connected only). disconnected: the user cut off a phone that is still online. */
 export type HostStatus = { readonly state: HostState; readonly peers: readonly { deviceId: string; lanVerified: boolean }[] };
 
 type Socket = Pick<WebSocket, 'send' | 'close' | 'onopen' | 'onmessage' | 'onclose'>;
@@ -57,15 +58,9 @@ export type HostDeps = {
   timers?: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout' | 'setInterval' | 'clearInterval'>;
 };
 
-type Peer = { link: Link<'browser'>; signal: Set<(m: unknown) => void>; epoch: number; sent: { ready?: string; snapshot?: string } };
-type Relayed = { type?: unknown; deviceId?: unknown; from?: unknown; state?: unknown; sdp?: unknown; candidate?: unknown };
+type Peer = { link: Link<'browser'>; signal: Set<(m: unknown) => void>; sent: { ready?: string; snapshot?: string } };
+type Relayed = { type?: unknown; deviceId?: unknown; from?: unknown; state?: unknown };
 const NO_RUNNER: RunnerSnapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
-
-/** The relay carries no epoch: an outgoing link signal becomes a relay `signal` addressed to the device. */
-const toRelay = (to: string, m: SignalMsg) =>
-  m.kind === 'candidate'
-    ? { type: 'signal', to, candidate: { candidate: m.candidate, sdpMid: m.sdpMid, sdpMLineIndex: m.sdpMLineIndex } }
-    : { type: 'signal', to, sdp: { type: m.kind, sdp: m.sdp } };
 
 export function createCompanionHost(d: HostDeps) {
   const now = d.now ?? Date.now;
@@ -95,7 +90,8 @@ export function createCompanionHost(d: HostDeps) {
 
   function update() {
     const open = mode === 'running' ? [...peers].filter(([, p]) => p.link.state === 'open').map(([deviceId, p]) => ({ deviceId, lanVerified: p.link.lanVerified })) : [];
-    const next: HostStatus = { state: mode !== 'running' ? mode : open.length ? 'connected' : 'waiting', peers: open };
+    const cut = [...online].some((id) => ignored.has(id));
+    const next: HostStatus = { state: mode !== 'running' ? mode : open.length ? 'connected' : cut ? 'disconnected' : 'waiting', peers: open };
     if (JSON.stringify(next) === JSON.stringify(status)) return;
     status = next;
     subs.forEach((f) => f());
@@ -233,13 +229,8 @@ export function createCompanionHost(d: HostDeps) {
     }
   }
 
-  /** Relay -> link signal. Offers number the phone's attempts; candidates belong to the latest offer (the relay keeps order). */
   function deliver(p: Peer, m: Relayed) {
-    const sdp = m.sdp as { type?: unknown; sdp?: unknown } | undefined;
-    const c = m.candidate as { candidate?: unknown; sdpMid?: unknown; sdpMLineIndex?: unknown } | undefined;
-    let s: unknown = null;
-    if (sdp && typeof sdp === 'object') s = { kind: sdp.type, epoch: sdp.type === 'offer' ? ++p.epoch : p.epoch, sdp: sdp.sdp };
-    else if (c && typeof c === 'object') s = { kind: 'candidate', epoch: p.epoch, candidate: c.candidate, sdpMid: c.sdpMid ?? null, sdpMLineIndex: c.sdpMLineIndex ?? null };
+    const s = fromRelay(m);
     if (s) p.signal.forEach((f) => f(s)); // the link validates it
   }
 
@@ -285,14 +276,14 @@ export function createCompanionHost(d: HostDeps) {
       role: 'browser',
       appVersion: d.appVersion,
       signal: {
-        send: (m) => ws?.send(JSON.stringify(toRelay(id, m))),
+        send: (m) => ws?.send(JSON.stringify(toRelay(m, id))),
         onMessage: (cb) => {
           signal.add(cb);
           return () => void signal.delete(cb);
         },
       },
     });
-    const p: Peer = { link, signal, epoch: 0, sent: {} };
+    const p: Peer = { link, signal, sent: {} };
     peers.set(id, p);
     link.onMessage((m) => fromPhone(p, m));
     link.onState((s) => {

@@ -242,18 +242,18 @@ describe('GET /api/relay -> relay Durable Object', () => {
     const [b1, d1] = await pair(a);
     const [b2, d2] = await pair(a, 's2', 'd2');
 
-    d2.send({ type: 'signal', sdp: offer });
-    expect(await b2.next()).toEqual({ type: 'signal', from: a.id('d2'), sdp: offer });
-    d1.send({ type: 'signal', candidate: cand });
+    d2.send({ type: 'signal', epoch: 1, sdp: offer });
+    expect(await b2.next()).toEqual({ type: 'signal', epoch: 1, from: a.id('d2'), sdp: offer });
+    d1.send({ type: 'signal', epoch: 1, candidate: cand });
     // b1's first message: d2's signal, delivered before d1 sent, never reached it.
-    expect(await b1.next()).toEqual({ type: 'signal', from: a.id('d1'), candidate: cand });
+    expect(await b1.next()).toEqual({ type: 'signal', epoch: 1, from: a.id('d1'), candidate: cand });
 
     // Nor can b1 address b2's phone.
-    b1.send({ type: 'signal', to: a.id('d2'), sdp: answer });
-    b1.send({ type: 'signal', to: a.id('d1'), sdp: answer });
-    expect(await d1.next()).toEqual({ type: 'signal', sdp: answer });
-    b2.send({ type: 'signal', to: a.id('d2'), candidate: cand });
-    expect(await d2.next()).toEqual({ type: 'signal', candidate: cand });
+    b1.send({ type: 'signal', epoch: 1, to: a.id('d2'), sdp: answer });
+    b1.send({ type: 'signal', epoch: 1, to: a.id('d1'), sdp: answer });
+    expect(await d1.next()).toEqual({ type: 'signal', epoch: 1, sdp: answer });
+    b2.send({ type: 'signal', epoch: 1, to: a.id('d2'), candidate: cand });
+    expect(await d2.next()).toEqual({ type: 'signal', epoch: 1, candidate: cand });
   });
 
   it('a device revoke closes the phone with 4003 and refuses its next upgrade with 403', async () => {

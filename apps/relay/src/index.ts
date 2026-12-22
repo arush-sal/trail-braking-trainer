@@ -24,7 +24,7 @@ interface Identity {
   gone?: true;
 }
 type Revoke = { deviceId: string } | { browserId: string } | { webSessionId: string } | { all: true };
-type Payload = { sdp: unknown } | { candidate: unknown };
+type Payload = { epoch: number } & ({ sdp: unknown } | { candidate: unknown });
 type Live = [WebSocket, Identity];
 
 const status = (code: number) => new Response(null, { status: code });
@@ -42,6 +42,9 @@ const isCandidate = (v: unknown) =>
   optional(v.usernameFragment, 'string') &&
   (v.sdpMLineIndex == null || (Number.isInteger(v.sdpMLineIndex) && (v.sdpMLineIndex as number) >= 0));
 
+/** epoch: the phone's connection attempt, forwarded unchanged so both ends drop signals of an old attempt. */
+const isEpoch = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 1e9;
+
 /** A valid `signal` for this role, or undefined (=> close 1008). Unknown fields are rejected. */
 function parseSignal(raw: string, role: Role): { to?: string; payload: Payload } | undefined {
   let m: unknown;
@@ -50,12 +53,13 @@ function parseSignal(raw: string, role: Role): { to?: string; payload: Payload }
   } catch {
     return undefined;
   }
-  if (!isObj(m) || m.type !== 'signal' || !only(m, ['type', 'to', 'sdp', 'candidate'])) return undefined;
+  if (!isObj(m) || m.type !== 'signal' || !only(m, ['type', 'to', 'epoch', 'sdp', 'candidate']) || !isEpoch(m.epoch)) return undefined;
   if (role === 'browser' ? typeof m.to !== 'string' : 'to' in m) return undefined;
   const to = m.to as string | undefined;
+  const { epoch } = m;
   if ('sdp' in m === 'candidate' in m) return undefined;
-  if ('sdp' in m) return isSdp(m.sdp) ? { to, payload: { sdp: m.sdp } } : undefined;
-  return isCandidate(m.candidate) ? { to, payload: { candidate: m.candidate } } : undefined;
+  if ('sdp' in m) return isSdp(m.sdp) ? { to, payload: { epoch, sdp: m.sdp } } : undefined;
+  return isCandidate(m.candidate) ? { to, payload: { epoch, candidate: m.candidate } } : undefined;
 }
 
 async function parseRevoke(req: Request): Promise<Revoke | undefined> {

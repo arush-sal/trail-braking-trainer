@@ -206,14 +206,14 @@ describe('routing', () => {
     const [a, pA] = await pair(u, 'bA', 'dA');
     const [b, pB] = await pair(u, 'bB', 'dB');
 
-    pA.send({ type: 'signal', sdp: offer });
-    expect(await a.next()).toEqual({ type: 'signal', from: 'dA', sdp: offer });
+    pA.send({ type: 'signal', epoch: 1, sdp: offer });
+    expect(await a.next()).toEqual({ type: 'signal', epoch: 1, from: 'dA', sdp: offer });
 
-    pB.send({ type: 'signal', candidate: cand });
-    expect(await b.next()).toEqual({ type: 'signal', from: 'dB', candidate: cand });
+    pB.send({ type: 'signal', epoch: 1, candidate: cand });
+    expect(await b.next()).toEqual({ type: 'signal', epoch: 1, from: 'dB', candidate: cand });
 
-    a.send({ type: 'signal', to: 'dA', sdp: answer });
-    expect(await pA.next()).toEqual({ type: 'signal', sdp: answer });
+    a.send({ type: 'signal', epoch: 1, to: 'dA', sdp: answer });
+    expect(await pA.next()).toEqual({ type: 'signal', epoch: 1, sdp: answer });
   });
 
   it("drops a browser's signal to another browser's device", async () => {
@@ -221,14 +221,14 @@ describe('routing', () => {
     const [a, pA] = await pair(u, 'bA', 'dA');
     const [b, pB] = await pair(u, 'bB', 'dB');
 
-    b.send({ type: 'signal', to: 'dA', sdp: answer });
-    b.send({ type: 'signal', to: 'dGone', candidate: { candidate: '' } });
-    b.send({ type: 'signal', to: 'dB', candidate: cand });
+    b.send({ type: 'signal', epoch: 1, to: 'dA', sdp: answer });
+    b.send({ type: 'signal', epoch: 1, to: 'dGone', candidate: { candidate: '' } });
+    b.send({ type: 'signal', epoch: 1, to: 'dB', candidate: cand });
     // pB receiving proves the relay processed b's earlier messages (one socket, in order).
-    expect(await pB.next()).toEqual({ type: 'signal', candidate: cand });
+    expect(await pB.next()).toEqual({ type: 'signal', epoch: 1, candidate: cand });
 
-    a.send({ type: 'signal', to: 'dA', candidate: cand });
-    expect(await pA.next()).toEqual({ type: 'signal', candidate: cand });
+    a.send({ type: 'signal', epoch: 1, to: 'dA', candidate: cand });
+    expect(await pA.next()).toEqual({ type: 'signal', epoch: 1, candidate: cand });
     expect(b.ws.readyState).toBe(WebSocket.OPEN);
   });
 
@@ -236,7 +236,7 @@ describe('routing', () => {
     const u = user();
     const p = await phone(u, 'd1', 'b1');
     expect(await p.next()).toEqual({ type: 'browser', state: 'offline' });
-    p.send({ type: 'signal', sdp: offer });
+    p.send({ type: 'signal', epoch: 1, sdp: offer });
     expect(await p.next()).toEqual({ type: 'browser', state: 'offline' });
   });
 
@@ -244,10 +244,10 @@ describe('routing', () => {
     const u = user();
     const [b, p] = await pair(u, 'b1', 'd1');
     const full = { candidate: 'c', sdpMid: null, sdpMLineIndex: null, usernameFragment: 'uf' };
-    p.send({ type: 'signal', candidate: full });
-    expect(await b.next()).toEqual({ type: 'signal', from: 'd1', candidate: full });
-    b.send({ type: 'signal', to: 'd1', candidate: { candidate: '' } });
-    expect(await p.next()).toEqual({ type: 'signal', candidate: { candidate: '' } });
+    p.send({ type: 'signal', epoch: 1, candidate: full });
+    expect(await b.next()).toEqual({ type: 'signal', epoch: 1, from: 'd1', candidate: full });
+    b.send({ type: 'signal', epoch: 1, to: 'd1', candidate: { candidate: '' } });
+    expect(await p.next()).toEqual({ type: 'signal', epoch: 1, candidate: { candidate: '' } });
   });
 });
 
@@ -259,8 +259,8 @@ describe('one socket per browser and per device', () => {
     expect(await b1.closed).toEqual({ code: 4001, reason: 'replaced' });
     expect(await b2.next()).toEqual({ type: 'peer', deviceId: 'd1', state: 'online' });
     expect(await p.next()).toEqual({ type: 'browser', state: 'online' });
-    p.send({ type: 'signal', sdp: offer });
-    expect(await b2.next()).toEqual({ type: 'signal', from: 'd1', sdp: offer });
+    p.send({ type: 'signal', epoch: 1, sdp: offer });
+    expect(await b2.next()).toEqual({ type: 'signal', epoch: 1, from: 'd1', sdp: offer });
   });
 
   it('closes the older phone socket with 4001 replaced and does not report it offline', async () => {
@@ -270,34 +270,38 @@ describe('one socket per browser and per device', () => {
     expect(await p1.closed).toEqual({ code: 4001, reason: 'replaced' });
     expect(await p2.next()).toEqual({ type: 'browser', state: 'online' });
     expect(await b.next()).toEqual({ type: 'peer', deviceId: 'd1', state: 'online' });
-    p2.send({ type: 'signal', sdp: offer });
-    expect(await b.next()).toEqual({ type: 'signal', from: 'd1', sdp: offer });
+    p2.send({ type: 'signal', epoch: 1, sdp: offer });
+    expect(await b.next()).toEqual({ type: 'signal', epoch: 1, from: 'd1', sdp: offer });
   });
 });
 
 describe('message policy (close 1008)', () => {
   const big = 'x'.repeat(16 * 1024);
   it.each([
-    ['phone', 'over 16 KB', { type: 'signal', sdp: { type: 'offer', sdp: big } }],
+    ['phone', 'over 16 KB', { type: 'signal', epoch: 1, sdp: { type: 'offer', sdp: big } }],
     ['phone', 'not JSON', '{nope'],
     ['phone', 'binary', Buffer.from('{"type":"signal"}')],
     ['phone', 'a JSON array', '[]'],
     ['phone', 'an unknown type', { type: 'hello' }],
-    ['phone', 'an unknown field', { type: 'signal', sdp: offer, extra: 1 }],
-    ['phone', 'a spoofed from', { type: 'signal', from: 'd2', sdp: offer }],
-    ['phone', 'a to field', { type: 'signal', to: 'd1', sdp: offer }],
-    ['phone', 'neither sdp nor candidate', { type: 'signal' }],
-    ['phone', 'both sdp and candidate', { type: 'signal', sdp: offer, candidate: cand }],
-    ['phone', 'a bad sdp type', { type: 'signal', sdp: { type: 'pranswer', sdp: '' } }],
-    ['phone', 'an sdp with extra fields', { type: 'signal', sdp: { ...offer, x: 1 } }],
-    ['phone', 'a non-string sdp', { type: 'signal', sdp: { type: 'offer', sdp: 1 } }],
-    ['phone', 'a candidate with extra fields', { type: 'signal', candidate: { ...cand, x: 1 } }],
-    ['phone', 'a candidate without candidate', { type: 'signal', candidate: { sdpMid: '0' } }],
-    ['phone', 'a bad sdpMLineIndex', { type: 'signal', candidate: { candidate: 'c', sdpMLineIndex: -1 } }],
-    ['phone', 'a bad sdpMid', { type: 'signal', candidate: { candidate: 'c', sdpMid: 0 } }],
-    ['phone', 'a bad usernameFragment', { type: 'signal', candidate: { candidate: 'c', usernameFragment: 1 } }],
-    ['browser', 'a signal without to', { type: 'signal', sdp: answer }],
-    ['browser', 'a non-string to', { type: 'signal', to: 1, sdp: answer }],
+    ['phone', 'an unknown field', { type: 'signal', epoch: 1, sdp: offer, extra: 1 }],
+    ['phone', 'no epoch', { type: 'signal', sdp: offer }],
+    ['phone', 'a negative epoch', { type: 'signal', epoch: -1, sdp: offer }],
+    ['phone', 'a fractional epoch', { type: 'signal', epoch: 1.5, sdp: offer }],
+    ['browser', 'an epoch past the cap', { type: 'signal', epoch: 1e9 + 1, to: 'd1', sdp: answer }],
+    ['phone', 'a spoofed from', { type: 'signal', epoch: 1, from: 'd2', sdp: offer }],
+    ['phone', 'a to field', { type: 'signal', epoch: 1, to: 'd1', sdp: offer }],
+    ['phone', 'neither sdp nor candidate', { type: 'signal', epoch: 1 }],
+    ['phone', 'both sdp and candidate', { type: 'signal', epoch: 1, sdp: offer, candidate: cand }],
+    ['phone', 'a bad sdp type', { type: 'signal', epoch: 1, sdp: { type: 'pranswer', sdp: '' } }],
+    ['phone', 'an sdp with extra fields', { type: 'signal', epoch: 1, sdp: { ...offer, x: 1 } }],
+    ['phone', 'a non-string sdp', { type: 'signal', epoch: 1, sdp: { type: 'offer', sdp: 1 } }],
+    ['phone', 'a candidate with extra fields', { type: 'signal', epoch: 1, candidate: { ...cand, x: 1 } }],
+    ['phone', 'a candidate without candidate', { type: 'signal', epoch: 1, candidate: { sdpMid: '0' } }],
+    ['phone', 'a bad sdpMLineIndex', { type: 'signal', epoch: 1, candidate: { candidate: 'c', sdpMLineIndex: -1 } }],
+    ['phone', 'a bad sdpMid', { type: 'signal', epoch: 1, candidate: { candidate: 'c', sdpMid: 0 } }],
+    ['phone', 'a bad usernameFragment', { type: 'signal', epoch: 1, candidate: { candidate: 'c', usernameFragment: 1 } }],
+    ['browser', 'a signal without to', { type: 'signal', epoch: 1, sdp: answer }],
+    ['browser', 'a non-string to', { type: 'signal', epoch: 1, to: 1, sdp: answer }],
     ['browser', 'an unknown type', { type: 'peer', deviceId: 'd1', state: 'online' }],
   ] as const)('%s sending %s', async (role, _name, msg) => {
     const u = user();
@@ -313,15 +317,15 @@ describe('message policy (close 1008)', () => {
   it('allows 50 messages per 10 s and closes on the 51st', async () => {
     const u = user();
     const [b, p] = await pair(u, 'b1', 'd1');
-    const toNobody = { type: 'signal', to: 'nobody', candidate: cand };
+    const toNobody = { type: 'signal', epoch: 1, to: 'nobody', candidate: cand };
     for (let i = 0; i < 49; i++) b.send(toNobody);
-    b.send({ type: 'signal', to: 'd1', candidate: cand });
-    expect(await p.next()).toEqual({ type: 'signal', candidate: cand });
+    b.send({ type: 'signal', epoch: 1, to: 'd1', candidate: cand });
+    expect(await p.next()).toEqual({ type: 'signal', epoch: 1, candidate: cand });
 
     await skew(u, 10_001);
     for (let i = 0; i < 49; i++) b.send(toNobody);
-    b.send({ type: 'signal', to: 'd1', sdp: answer });
-    expect(await p.next()).toEqual({ type: 'signal', sdp: answer });
+    b.send({ type: 'signal', epoch: 1, to: 'd1', sdp: answer });
+    expect(await p.next()).toEqual({ type: 'signal', epoch: 1, sdp: answer });
 
     b.send(toNobody);
     expect((await b.closed).code).toBe(1008);
@@ -382,8 +386,8 @@ describe('revoke', () => {
     expect(await a.closed).toEqual({ code: 4003, reason: 'revoked' });
     expect(await pA.closed).toEqual({ code: 4003, reason: 'revoked' });
 
-    pB.send({ type: 'signal', sdp: offer });
-    expect(await b.next()).toEqual({ type: 'signal', from: 'dB', sdp: offer });
+    pB.send({ type: 'signal', epoch: 1, sdp: offer });
+    expect(await b.next()).toEqual({ type: 'signal', epoch: 1, from: 'dB', sdp: offer });
 
     await expect(browser(u, 'bA', 's-new')).rejects.toThrow('HTTP 403');
     await expect(phone(u, 'dNew', 'bA')).rejects.toThrow('HTTP 403');
@@ -435,13 +439,13 @@ describe('hibernation', () => {
     await mf.unsafeEvictDurableObject(SCRIPT, 'Relay', { name: u, webSockets: 'hibernate' });
     expect(await instance()).not.toBe(before);
 
-    pA.send({ type: 'signal', sdp: offer });
-    expect(await a.next()).toEqual({ type: 'signal', from: 'dA', sdp: offer });
-    b.send({ type: 'signal', to: 'dA', sdp: answer });
-    b.send({ type: 'signal', to: 'dB', candidate: cand });
-    expect(await pB.next()).toEqual({ type: 'signal', candidate: cand });
-    a.send({ type: 'signal', to: 'dA', candidate: cand });
-    expect(await pA.next()).toEqual({ type: 'signal', candidate: cand });
+    pA.send({ type: 'signal', epoch: 1, sdp: offer });
+    expect(await a.next()).toEqual({ type: 'signal', epoch: 1, from: 'dA', sdp: offer });
+    b.send({ type: 'signal', epoch: 1, to: 'dA', sdp: answer });
+    b.send({ type: 'signal', epoch: 1, to: 'dB', candidate: cand });
+    expect(await pB.next()).toEqual({ type: 'signal', epoch: 1, candidate: cand });
+    a.send({ type: 'signal', epoch: 1, to: 'dA', candidate: cand });
+    expect(await pA.next()).toEqual({ type: 'signal', epoch: 1, candidate: cand });
 
     await revoke(u, { deviceId: 'dB' });
     expect(await pB.closed).toEqual({ code: 4003, reason: 'revoked' });
