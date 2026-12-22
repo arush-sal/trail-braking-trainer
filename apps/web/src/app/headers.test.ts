@@ -61,4 +61,10 @@ describe('_headers', () => {
     for (const p of ['/', '/index.html', '/version.json']) expect(rules.get(p)?.get('cache-control'), p).toBe('no-cache');
     expect(rules.has('/wasm/*')).toBe(false); // the bundle has no unhashed runtime/core any more
   });
+
+  it('caches the unhashed sharing files for a day', () => {
+    for (const f of ['/robots.txt', '/social-card.png', '/favicon.svg', '/favicon-32.png', '/apple-touch-icon.png']) {
+      expect(rules.get(f)?.get('cache-control'), f).toBe('public, max-age=86400');
+    }
+  });
 });
