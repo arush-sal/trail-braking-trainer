@@ -238,6 +238,41 @@ describe('pairing', () => {
     for (const b of bodies) expect(b).not.toContain(token);
   });
 
+  it('unpair from the phone deletes only that phone, tells the relay, and is 401 afterwards', async () => {
+    const pairOne = async (session = S1) => {
+      const { codeId, code } = await startCode(session);
+      const { token } = await claim(code);
+      expect((await browser('/api/pair/approve', { codeId }, session)).status).toBe(204);
+      return token;
+    };
+    const mine = await pairOne();
+    const other = await pairOne();
+    const { id } = (await t.db.prepare('SELECT id FROM devices WHERE token_hash = ?').bind(await sha256(mine)).first<{ id: string }>())!;
+    const sent: unknown[] = [];
+    const RELAY = { idFromName: (n: string) => n, get: (user: string) => ({ fetch: async (_u: string, i: RequestInit) => (sent.push([user, JSON.parse(String(i.body))]), new Response(null, { status: 204 })) }) };
+    const env = { ...base, RELAY } as unknown as Env;
+    const unpair = (token: string) => phone('/api/pair/unpair', {}, { Authorization: `Bearer ${token}` }, env);
+    const r = await unpair(mine);
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({});
+    expect(sent).toEqual([['u1', { deviceId: id }]]);
+    expect(await authPhone(base as AccountEnv, mine)).toBeNull();
+    expect(await authPhone(base as AccountEnv, other)).not.toBeNull();
+    expect((await unpair(mine)).status).toBe(401);
+    expect((await phone('/api/pair/unpair', {}, {}, env)).status).toBe(401);
+    expect(sent).toHaveLength(1);
+    const RL_PAIR = { limit: async () => ({ success: false }) };
+    expect((await phone('/api/pair/unpair', {}, { Authorization: `Bearer ${other}` }, { ...base, RL_PAIR } as Env)).status).toBe(429);
+  });
+
+  it('unpair while waiting for Allow also ends the code, so the browser stops asking', async () => {
+    const { codeId, code } = await startCode();
+    const { token } = await claim(code);
+    expect((await phone('/api/pair/unpair', {}, { Authorization: `Bearer ${token}` })).status).toBe(200);
+    expect((await poll(codeId)).status).toBe(404);
+    expect((await browser('/api/pair/approve', { codeId })).status).toBe(404);
+  });
+
   it('is gated like every account route', async () => {
     const off = { ...base, ACCOUNTS_MODE: 'off' } as Env;
     expect((await phone('/api/pair/claim', { code: 'x', deviceName: 'P', tokenHash: 'h'.repeat(43) }, {}, off)).status).toBe(404);
