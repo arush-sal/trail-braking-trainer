@@ -131,9 +131,12 @@ function View({ state, session }: { state: State; session: Session }) {
         : <Screen title={state.step === 'scan' ? 'Scanning' : 'Checking the code'} art={<Trail live className="trail--lg" />} actions={state.step === 'claim' && <Button className="big" keycap="default" onClick={session.cancel}>Cancel</Button>} />;
     case 'permission':
       return (
-        <Screen title="Allow the local network" art={<Trail className="trail--lg" />} actions={retry('Retry')}>
-          <p className="lede">This app talks to your PC directly over your Wi-Fi, and Android asks you first.</p>
-          <p className="muted">No prompt? Open Android {APP_SETTINGS} &gt; Nearby devices.</p>
+        <Screen title="Let the app reach your PC" art={<Trail className="trail--lg" />} actions={state.denied
+          ? <><Button keycap="signal" className="big" onClick={session.openSettings}>Open Android settings</Button><Button keycap="default" className="big" onClick={session.retry}>Ask again</Button></>
+          : retry('Continue')}>
+          {state.denied
+            ? <p className="lede">Without this permission the app can't connect. Turn it on under Permissions &gt; Nearby devices.</p>
+            : <p className="lede">Android will ask about nearby devices. That means your PC, over your Wi-Fi, never your location.</p>}
         </Screen>
       );
     case 'connecting':

@@ -10,6 +10,7 @@ const fails = (code: string) => scanBarcode.mockRejectedValue(Object.assign(new 
 it('scans QR codes only and returns the text', async () => {
   scanBarcode.mockResolvedValue({ ScanResult: 'hello', format: 0 });
   expect(await scanQr()).toEqual({ text: 'hello' });
+  expect(scanBarcode.mock.calls[0]).toMatchObject([{ vibrateOnScan: false }]); // the app has no VIBRATE permission: true would crash it
   expect(scanBarcode.mock.calls[0]![0]).toMatchObject({ hint: 0 });
 });
 it('tells cancelled, no camera permission and other errors apart', async () => {

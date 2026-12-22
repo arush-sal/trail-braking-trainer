@@ -10,7 +10,7 @@ export async function scanQr(): Promise<Scan> {
       cancelButtonAccessibilityLabel: 'Cancel',
       torchButtonOnAccessibilityLabel: 'Torch on',
       torchButtonOffAccessibilityLabel: 'Torch off',
-      vibrateOnScan: true,
+      vibrateOnScan: false, // the app has no VIBRATE permission, so true would crash it
     });
     return { text: ScanResult };
   } catch (e) {

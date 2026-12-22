@@ -64,7 +64,7 @@ function setup(over: { token?: string | null; grant?: Grant; scan?: Scan; http?:
   let status = 200;
   let state = 'active';
   const http = vi.fn<SessionDeps['http']>(over.http ?? (async (o) => (o.url.endsWith('/claim') ? { status: 200, data: { confirm: '0427' } } : { status, data: { state } })));
-  const lan = { check: vi.fn(async () => ({ state: over.grant ?? ('granted' as Grant) })), request: vi.fn(async () => ({ state: over.grant ?? ('granted' as Grant) })) };
+  const lan = { check: vi.fn(async () => ({ state: over.grant ?? ('granted' as Grant) })), request: vi.fn(async () => ({ state: over.grant ?? ('granted' as Grant) })), openSettings: vi.fn(async () => undefined) };
   const store = {
     token: vi.fn(async () => saved.token),
     setToken: vi.fn(async (t: string) => void (saved.token = t)),
@@ -233,12 +233,16 @@ describe('pairing', () => {
 });
 
 describe('local network permission', () => {
-  it('is asked before any connection', async () => {
-    const t = setup({ grant: 'denied' });
+  it('is explained first, asked on a tap, and nothing connects before', async () => {
+    const t = setup({ grant: 'prompt' });
     await t.s.start();
-    expect(t.lan.request).toHaveBeenCalled();
-    expect(t.s.state).toEqual({ view: 'permission' });
+    expect(t.lan.request).not.toHaveBeenCalled(); // Android's own wording is alarming: say why first
+    expect(t.s.state).toEqual({ view: 'permission', denied: false });
     expect(FakeWS.all).toHaveLength(0);
+    t.lan.request.mockResolvedValue({ state: 'granted' });
+    t.s.retry();
+    await tick();
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
   });
   it('a granted permission is not asked again', async () => {
     const t = setup();
@@ -247,32 +251,26 @@ describe('local network permission', () => {
     expect(t.lan.request).not.toHaveBeenCalled();
     expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
   });
-  it('continues by itself after it was allowed in Android settings, without a second prompt', async () => {
-    const t = setup({ grant: 'denied' });
+  it('refused: says so, can ask again, opens Android settings, and continues by itself once allowed there', async () => {
+    const t = setup({ grant: 'prompt' });
     await t.s.start();
-    t.s.setActive(false);
-    t.s.setActive(true);
+    t.lan.request.mockResolvedValue({ state: 'denied' });
+    t.s.retry();
     await tick();
-    expect(t.lan.request).toHaveBeenCalledTimes(1);
-    expect(t.s.state).toEqual({ view: 'permission' });
+    expect(t.s.state).toEqual({ view: 'permission', denied: true });
+    t.s.openSettings();
+    expect(t.lan.openSettings).toHaveBeenCalled();
     t.lan.check.mockResolvedValue({ state: 'granted' });
     t.s.setActive(false);
     t.s.setActive(true);
     await tick();
+    expect(t.lan.request).toHaveBeenCalledTimes(1);
     expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
   });
   it('tries anyway when the permission cannot be read', async () => {
     const t = setup();
     t.lan.check.mockRejectedValue(new Error('not implemented'));
     await t.s.start();
-    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
-  });
-  it('Retry asks again', async () => {
-    const t = setup({ grant: 'denied' });
-    await t.s.start();
-    t.lan.request.mockResolvedValue({ state: 'granted' });
-    t.s.retry();
-    await tick();
     expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
   });
 });

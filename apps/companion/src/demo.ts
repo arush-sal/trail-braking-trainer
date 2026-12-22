@@ -21,7 +21,8 @@ export const DEMOS: Record<string, State> = {
   claiming: { view: 'pairing', step: 'claim' },
   confirm: { view: 'pairing', step: 'waiting', confirm: '0427', offline: false },
   'confirm-offline': { view: 'pairing', step: 'waiting', confirm: '0427', offline: true },
-  permission: { view: 'permission' },
+  permission: { view: 'permission', denied: false },
+  'permission-denied': { view: 'permission', denied: true },
   searching: { view: 'connecting', why: 'searching' },
   'pc-offline': { view: 'connecting', why: 'pc-offline' },
   unreachable: { view: 'connecting', why: 'unreachable' },
@@ -50,7 +51,7 @@ export function demoSession(name: string | null): Session | null {
   if (!state) return null;
   const none = () => undefined;
   return {
-    state, name: 'Pixel 7', subscribe: () => none, start: async () => undefined, scan: none, cancel: () => true, retry: none, setActive: none,
+    state, name: 'Pixel 7', subscribe: () => none, start: async () => undefined, scan: none, cancel: () => true, retry: none, openSettings: none, setActive: none,
     command: async () => 'Not available right now.', unpair: async () => false, rename: async (n) => n.trim() !== '',
   };
 }

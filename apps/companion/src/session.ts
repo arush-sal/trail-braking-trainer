@@ -30,8 +30,8 @@ export type State =
   | { view: 'unpaired'; problem?: Problem }
   | { view: 'pairing'; step: 'scan' | 'claim' }
   | { view: 'pairing'; step: 'waiting'; confirm: string; offline: boolean }
-  /** Android's local-network permission is missing. */
-  | { view: 'permission' }
+  /** Android's local-network permission is missing: not asked yet, or refused. */
+  | { view: 'permission'; denied: boolean }
   /** offline: this phone can't reach the site. pc-offline: the PC isn't there. unreachable: no LAN route. All keep trying. */
   | { view: 'connecting'; why: 'searching' | 'offline' | 'pc-offline' | 'unreachable' }
   | { view: 'connected'; ready: Ready; snapshot: SnapshotMsg }
@@ -126,15 +126,20 @@ export function createSession(d: SessionDeps) {
 
   // ---- connection ----
 
-  /** Local-network permission first, then the relay; the link follows once the PC is online. */
-  async function connect(ask = true) {
+  /**
+   * Local-network permission first, then the relay; the link follows once the PC is online. Android's own
+   * prompt is alarming ("determine the relative position of nearby devices"), so the app explains it first
+   * and asks only on a tap (ask).
+   */
+  async function connect(ask = false) {
     teardown();
     const r = run;
-    if (ask) set({ view: 'connecting', why: 'searching' });
+    if (state.view !== 'permission') set({ view: 'connecting', why: 'searching' });
     // Unreadable counts as granted: a missing permission then only shows as "can't reach".
-    const allowed = await d.localNetwork.check().then((g) => (g.state === 'granted' || !ask ? g : d.localNetwork.request())).then((g) => g.state === 'granted', () => true);
+    const grant = await (ask ? d.localNetwork.request() : d.localNetwork.check()).then((g) => g.state, () => 'granted' as const);
     if (r !== run) return;
-    if (!allowed) return set({ view: 'permission' });
+    if (grant !== 'granted') return set({ view: 'permission', denied: grant === 'denied' });
+    set({ view: 'connecting', why: 'searching' });
     relay = createRelay({
       url: `${SITE_ORIGIN.replace(/^http/, 'ws')}/api/relay`, token: token!, WebSocket: d.WebSocket,
       check: () => pairStatus(d.http, token!),
@@ -291,9 +296,11 @@ export function createSession(d: SessionDeps) {
     },
     retry() {
       if (state.view === 'unpaired' && attempt) void pair();
-      else if (state.view === 'permission' || state.view === 'replaced') void connect();
+      else if (state.view === 'permission') void connect(true);
+      else if (state.view === 'replaced') void connect();
       else kick();
     },
+    openSettings: () => void d.localNetwork.openSettings().catch(() => undefined),
 
     /** Resolves once the PC answered: null when it did it, otherwise why not, in plain words. */
     async command(cmd: Command): Promise<string | null> {
@@ -345,7 +352,7 @@ export function createSession(d: SessionDeps) {
       front = on;
       set(state); // screen on or off
       if (!on) return;
-      if (state.view === 'permission') return void connect(false); // maybe allowed in Android settings
+      if (state.view === 'permission') return void connect(); // maybe allowed in Android settings
       relay?.wake();
       if (relay?.browser === 'online' || link?.state === 'open') void checkLink();
     },

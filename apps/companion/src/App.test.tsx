@@ -17,7 +17,7 @@ function show(state: State) {
   const s = {
     state, name: 'Pixel 7',
     subscribe: (cb: () => void) => (subs.add(cb), () => void subs.delete(cb)),
-    start: vi.fn(async () => undefined), scan: vi.fn(), cancel: vi.fn(() => true), retry: vi.fn(), setActive: vi.fn(),
+    start: vi.fn(async () => undefined), scan: vi.fn(), cancel: vi.fn(() => true), retry: vi.fn(), openSettings: vi.fn(), setActive: vi.fn(),
     command: vi.fn<Session['command']>(async () => null), unpair: vi.fn(async () => true), rename: vi.fn(async (n: string) => n.trim() !== ''),
   };
   render(<App session={s} version="1.2.3" />);
@@ -107,11 +107,18 @@ describe('Connecting', () => {
     await press('Retry');
     expect(s.retry).toHaveBeenCalled();
   });
-  it('the missing local-network permission: why, where, Retry', async () => {
-    const s = show({ view: 'permission' });
+  it('the local-network permission: why, then Android asks; once refused, Android settings', async () => {
+    const s = show({ view: 'permission', denied: false });
+    expect(screen.getByText(/never your location/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open Android settings' })).toBeNull();
+    await press('Continue');
+    expect(s.retry).toHaveBeenCalledTimes(1);
+    s.go({ view: 'permission', denied: true });
     expect(screen.getByText(/Permissions > Nearby devices/)).toBeTruthy();
-    await press('Retry');
-    expect(s.retry).toHaveBeenCalled();
+    await press('Open Android settings');
+    expect(s.openSettings).toHaveBeenCalled();
+    await press('Ask again');
+    expect(s.retry).toHaveBeenCalledTimes(2);
   });
   it('replaced and incompatible say what to do', () => {
     const s = show({ view: 'replaced' });
@@ -291,7 +298,7 @@ it('every screen has one h1, a main landmark and named buttons', () => {
   const s = show({ view: 'unpaired' });
   const states: State[] = [
     { view: 'unpaired', problem: 'network' }, { view: 'pairing', step: 'claim' }, { view: 'pairing', step: 'waiting', confirm: '0427', offline: false },
-    { view: 'permission' }, { view: 'connecting', why: 'unreachable' }, { view: 'replaced' }, { view: 'incompatible', update: 'app' }, connected(), connected(idle()),
+    { view: 'permission', denied: true }, { view: 'connecting', why: 'unreachable' }, { view: 'replaced' }, { view: 'incompatible', update: 'app' }, connected(), connected(idle()),
   ];
   for (const st of states) {
     s.go(st);

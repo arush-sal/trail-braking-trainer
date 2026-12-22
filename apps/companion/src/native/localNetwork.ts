@@ -8,7 +8,9 @@ export interface LocalNetworkPlugin {
   check(): Promise<{ state: Grant }>;
   /** Shows the system prompt when Android still allows asking. */
   request(): Promise<{ state: Grant }>;
+  /** This app's page in Android's settings. */
+  openSettings(): Promise<void>;
 }
 
 const granted = async () => ({ state: 'granted' as const });
-export const LocalNetwork = registerPlugin<LocalNetworkPlugin>('LocalNetwork', { web: { check: granted, request: granted } });
+export const LocalNetwork = registerPlugin<LocalNetworkPlugin>('LocalNetwork', { web: { check: granted, request: granted, openSettings: async () => undefined } });
