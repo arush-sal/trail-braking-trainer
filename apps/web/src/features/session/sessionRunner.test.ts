@@ -290,6 +290,15 @@ describe('sessionRunner commands', () => {
     expect(u.texts()).toEqual(['Cannot start. No live input.']);
   });
 
+  it('phone commands (R-046) go through the same checks, sink and spoken rejects', () => {
+    const s = setup();
+    s.step([], active);
+    expect(s.runner.dispatcher.dispatch('resume', 'phone')).toEqual({ ok: false, reason: 'not-allowed' });
+    expect(s.texts()).toEqual(['Cannot resume now.']);
+    expect(s.runner.dispatcher.dispatch('skip', 'phone')).toEqual({ ok: true });
+    expect(s.commands.at(-1)).toBe('skipRound');
+  });
+
   it('a drill needing a channel the source lacks (GT7 steering) is refused aloud, naming the channel', () => {
     const s = setup({ startError: 'controls: steering: not available from the current source' });
     s.runner.configure({ name: 'x', config: { controls: ['brake', 'steering'] }, audioMode: 'dual' });

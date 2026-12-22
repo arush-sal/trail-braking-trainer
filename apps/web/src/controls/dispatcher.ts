@@ -1,6 +1,6 @@
 export const COMMANDS = ['start', 'pause', 'resume', 'complete', 'skip', 'stop', 'retry'] as const;
 export type Command = (typeof COMMANDS)[number];
-export type CommandSource = 'keyboard' | 'button' | 'voice' | 'ui';
+export type CommandSource = 'keyboard' | 'button' | 'voice' | 'ui' | 'phone';
 export type RejectReason = 'not-allowed' | 'duplicate' | 'sink-error';
 export type DispatchResult = { ok: true } | { ok: false; reason: RejectReason };
 
@@ -14,7 +14,7 @@ export type DispatcherOptions = {
   debounceMs?: number;
 };
 
-/** The single entry point for session commands from keyboard, buttons, voice and UI. */
+/** The single entry point for session commands from keyboard, buttons, voice, UI and the companion phone (R-046). */
 export function createDispatcher(o: DispatcherOptions) {
   const now = o.now ?? (() => performance.now());
   const debounceMs = o.debounceMs ?? 300;
