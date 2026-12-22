@@ -23,8 +23,8 @@ Status: wired into the release pipeline (`deploy/cloudflare.config.ts`, `scripts
 - One database. Production data changes only after approval (owner decision, 2026-12-22, ADR 0010):
   the preview job uploads the version and changes nothing else. The approved job verifies the signed release
   again and runs `deploy.sh --promote`: relay, migrations, cron, the public `workers.dev` route off,
-  then traffic to the exact previewed version. Each step is confirmed before the next, and an error
-  says what was already changed.
+  then traffic to the exact previewed version. Each step is confirmed before the next. An error
+  says what may have changed, and which version Cloudflare reports as live.
 - The approved job refuses when `ACCOUNTS_MODE` differs between the preview and production.
 - A preview version is bound to the production database but can never query it: account routes answer
   only on `SITE_ORIGIN`. `gate.test.ts` checks every route with a database that fails on any use.
@@ -58,6 +58,8 @@ Status: wired into the release pipeline (`deploy/cloudflare.config.ts`, `scripts
   - No new phone can pair, and live phone links end within the relay's lease (10 minutes, ADR 0021).
   - The daily clean-up keeps running. Account deletion is off too, so handle requests sent to
     `tbt-admin@aru.sh` by hand.
+- **Rollback never touches the relay Worker** once releases have one. If an older release needs its own relay,
+  run `scripts/deploy.sh --relay` with that release's bundle first.
 - **More than accounts is broken:** roll back to v0.2.1. The account data stays in the database, but
   people can no longer reach the page that deletes it, so handle requests sent to `tbt-admin@aru.sh` by
   hand. The cron is cleared, so **retention stops** until a release with accounts is back.

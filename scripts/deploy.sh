@@ -56,11 +56,15 @@ bundle() { # dir -> sets site (absolute dir) and kind (worker | assets); exits u
     exit 2
   fi
   site="$(cd "$d" && pwd)"
+  # Checked once here: later reads (which secrets, is there a database) must not mistake an error for "none".
+  [[ $kind != worker ]] || config -e '.env | type == "object"' >/dev/null 2>&1 || die "unreadable Worker config in $d"
 }
-config() { jq -r "$1" "$site/.cloudflare/output/v1/workers/default/worker.config.json"; } # jq filter over the bundle's Worker config
+config() { jq -r "$@" "$site/.cloudflare/output/v1/workers/default/worker.config.json"; } # jq filter over the bundle's Worker config
 secrets_file() { # -> secrets: a 0600 JSON file (mktemp) with the values this bundle declares, from the environment
   local k names
-  mapfile -t names < <(config '.env | to_entries[] | select(.value.type == "secret") | .key')
+  names="$(config '.env | to_entries[] | select(.value.type == "secret") | .key')" && [[ -n $names ]] ||
+    die "the bundle's Worker declares no secrets"
+  mapfile -t names <<<"$names"
   for k in "${names[@]}"; do
     [[ -n ${!k:-} ]] || die "$k not set"
     [[ $k != ACCOUNTS_MODE || ${!k} =~ ^(off|hidden|on)$ ]] || die "ACCOUNTS_MODE must be off, hidden or on"
@@ -145,16 +149,23 @@ if [[ $mode == promote ]]; then
   if has DB; then
     cfapi "d1/database/$(config .env.DB.id)" >/dev/null || die "cannot reach the accounts database (the token needs Account > D1 > D1 Edit); nothing changed"
   fi
-  old="the site still runs the previous version"
-  if has RELAY; then deploy_relay || die "stopped at the relay: the site and the database are unchanged"; fi
-  if has DB; then migrate || die "stopped at the database: some database migrations may be applied; $old"; fi
-  set_cron || die "stopped at the retention cron: production does not have the cron this release needs; $old"
-  cfsend POST "workers/scripts/$worker/subdomain" '{"enabled":false,"previews_enabled":true}' >/dev/null
+  live() { cfapi "workers/scripts/$worker/deployments" | jq -er '.deployments[0].versions | if length == 1 then .[0].version_id else "a split of \(length)" end'; }
+  traffic() { # -> which version visitors get, read from Cloudflare (a retry may find this one already live)
+    local v
+    if ! v="$(live)"; then echo "could not read which version is live"
+    elif [[ $v == "$id" ]]; then echo "v$version is already live"
+    else echo "the site still runs version $v"; fi
+  }
+  if has RELAY; then deploy_relay || die "stopped at the relay: the database is unchanged; $(traffic)"; fi
+  if has DB; then migrate || die "stopped at the database: some database migrations may be applied; $(traffic)"; fi
+  set_cron || die "stopped at the retention cron: production does not have the cron this release needs; $(traffic)"
+  cfsend POST "workers/scripts/$worker/subdomain" '{"enabled":false,"previews_enabled":true}' >/dev/null || die "could not turn workers.dev off; $(traffic)"
   subdomain_ok "$(cfapi "workers/scripts/$worker/subdomain")" ||
     { echo "deploy.sh: workers.dev route of $worker is still on (or previews off); refusing to promote" >&2; exit 1; }
   cd "$root/deploy/assets-only" # an API call: no Worker config needs loading
   "$cf" workers deployments create --worker "$worker" --strategy percentage \
-    --versions "[{\"version_id\":\"$id\",\"percentage\":100}]" || die "routing traffic failed: the site still runs the previous version"
+    --versions "[{\"version_id\":\"$id\",\"percentage\":100}]" || echo "deploy.sh: cf reported an error, checking which version is live" >&2
+  [[ "$(live)" == "$id" ]] || die "routing traffic failed: $(traffic)"
   check_cron || die "v$version is live, but its retention cron is missing: run this job again"
   exit
 fi

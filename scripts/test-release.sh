@@ -273,6 +273,7 @@ case " $* " in
     echo "Worker Version ID: 0123abcd-0000-4000-8000-000000000000"
     echo "Version Preview URL: https://0123abcd-trail-braking-trainer.sub.workers.dev"
     echo "Version Preview Alias URL: https://v9-8-7-trail-braking-trainer.sub.workers.dev" ;;
+  *" deployments create "*) echo 0123abcd-0000-4000-8000-000000000000 >"$STUB_DIR/live" ;;
   *" migrations list "*) echo "${STUB_PENDING:-[]}" ;;
 esac
 STUB
@@ -300,6 +301,7 @@ case "$method $path" in
   "GET $m-relay/subdomain") r "{\"enabled\":false,\"previews_enabled\":${STUB_RELAY_PUBLIC:-false}}" ;;
   "GET d1/database/"*) r '{"name":"accounts"}' ;;
   "PUT $m/schedules") echo "$data" >"$STUB_DIR/crons"; r '{}' ;;
+  "GET $m/deployments") r "{\"deployments\":[{\"versions\":[{\"version_id\":\"${STUB_LIVE:-$(cat "$STUB_DIR/live")}\",\"percentage\":100}]}]}" ;;
   "GET $m/schedules") if [[ -n ${STUB_NO_CRON:-} ]]; then r '{"schedules":[]}'; else r "{\"schedules\":$(cat "$STUB_DIR/crons")}"; fi ;;
   *) echo "unexpected $method $path" >&2; exit 22 ;;
 esac
@@ -308,11 +310,12 @@ chmod +x "$tmp/cf-stub" "$tmp/bin/curl"
 export STUB_DIR="$tmp/stub"
 seq="$STUB_DIR/seq"
 VID=0123abcd-0000-4000-8000-000000000000
+OLD=99999999-0000-4000-8000-000000000000 # the version production runs before a promote
 DB=0a1b2c3d-0000-4000-8000-000000000001
 M=workers/scripts/trail-braking-trainer
 run() { # [VAR=value...] deploy.sh args... -> out, rc; fresh logs, and a cron already set in production
   local env=(); while [[ ${1:-} == *=* && ${1:-} != --* ]]; do env+=("$1"); shift; done
-  rm -rf "$STUB_DIR" && mkdir -p "$STUB_DIR" && echo '[{"cron":"9 9 * * *"}]' >"$STUB_DIR/crons" && : >"$seq"
+  rm -rf "$STUB_DIR" && mkdir -p "$STUB_DIR" && echo '[{"cron":"9 9 * * *"}]' >"$STUB_DIR/crons" && echo "$OLD" >"$STUB_DIR/live" && : >"$seq"
   rc=0; out="$(env "${unset_secrets[@]}" "${creds[@]}" "${secrets[@]}" "${accounts[@]}" PATH="$tmp/bin:$PATH" CF_BIN="$tmp/cf-stub" "${env[@]}" "$root/scripts/deploy.sh" "$@" 2>&1)" || rc=$?
 }
 passes() { ((rc == 0)) && ok "$1" || bad "$1 (rc $rc): $out | $(tr '\n' ';' <"$seq")"; }
@@ -356,6 +359,7 @@ $CRON
 api POST $M/subdomain {\"enabled\":false,\"previews_enabled\":true}
 api GET $M/subdomain
 cf@tool workers deployments create --worker trail-braking-trainer --strategy percentage --versions [{\"version_id\":\"$VID\",\"percentage\":100}]
+api GET $M/deployments
 api GET $M/schedules"
 CHANGES='^cf|PUT|POST'
 run STUB_TAG=v1.0.0 --promote "$VID" 9.8.7 "$site"; stops "promote: refuses a version with another tag, changing nothing" "is tagged 'v1.0.0', expected v9.8.7" "$CHANGES"
@@ -372,13 +376,24 @@ run --promote "$VID" 9.8.7 "$tmp/v"; stops "promote: refuses a build without a r
 variant '.'; rm -rf "$tmp/v/relay"
 run --promote "$VID" 9.8.7 "$tmp/v"; stops "promote: refuses a bound relay missing from the bundle" "relay" "$CHANGES"
 # Failures between steps: traffic never moves, and the message says what was left behind.
-run STUB_FAIL='cf@relay deploy' --promote "$VID" 9.8.7 "$site"; stops "promote: relay deploy fails" "the site and the database are unchanged" "$ROUTE|migrations|PUT"
+run STUB_FAIL='cf@relay deploy' --promote "$VID" 9.8.7 "$site"; stops "promote: relay deploy fails" "the database is unchanged; the site still runs version $OLD" "$ROUTE|migrations|PUT"
 run STUB_RELAY_PUBLIC=true --promote "$VID" 9.8.7 "$site"; stops "promote: relay with a public address" "public address" "$ROUTE|migrations|PUT"
-run STUB_FAIL='migrations apply' --promote "$VID" 9.8.7 "$site"; stops "promote: a migration fails" "some database migrations may be applied; the site still runs the previous version" "$ROUTE|PUT"
+run STUB_FAIL='migrations apply' --promote "$VID" 9.8.7 "$site"; stops "promote: a migration fails" "some database migrations may be applied; the site still runs version $OLD" "$ROUTE|PUT"
 run STUB_PENDING='[{"Name":"0001_init.sql"}]' --promote "$VID" 9.8.7 "$site"; stops "promote: migrations still pending after apply" "still pending" "$ROUTE|PUT"
 run STUB_NO_CRON=1 --promote "$VID" 9.8.7 "$site"; stops "promote: the cron is missing after it was set" "cron" "$ROUTE"
 run STUB_MAIN_PUBLIC=true --promote "$VID" 9.8.7 "$site"; stops "promote: workers.dev still on" "still on" "$ROUTE"
-run STUB_FAIL='deployments create' --promote "$VID" 9.8.7 "$site"; stops "promote: routing traffic fails" "the site still runs the previous version" 'nothing-to-exclude'
+run STUB_FAIL='deployments create' --promote "$VID" 9.8.7 "$site"; stops "promote: routing traffic fails" "the site still runs version $OLD" 'nothing-to-exclude'
+run STUB_FAIL='deployments create' STUB_LIVE="$VID" --promote "$VID" 9.8.7 "$site"; passes "promote: cf reports an error but the version is live"
+run STUB_LIVE="$OLD" --promote "$VID" 9.8.7 "$site"; stops "promote: cf reports success but the old version is live" "the site still runs version $OLD" 'nothing-to-exclude'
+run STUB_FAIL='deployments' --promote "$VID" 9.8.7 "$site"; stops "promote: never guesses which version is live" "could not read which version is live" 'nothing-to-exclude'
+run STUB_FAIL='migrations apply' STUB_LIVE="$VID" --promote "$VID" 9.8.7 "$site"; stops "promote: a retry knows the version is already live" "v9.8.7 is already live" "$ROUTE|PUT"
+
+# An unreadable Worker config must never look like "no secrets, no database".
+rm -rf "$tmp/v" && cp -R "$site" "$tmp/v" && echo '{' >"$tmp/v/.cloudflare/output/v1/workers/default/worker.config.json"
+run "$tmp/v"; stops "deploy: refuses an unreadable Worker config" "unreadable Worker config" '.'
+run --preview "$tmp/v"; stops "preview: refuses an unreadable Worker config" "unreadable Worker config" '.'
+variant '.env |= with_entries(select(.value.type != "secret"))'
+run "$tmp/v"; stops "deploy: refuses a Worker that declares no secrets" "declares no secrets" '.'
 
 # Rollback / redeploy. Same tag with ACCOUNTS_MODE=off is the accounts off switch: same bytes, nothing
 # pending in the database, the retention cron stays.
