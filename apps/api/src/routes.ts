@@ -2,7 +2,7 @@
 // own gating. Paths match exactly.
 import type { Env } from './env';
 import { handleMe, handleSignout } from './auth/account';
-import { handleEmailStart } from './auth/email';
+import { handleEmailFinish, handleEmailPeek, handleEmailStart } from './auth/email';
 import { accountRoute } from './auth/gate';
 import { handleDevices, handleRelay } from './auth/relay';
 import { handleFeedback } from './feedback/feedback';
@@ -18,4 +18,6 @@ export const routes: Route[] = [
   { path: '/api/devices', methods: ['GET'], handler: accountRoute(handleDevices) },
   { path: '/api/relay', methods: ['GET'], handler: accountRoute(handleRelay) },
   { path: '/api/auth/email/start', methods: ['POST'], handler: accountRoute(handleEmailStart) },
+  { path: '/api/auth/email/peek', methods: ['POST'], handler: accountRoute(handleEmailPeek) },
+  { path: '/api/auth/email/finish', methods: ['POST'], handler: accountRoute(handleEmailFinish) },
 ];

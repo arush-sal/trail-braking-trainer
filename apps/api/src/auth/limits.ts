@@ -12,19 +12,18 @@ function dailyCap(env: AccountEnv): number {
 }
 
 /**
- * True (and recorded) when another sign-in mail to `email` is allowed now.
- * ponytail: check-then-insert, so a burst of parallel requests can overshoot by a few; fine for
- * abuse limits. Use a conditional INSERT ... SELECT if exact caps ever matter.
+ * True (and recorded) when another sign-in mail to `email` is allowed now. One conditional
+ * INSERT checks both caps and records the send atomically, so parallel requests cannot overshoot.
  */
 export async function emailAllowed(env: AccountEnv, email: string, now: number): Promise<boolean> {
   const hash = await sha256(email);
-  const row = await env.DB.prepare(
-    `SELECT (SELECT count(*) FROM email_sends WHERE email_hash = ? AND sent_at > ?) AS mine,
-            (SELECT count(*) FROM email_sends WHERE sent_at > ?) AS total`,
+  const result = await env.DB.prepare(
+    `INSERT INTO email_sends (email_hash, sent_at)
+     SELECT ?1, ?2
+      WHERE (SELECT count(*) FROM email_sends WHERE email_hash = ?1 AND sent_at > ?3) < ?4
+        AND (SELECT count(*) FROM email_sends WHERE sent_at > ?5) < ?6`,
   )
-    .bind(hash, now - 3600_000, now - 86400_000)
-    .first<{ mine: number; total: number }>();
-  if (!row || row.mine >= PER_ADDRESS_PER_HOUR || row.total >= dailyCap(env)) return false;
-  await env.DB.prepare('INSERT INTO email_sends (email_hash, sent_at) VALUES (?, ?)').bind(hash, now).run();
-  return true;
+    .bind(hash, now, now - 3600_000, PER_ADDRESS_PER_HOUR, now - 86400_000, dailyCap(env))
+    .run();
+  return result.meta.changes === 1;
 }
