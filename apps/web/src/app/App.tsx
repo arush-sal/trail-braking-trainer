@@ -356,7 +356,7 @@ export function App() {
         </View>
 
         <View at="/account" path={path} title={acct.status === 'signedOut' ? 'Sign in' : 'Account'}>
-          <AccountView account={account} search={path === '/account' ? search : ''} />
+          <AccountView account={account} />
         </View>
 
         <View at="/account/email" path={path} title="Sign in">

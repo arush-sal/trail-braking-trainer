@@ -22,7 +22,7 @@ beforeEach(async () => {
   mails = [];
   mailStatus = 200;
   fake = installFakeFetch({ 'https://api.mailgun.net/v3/': fakeMailgun(mails, () => mailStatus) });
-  for (const table of ['users', 'email_links', 'email_sends', 'auth_challenges']) await t.db.prepare(`DELETE FROM ${table}`).run();
+  for (const table of ['users', 'email_links', 'email_sends']) await t.db.prepare(`DELETE FROM ${table}`).run();
 });
 afterEach(() => fake.restore());
 
@@ -55,7 +55,6 @@ describe('POST /api/auth/email/start', () => {
     const rows = (await t.db.prepare('SELECT * FROM email_links').all<Record<string, unknown>>()).results;
     expect(rows).toHaveLength(1);
     expect(Object.values(rows[0])).not.toContain(token);
-    expect(rows[0].purpose).toBe('signin');
   });
 
   it('is 202 for unknown and known addresses alike, and creates no user', async () => {
@@ -137,12 +136,12 @@ describe('POST /api/auth/email/peek and /finish', () => {
   const peek = (token: unknown, opts?: Parameters<typeof post>[2]) => post('/api/auth/email/peek', { token }, opts);
   const finish = (token: unknown, opts?: Parameters<typeof post>[2]) => post('/api/auth/email/finish', { token }, opts);
 
-  it('peek shows the email and purpose without consuming the link', async () => {
+  it('peek shows the email without consuming the link', async () => {
     const token = await linkFor('me@x.test');
     for (let i = 0; i < 2; i++) {
       const r = await peek(token);
       expect(r.status).toBe(200);
-      expect(await r.json()).toEqual({ email: 'me@x.test', purpose: 'signin' });
+      expect(await r.json()).toEqual({ email: 'me@x.test' });
     }
     expect(await count('SELECT count(*) AS n FROM email_links')).toBe(1);
   });
@@ -183,18 +182,6 @@ describe('POST /api/auth/email/peek and /finish', () => {
     expect(r.status).toBe(200);
     expect(await count('SELECT count(*) AS n FROM users')).toBe(1);
     expect(await count("SELECT count(*) AS n FROM web_sessions WHERE user_id = 'u1'")).toBe(1);
-  });
-
-  it('a google-confirm link without the challenge cookie is 404 and stays unused', async () => {
-    const { sha256 } = await import('./crypto');
-    const token = 'g'.repeat(43);
-    await t.db
-      .prepare('INSERT INTO email_links (token_hash, email, purpose, expires_at) VALUES (?, ?, ?, ?)')
-      .bind(await sha256(token), 'me@x.test', 'google-confirm', Date.now() + 60_000)
-      .run();
-    expect((await finish(token)).status).toBe(404);
-    expect(await count('SELECT count(*) AS n FROM email_links')).toBe(1);
-    expect(await count('SELECT count(*) AS n FROM web_sessions')).toBe(0);
   });
 
   it('peek and finish require the exact Origin and JSON', async () => {

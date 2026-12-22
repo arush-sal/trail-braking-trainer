@@ -3,6 +3,7 @@
 - Date: 2026-12-22
 - Status: approved by the owner (2026-12-22)
 - ADR: 0024
+- Amended 2026-12-23: email link only. Google and passkey sign-in below are removed (ADR 0024).
 - Requirements: R-001, R-040, R-041, R-042, R-043
 - Plan: `docs/superpowers/plans/2026-12-22-user-accounts-phase-1-2.md`
 

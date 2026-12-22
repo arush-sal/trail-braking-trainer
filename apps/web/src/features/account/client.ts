@@ -4,8 +4,7 @@ import { useSyncExternalStore } from 'react';
 
 export type Phone = { id: string; name: string; lastSeenAt: number };
 export type BrowserRow = { id: string; label: string; lastSeenAt: number; current: boolean; phones: Phone[] };
-export type Passkey = { id: string; createdAt: number; lastUsedAt: number | null };
-export type Me = { email: string; passkeys: Passkey[]; browsers: BrowserRow[] };
+export type Me = { email: string; browsers: BrowserRow[] };
 export type AccountState =
   /** `error`: the server could not be reached or failed; worth another try, unlike `off`. */
   | { status: 'loading' | 'off' | 'error' }

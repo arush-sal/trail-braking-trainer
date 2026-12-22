@@ -7,12 +7,10 @@ import { Button } from '../../ui/components';
 import { opened, takeToken, type Account } from './client';
 import './account.css';
 
-type Step = { at: 'checking' | 'dead' | 'retry' | 'google' | 'conflict' } | { at: 'ready'; email: string; google: boolean };
+type Step = { at: 'checking' | 'dead' | 'retry' } | { at: 'ready'; email: string };
 const TEXT = {
   dead: 'This link has expired or was already used.',
   retry: 'Could not reach the server. Try again.',
-  google: 'This link works once, for 15 minutes, and only in the browser where you chose Google.',
-  conflict: 'That Google account is linked to another account.',
 } as const;
 
 const retryable = (status: number) => status === 0 || status === 429 || status >= 500;
@@ -37,19 +35,19 @@ export function EmailView({ account, visible }: { account: Account; visible: boo
     let live = true;
     void account.post('/api/auth/email/peek', { token }).then((r) => {
       if (!live) return;
-      setStep(r.status === 200 ? { at: 'ready', email: String(r.data.email), google: r.data.purpose === 'google-confirm' } : { at: retryable(r.status) ? 'retry' : 'dead' });
+      setStep(r.status === 200 ? { at: 'ready', email: String(r.data.email) } : { at: retryable(r.status) ? 'retry' : 'dead' });
     });
     return () => { live = false; };
   }, [account, token, visible, attempt]);
 
-  const finish = async (google: boolean) => {
+  const finish = async () => {
     const used = token;
     setBusy(true);
     const r = await account.post('/api/auth/email/finish', { token });
     setBusy(false);
     const current = () => now.current.token === used; // false once another link was opened in this tab
     if (r.status !== 200) {
-      if (current()) setStep({ at: retryable(r.status) ? 'retry' : r.status === 409 ? 'conflict' : google ? 'google' : 'dead' });
+      if (current()) setStep({ at: retryable(r.status) ? 'retry' : 'dead' });
       return;
     }
     await account.refresh();
@@ -65,8 +63,8 @@ export function EmailView({ account, visible }: { account: Account; visible: boo
   if (step.at === 'ready') {
     return (
       <div className="acct__signin">
-        <p className="lede">{step.google ? 'Finish signing in with Google as' : 'Sign in as'} <strong>{step.email}</strong>?</p>
-        <div><Button variant="primary" size="lg" aria-disabled={busy} onClick={() => void finish(step.google)}>{busy ? 'Signing in...' : 'Sign in'}</Button></div>
+        <p className="lede">Sign in as <strong>{step.email}</strong>?</p>
+        <div><Button variant="primary" size="lg" aria-disabled={busy} onClick={() => void finish()}>{busy ? 'Signing in...' : 'Sign in'}</Button></div>
         <p className="hint">Not your email? Close this page.</p>
       </div>
     );

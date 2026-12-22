@@ -6,7 +6,7 @@ import { opened, type Account, type Reply } from './client';
 afterEach(() => { cleanup(); opened.token = null; history.replaceState(null, '', '/'); });
 const account = (peek: Reply, finish: () => Promise<Reply> = async () => ({ status: 200, data: {} })) =>
   ({ post: vi.fn((p: string) => (p.endsWith('/peek') ? Promise.resolve(peek) : finish())), refresh: vi.fn(async () => {}) }) as unknown as Account;
-const ready = (purpose = 'signin'): Reply => ({ status: 200, data: { email: 'me@x.test', purpose } });
+const ready = (): Reply => ({ status: 200, data: { email: 'me@x.test' } });
 const show = async (a: Account, visible = true) => {
   opened.token = 'a'.repeat(43);
   history.replaceState(null, '', '/account/email');
@@ -41,9 +41,9 @@ describe('EmailView', () => {
     expect(screen.getByRole('alert').textContent).toMatch(text);
   });
 
-  it('a refused Google link names every reason it can fail', async () => {
-    await show(account(ready('google-confirm'), async () => ({ status: 404, data: {} })));
+  it('a link used up while the page was open says so', async () => {
+    await show(account(ready(), async () => ({ status: 404, data: {} })));
     await press();
-    expect(screen.getByRole('alert').textContent).toBe('This link works once, for 15 minutes, and only in the browser where you chose Google.');
+    expect(screen.getByRole('alert').textContent).toMatch(/expired or was already used/);
   });
 });

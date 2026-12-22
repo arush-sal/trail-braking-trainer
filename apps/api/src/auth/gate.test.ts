@@ -86,7 +86,7 @@ describe('the database is out of reach on any other host', () => {
         method,
         headers: {
           Origin: origin, 'Content-Type': 'application/json', Upgrade: 'websocket', Authorization: 'Bearer t',
-          'Sec-WebSocket-Protocol': 'tbt.companion.v1, bearer.t', Cookie: '__Host-tbt_session=s; __Host-tbt_browser=b; __Host-tbt_chal=c; __Host-tbt_gconf=g',
+          'Sec-WebSocket-Protocol': 'tbt.companion.v1, bearer.t', Cookie: '__Host-tbt_session=s; __Host-tbt_browser=b',
         },
         ...(method === 'POST' ? { body: '{"code":"c","token":"t"}' } : {}),
       }),

@@ -18,14 +18,14 @@ test('accounts off: training works, and /account says so and drops the Sign in l
 test('hidden mode serves /account and drops the Sign in link there', async ({ page }) => {
   await me(page, 401, { error: 'signed_out', mode: 'hidden' });
   await page.goto('/account');
-  await expect(page.getByRole('link', { name: 'Continue with Google' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Email me a link' })).toBeVisible();
   await expect(header(page).getByRole('link', { name: 'Sign in' })).toHaveCount(0);
 });
 
 test('an ordinary visit makes no /api request; a browser that signed in before asks once', async ({ page }) => {
   const calls: string[] = [];
   page.on('request', (r) => { const p = new URL(r.url()).pathname; if (p.startsWith('/api')) calls.push(p); });
-  await me(page, 200, { email: 'driver@example.com', passkeys: [], browsers: [] });
+  await me(page, 200, { email: 'driver@example.com', browsers: [] });
   for (const path of ['/', '/device', '/train', '/history', '/guide', '/feedback', '/pair', '/privacy']) {
     await page.goto(path);
     await expect(page.locator('main > .view:not([hidden]) > h1')).toBeVisible();
@@ -47,7 +47,7 @@ test('a pairing QR opened by a camera shows the app link and drops the code from
 });
 
 test('the footer opens Privacy; no account page scrolls sideways on a phone', async ({ page }) => {
-  await me(page, 200, { email: 'a-rather-long-address@example-racing-team.com', passkeys: [], browsers: [] });
+  await me(page, 200, { email: 'a-rather-long-address@example-racing-team.com', browsers: [] });
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'Privacy' }).click();

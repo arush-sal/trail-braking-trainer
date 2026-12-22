@@ -31,17 +31,8 @@ export interface Env {
   ACCOUNTS_MODE?: 'off' | 'hidden' | 'on';
   /** Per-IP limit on sign-in mail requests. */
   RL_EMAIL?: RateLimit;
-  /** Per-IP limit on starting a Google or passkey sign-in. */
-  RL_AUTH?: RateLimit;
   /** Per-IP limit on phone pairing claim and status calls. */
   RL_PAIR?: RateLimit;
   /** Total sign-in mails per 24 h (default 200). */
   EMAIL_DAILY_CAP?: string;
-  /** Google OAuth web client (secrets, passed on upload). */
-  GOOGLE_CLIENT_ID?: string;
-  GOOGLE_CLIENT_SECRET?: string;
-  /** Test-only endpoint overrides for a stand-in IdP; never set in production. */
-  GOOGLE_AUTH_URL?: string;
-  GOOGLE_TOKEN_URL?: string;
-  GOOGLE_JWKS_URL?: string;
 }

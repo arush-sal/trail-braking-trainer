@@ -24,13 +24,8 @@ on `/api/*`. Accounts build on that same Worker.
 - **Who can sign up:** anyone. Each account lists its browsers and their
   paired phones, and each can be revoked. Deleting the account removes
   everything.
-- **Sign-in on the website:** Google, passkey, or an email link sent through
-  Mailgun.
-  - Every account has a verified email. Passkeys are added after the first
-    sign-in.
-  - Google links to an existing account by email only when Google is
-    authoritative for the address (`@gmail.com`, or a Workspace `hd` claim).
-    For any other address, an email link must be confirmed first.
+- **Sign-in on the website:** an email link sent through Mailgun, nothing else
+  (amended 2026-12-23, below). So every account has a verified email.
 - **The Android app has no login.**
   - A signed-in browser shows a QR code with a single-use 2-minute code. The
     phone claims it with a hash of a token it generated itself.
@@ -38,11 +33,10 @@ on `/api/*`. Accounts build on that same Worker.
     phone also shows. Only Allow activates the phone.
   - A phone controls only the browser it paired with (android-app owner
     decision).
-- **Build:** our own TypeScript on the main Worker (`apps/api`), using `jose`
-  for Google ID tokens and `@simplewebauthn/server` for passkeys. Accounts
-  live in Cloudflare D1. No auth framework, no hosted identity provider.
-- **Data kept:** email, Google subject id, passkey public keys, browser
-  labels and device names, and last-seen dates. No results, input traces or
+- **Build:** our own TypeScript on the main Worker (`apps/api`), with no runtime
+  dependencies. Accounts live in Cloudflare D1. No auth framework, no hosted
+  identity provider.
+- **Data kept:** email, browser labels and device names, and last-seen dates. No results, input traces or
   history ever reach the server. Every token is stored only as a SHA-256 hash.
 - **Retention:** a daily scheduled job deletes accounts idle for one year.
 - **Kill switch:** `ACCOUNTS_MODE` (`off` | `hidden` | `on`) gates the account routes only
@@ -51,8 +45,8 @@ on `/api/*`. Accounts build on that same Worker.
 - **This narrows ADR 0008:** "no Worker code" becomes "Worker code for
   `/api/*` only" (shared with ADR 0020). Static assets are unchanged.
 - **Impact on ADR 0010:** release previews can't exercise sign-in, because
-  Google's redirect, passkeys and cookies are tied to the production domain.
-  Sign-in is tested locally against stand-in Google and Mailgun servers. The
+  account cookies are tied to the production domain.
+  Sign-in is tested locally against a stand-in Mailgun. The
   first production go-live is dark: the owner signs in, then turns accounts
   on. android-app's relay Durable Object lives in its own Worker, because
   Cloudflare generates no preview URLs for a Worker that implements a Durable
@@ -70,8 +64,8 @@ on `/api/*`. Accounts build on that same Worker.
 ## Consequences
 - New attack surface: sessions, sign-in flows and pairing. The threat model
   is in `docs/security.md`.
-- New outside processors: Mailgun (sign-in mail) and Google (when chosen).
-  They are disclosed on `/privacy`, along with the contact `tbt-admin@aru.sh`.
+- New outside processors: Mailgun (sign-in mail). It is
+  disclosed on `/privacy`, along with the contact `tbt-admin@aru.sh`.
 - The production database changes only after the owner approves a release
   (owner decision, 2026-12-22, in line with ADR 0010). A preview
   runs no migrations and cannot reach the database, because account routes
@@ -80,12 +74,7 @@ on `/api/*`. Accounts build on that same Worker.
 - Cron triggers are not applied by promoting a version, so the approved job
   must deploy them; the one-year retention depends on it.
 - Owner tasks before go-live:
-  - A Google OAuth web client with redirect
-    `https://trail-braking-trainer.aru.sh/api/auth/google/callback`.
   - The D1 database.
-  - The `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` GitHub environment
-    secrets (passed on upload, as in ADR 0020). Mailgun is shared with
-    feedback.
   - The Web Analytics rule.
   - Approval of the first deploy that carries account code.
   - Signing in on production with `ACCOUNTS_MODE=hidden` (routes work, no Sign-in
@@ -101,9 +90,17 @@ right after approval, before announcing. The way back is a patch release with
 consequences of each. Accepted risk: sign-in, pairing and mail delivery meet
 real services for the first time while already public.
 
-Starting a Google or passkey sign-in is now limited per IP (`RL_AUTH`),
-because each start stores a row and needs no login.
+## Amendment (2026-12-23): email link only
+Owner decision: "remove the Google Sign-In. We only work with the Email Link".
+Google and passkey sign-in were built and tested but never deployed. Their
+code, tables and dependencies (`jose`, `@simplewebauthn/server`) are removed;
+the history up to `2e2acfb` has them. The first migration was edited in place,
+because no production database had run it.
+
+Consequence: sign-in depends on Mailgun and on the daily mail cap
+(`EMAIL_DAILY_CAP`, 200). When either runs out, nobody new can sign in; people
+already signed in are not affected.
 
 ## Evidence / validation
-None yet. Live sign-in, passkeys and pairing are recorded in
+None yet. Live sign-in and pairing are recorded in
 `docs/validation-log.md` only with evidence.

@@ -94,7 +94,7 @@ refuses an upload without them. The key is only ever sent to `api.mailgun.net` o
 ## Optional accounts (ADR 0024): planned threat model
 
 Status: accepted 2026-12-22. The API core (sessions, gate, `/api/me`, sign-out, relay entry) and the
-email-link, Google and passkey sign-in, pairing, device and account management and the retention
+email-link sign-in, pairing, device and account management and the retention
 job are in `apps/api/src/auth/` but **not deployed**, and `ACCOUNTS_MODE` defaults to off. The web
 pages (`/account`, `/account/email`, `/pair`, `/privacy`) are built too. The site calls
 `GET /api/me` only on `/account*`, or when the `localStorage` marker `tbt.account.v1` (value `1`,
@@ -108,11 +108,10 @@ part moves into the main tables as it ships.
 
 | Asset | Where it lives | Why it matters |
 |---|---|---|
-| Account record | D1 `users`: email (lowercased), Google subject id when used, created and last-active times | PII. Deleted on request or after 1 year idle |
-| Passkey public keys | D1 `passkeys` | Public keys only. Losing them means re-adding passkeys, not a breach |
+| Account record | D1 `users`: email (lowercased), created and last-active times | PII. Deleted on request or after 1 year idle |
 | Browser and phone records | D1 `browsers` and `devices`: label/name, last seen | Shows which devices can control a session |
 | Session, email-link, pairing and device secrets | Cookies (`__Host-tbt_session`), email links, QR codes, phone Keystore; D1 holds only SHA-256 hashes | Session theft or device impersonation |
-| Worker secrets | GitHub environment secrets, passed on upload (ADR 0020): Google client secret, Mailgun key | Sign-in integrity, mail quota |
+| Worker secrets | GitHub environment secrets, passed on upload (ADR 0020): Mailgun key | Sign-in integrity, mail quota |
 
 No session results, input traces or history ever reach the server (spec 1.1 as amended).
 
@@ -121,9 +120,7 @@ No session results, input traces or history ever reach the server (spec 1.1 as a
 6. **Browser <-> API Worker / D1** (`/api/*`, same origin). Cookie session, plus an exact
    Origin check and a JSON body on every state-changing call.
 7. **Worker <-> Mailgun.** Sign-in links go out with click and open tracking off.
-8. **Browser <-> Google OIDC.** Authorization code + PKCE + state + nonce; the ID token is
-   verified with `jose`.
-9. **Phone <-> API Worker.** No Origin (native HTTP). Authenticated by a single-use pairing
+8. **Phone <-> API Worker.** No Origin (native HTTP). Authenticated by a single-use pairing
    code, then by a bearer device token. Rate-limited.
 
 ### Threats and planned mitigations
@@ -131,18 +128,16 @@ No session results, input traces or history ever reach the server (spec 1.1 as a
 | Threat | Boundary | Planned mitigation | Residual |
 |---|---|---|---|
 | Session theft | 6 | `__Host-` cookie, HttpOnly, Secure, SameSite=Lax; hashed at rest; 30-day idle expiry; revocable per browser | XSS in the app could still act as the user (CSP as today) |
-| CSRF on account actions | 6 | Exact `Origin == SITE_ORIGIN` + `Content-Type: application/json` on every non-GET. GETs change no account state, except the Google start/callback navigation pair, which state bound to a `__Host-` challenge cookie + PKCE + nonce protects | - |
+| CSRF on account actions | 6 | Exact `Origin == SITE_ORIGIN` + `Content-Type: application/json` on every non-GET. GETs change no account state | - |
 | Login CSRF (a link to someone else's account) | 6, 7 | The email-link page shows the account email (non-consuming peek) before Sign in | User attention |
 | Email-link interception or prefetch | 7 | Token in the URL fragment (not sent to servers or prefetchers), stripped at once; 15-min TTL, single use; Mailgun tracking off; beacon excluded from `/account*` (Web Analytics rule) | Mailbox compromise = account compromise (as with any email sign-in) |
-| Account takeover by linking a Google account with a non-authoritative email | 8 | Link by email only for `@gmail.com` or a Workspace `hd`. Otherwise an email link must be confirmed in the same browser that started the Google sign-in (challenge cookie + `challenge_id` match). `google_sub` is the identity key | - |
-| WebAuthn challenge replay | 6 | Single-use server-side challenges bound to ceremony and user; `userVerification: 'required'`; exact origin and RP ID | - |
-| Stream viewer scans the pairing QR | 9 | 2-min single-use code; browser Allow showing the device name and a 4-digit number that must match the phone; token issued only after Allow | A user who allows without checking |
-| Pairing races (double claim or approve, late approval) | 9 | Every transition is one conditional UPDATE on state + expiry + browser | - |
-| Device token leak | 9 | Generated on the phone; only its hash is sent at claim and stored in D1; afterwards it travels only as a bearer header or subprotocol entry, never in a URL; Keystore on Android; unpair revokes | Visible in devtools on the phone |
-| Revocation vs a live peer-to-peer channel | 6, 9 | Revoke hook to the relay (best-effort) + browser-enforced leases (`GET /api/devices` every 5 min, 10-min hard deadline; ADR 0021) | Up to the lease window |
+| Stream viewer scans the pairing QR | 8 | 2-min single-use code; browser Allow showing the device name and a 4-digit number that must match the phone; token issued only after Allow | A user who allows without checking |
+| Pairing races (double claim or approve, late approval) | 8 | Every transition is one conditional UPDATE on state + expiry + browser | - |
+| Device token leak | 8 | Generated on the phone; only its hash is sent at claim and stored in D1; afterwards it travels only as a bearer header or subprotocol entry, never in a URL; Keystore on Android; unpair revokes | Visible in devtools on the phone |
+| Revocation vs a live peer-to-peer channel | 6, 8 | Revoke hook to the relay (best-effort) + browser-enforced leases (`GET /api/devices` every 5 min, 10-min hard deadline; ADR 0021) | Up to the lease window |
 | Account enumeration | 6 | Identical 202 for every email-link request; no "user exists" responses | Timing (D1 write either way) |
-| Email flood / quota abuse | 6, 7 | Per-IP rate limit (approximate, per location), 5 per email per hour, a global daily cap | Distributed abuse up to the cap |
-| Privileged action after session theft | 6 | Adding a passkey or deleting the account needs a sign-in within 15 minutes | - |
+| Email flood / quota abuse | 6, 7 | Per-IP rate limit (approximate, per location), 5 per email per hour, a global daily cap | Distributed abuse can use up the cap, which stops new sign-ins for up to a day (the email link is the only way in) |
+| Privileged action after session theft | 6 | Deleting the account needs a sign-in within 15 minutes | - |
 | Data retention | - | Daily job deletes accounts idle for 1 year; account deletion cascades every row | - |
 
 ## Planned: Android companion (ADR 0021-0023, not implemented)

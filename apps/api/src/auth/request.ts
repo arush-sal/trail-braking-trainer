@@ -26,7 +26,7 @@ export async function readAuthPost(
   return { ok: false, res: apiJson({ error: 'bad_request' }, 400) };
 }
 
-/** Adding a passkey or deleting the account needs a sign-in this recent. */
+/** Deleting the account needs a sign-in this recent. */
 export const RECENT_SIGNIN_MS = 15 * 60_000;
 
 /**

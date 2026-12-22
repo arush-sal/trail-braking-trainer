@@ -27,9 +27,8 @@ to the same Worker or next to it.
   one; Vite is already the web build tool) in a deploy-only Vite project
   `deploy/` whose `publicDir` is the already-built `apps/web/dist` and whose
   Worker entrypoint is `apps/api/src/index.ts`. The web build itself is not
-  changed. The plugin resolves Worker-friendly export conditions, so later
-  runtime dependencies (`jose`, `@simplewebauthn/server`) are inlined into the
-  one script.
+  changed. The plugin resolves Worker-friendly export conditions, so any
+  later runtime dependencies are inlined into the one script.
 - **Build Output:** `cf build` writes `.cloudflare/output/v1/`:
   `config.json`, `workers/default/worker.config.json`,
   `workers/default/bundle/index.js` (the Worker, unminified) and

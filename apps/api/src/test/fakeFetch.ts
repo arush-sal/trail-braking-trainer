@@ -1,5 +1,5 @@
 // Test-only: replaces global fetch with a router over URL prefixes, so tests can stand in for
-// Mailgun and Google without a network or a local server.
+// Mailgun without a network or a local server.
 import { vi } from 'vitest';
 
 export type FakeRoute = (req: Request) => Response | Promise<Response>;

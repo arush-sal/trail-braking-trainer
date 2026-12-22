@@ -34,7 +34,6 @@ beforeEach(async () => {
       'INSERT INTO web_sessions (id, user_id, browser_id, token_hash, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
       's1', 'u1', 'b1', await sha256(TOKEN), NOW, NOW, NOW + SESSION_TTL_MS,
     ),
-    ins('INSERT INTO passkeys (credential_id, user_id, public_key, counter, transports, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)', 'c1', 'u1', 'pk', 0, '[]', 10, 20),
     ins('INSERT INTO devices (id, user_id, browser_id, name, token_hash, status, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', 'd1', 'u1', 'b1', 'Pixel 9', 'th1', 'active', 0, 30),
     ins('INSERT INTO devices (id, user_id, browser_id, name, token_hash, status, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', 'd2', 'u1', 'b1', 'Pending', 'th2', 'pending', 0, 0),
     ins('INSERT INTO devices (id, user_id, browser_id, name, token_hash, status, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', 'd3', 'u1', 'b2', 'Pending2', 'th3', 'pending', 0, 0),
@@ -63,12 +62,11 @@ describe('GET /api/me', () => {
     expect(r.headers.get('cache-control')).toBe('no-store');
   });
 
-  it('lists passkeys and browsers (current first-class flag) with active phones only', async () => {
+  it('lists browsers (current first-class flag) with active phones only', async () => {
     const r = await call('/api/me');
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({
       email: 'me@x.test',
-      passkeys: [{ id: 'c1', createdAt: 10, lastUsedAt: 20 }],
       browsers: [
         { id: 'b1', label: 'Chrome on Linux', lastSeenAt: NOW, current: true, phones: [{ id: 'd1', name: 'Pixel 9', lastSeenAt: 30 }] },
         { id: 'b2', label: 'Firefox on Windows', lastSeenAt: NOW - 5, current: false, phones: [] },

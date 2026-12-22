@@ -1,7 +1,6 @@
 // Removing phones and browsers, and deleting the account (ADR 0024). Rows go first, then the
 // relay is told to drop live sockets (best-effort, revoke.ts).
 import { apiEmpty, apiJson } from '../http';
-import { GCONF_COOKIE, clearChallengeCookie } from './challenge';
 import { BROWSER_COOKIE, SESSION_COOKIE, setCookie } from './cookies';
 import type { AccountEnv } from './gate';
 import { readSessionPost } from './request';
@@ -46,10 +45,8 @@ export async function handleAccountDelete(req: Request, env: AccountEnv): Promis
   if (!typed || typed !== user?.email) return apiJson({ error: 'email' }, 400);
   await env.DB.batch([
     env.DB.prepare('DELETE FROM email_links WHERE email = ?').bind(typed),
-    // Names the account only by email, so it does not cascade.
-    env.DB.prepare("DELETE FROM auth_challenges WHERE kind = 'google-confirm' AND json_extract(extra, '$.email') = ?").bind(typed),
     env.DB.prepare('DELETE FROM users WHERE id = ?').bind(sp.auth.userId),
   ]);
   await revoke(env, sp.auth.userId, { all: true });
-  return noContent([...signOutCookies(), clearChallengeCookie(), clearChallengeCookie(GCONF_COOKIE)]);
+  return noContent(signOutCookies());
 }

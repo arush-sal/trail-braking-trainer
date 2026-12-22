@@ -1,10 +1,6 @@
 /* Account pages (R-040..R-043): one calm column, one focal action per state, few words. */
 .acct { display: grid; gap: var(--s9); max-width: 44rem; }
 .acct__signin { display: grid; gap: var(--s6); max-width: 28rem; }
-.acct__ways { display: grid; gap: var(--s3); }
-.acct__ways .btn { justify-content: center; }
-.acct__or { display: flex; align-items: center; gap: var(--s4); color: var(--muted); font-size: 13px; }
-.acct__or::before, .acct__or::after { content: ""; flex: 1; height: 1px; background: var(--divider); }
 .acct__email { display: grid; gap: var(--s4); justify-items: start; }
 .acct__email .field { width: 100%; max-width: 28rem; }
 .acct__sent, .acct__note { display: grid; gap: var(--s3); justify-items: start; padding: var(--s5) var(--s6); border-radius: var(--r-panel); background: var(--surface); }

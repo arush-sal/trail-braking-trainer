@@ -27,14 +27,11 @@ describe('D1 schema', () => {
         .prepare('INSERT INTO devices (id, user_id, browser_id, name, token_hash, status, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .bind('d1', 'u1', 'b1', 'Pixel', 'th1', 'active', now, now),
       t.db
-        .prepare('INSERT INTO passkeys (credential_id, user_id, public_key, counter, transports, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind('c1', 'u1', 'pk', 0, '[]', now),
-      t.db
         .prepare('INSERT INTO pairing_codes (id, code_hash, user_id, browser_id, device_id, state, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
         .bind('p1', 'ch1', 'u1', 'b1', 'd1', 'claimed', now + 1000),
     ]);
     await t.db.prepare('DELETE FROM users WHERE id = ?').bind('u1').run();
-    for (const table of ['browsers', 'web_sessions', 'devices', 'passkeys', 'pairing_codes']) {
+    for (const table of ['browsers', 'web_sessions', 'devices', 'pairing_codes']) {
       expect(await count(table), table).toBe(0);
     }
   });

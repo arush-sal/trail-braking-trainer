@@ -1,16 +1,12 @@
 /// <reference types="node" />
 // Test-only. The real account stack for e2e: the bundled Worker (apps/api) in workerd with a real D1, serving
-// the built site as its assets. Outbound calls go to stand-ins: Mailgun (mail is captured) and
-// Google (real RS256 keys). This is also the smoke test that jose and @simplewebauthn/server load
-// and run in the Workers runtime.
+// the built site as its assets. The only outbound call goes to a stand-in Mailgun, which captures the mail.
 import { readFileSync, existsSync, statSync } from 'node:fs';
-import { createServer as createHttp } from 'node:http';
 import { createServer } from 'node:net';
 import { extname, join, resolve } from 'node:path';
 import { Miniflare, Response as MfResponse, convertV4MiniflareOptions } from 'miniflare';
 import { build, type Rollup } from 'vite';
 import { migrationStatements } from './d1';
-import { GOOGLE_ENV, fakeGoogle } from './google';
 
 const ROOT = resolve(import.meta.dirname, '../../../..');
 const API = join(ROOT, 'apps/api');
@@ -50,18 +46,7 @@ export async function startStack(dist = join(ROOT, 'apps/web/dist-e2e')) {
   const port = await freePort();
   const origin = `http://localhost:${port}`;
   const mails: Mail[] = [];
-  const google = await fakeGoogle(`${origin}/api/auth/google/callback`);
   const policy = csp();
-  // Google's consent page: agrees at once as `googleUser`, and redirects back with a code.
-  const googleUser: { claims: Record<string, unknown> } = { claims: {} };
-  const consentPort = await freePort();
-  const consentUrl = `http://localhost:${consentPort}/auth`;
-  const consent = createHttp((req, res) => {
-    const { code, state } = google.authorize(new URL(req.url ?? '/', consentUrl).href, googleUser.claims);
-    res.writeHead(302, { Location: `${origin}/api/auth/google/callback?code=${code}&state=${encodeURIComponent(state)}` }).end();
-  });
-  await new Promise<void>((done) => consent.listen(consentPort, 'localhost', done));
-
   // Like production: files that exist are served without running the Worker, `/` is index.html, and
   // anything else (deep links included) is the Worker's to answer.
   const files = (req: { url: string }) => {
@@ -89,23 +74,20 @@ export default {
     ],
     d1Databases: ['DB'],
     bindings: {
-      SITE_ORIGIN: origin, ACCOUNTS_MODE: 'on', ...GOOGLE_ENV, GOOGLE_AUTH_URL: consentUrl,
+      SITE_ORIGIN: origin, ACCOUNTS_MODE: 'on',
       MAILGUN_API_KEY: 'k', MAILGUN_DOMAIN: 'mg.tbt.test', MAILGUN_API_BASE: 'https://api.mailgun.net',
     },
     serviceBindings: {
       ASSETS: files,
     },
-    outboundService: async (req: { url: string; method: string; headers: Iterable<[string, string]>; text(): Promise<string> }) => {
+    outboundService: async (req: { url: string; method: string; text(): Promise<string> }) => {
       const body = req.method === 'GET' ? undefined : await req.text();
       if (req.url.startsWith('https://api.mailgun.net/v3/')) {
         const f = new URLSearchParams(body);
         mails.push({ to: f.get('to') ?? '', subject: f.get('subject') ?? '', link: /https?:\S+/.exec(f.get('text') ?? '')?.[0] ?? '' });
         return new MfResponse('{}');
       }
-      const route = google.routes[req.url];
-      if (!route) return new MfResponse(`unexpected outbound ${req.url}`, { status: 599 });
-      const res = await route(new Request(req.url, { method: req.method, headers: [...req.headers], body }));
-      return new MfResponse(await res.text(), { status: res.status, headers: { 'Content-Type': 'application/json' } });
+      return new MfResponse(`unexpected outbound ${req.url}`, { status: 599 });
     },
   } as unknown as Parameters<typeof convertV4MiniflareOptions>[0]));
   await mf.ready;
@@ -114,10 +96,7 @@ export default {
   await db.batch(migrationStatements(sql).map((s) => db.prepare(s)));
 
   return {
-    origin, mails, googleUser, db,
-    close: async () => {
-      consent.close();
-      await mf.dispose();
-    },
+    origin, mails, db,
+    close: () => mf.dispose(),
   };
 }

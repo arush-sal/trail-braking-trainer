@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { MARKER, createAccount, headerLabel, takeToken } from './client';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-const me = { email: 'me@x.test', passkeys: [], browsers: [] };
+const me = { email: 'me@x.test', browsers: [] };
 
 describe('createAccount', () => {
   it.each([

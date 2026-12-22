@@ -13,9 +13,8 @@ export function signedOut(env: AccountEnv): Response {
 export async function handleMe(req: Request, env: AccountEnv): Promise<Response> {
   const auth = await authBrowser(env, req);
   if (!auth) return signedOut(env);
-  const [user, passkeys, browsers, phones] = await env.DB.batch([
+  const [user, browsers, phones] = await env.DB.batch([
     env.DB.prepare('SELECT email FROM users WHERE id = ?').bind(auth.userId),
-    env.DB.prepare('SELECT credential_id AS id, created_at AS createdAt, last_used_at AS lastUsedAt FROM passkeys WHERE user_id = ? ORDER BY created_at').bind(auth.userId),
     env.DB.prepare('SELECT id, label, last_seen_at AS lastSeenAt FROM browsers WHERE user_id = ? ORDER BY last_seen_at DESC').bind(auth.userId),
     env.DB.prepare(
       "SELECT id, browser_id AS browserId, name, last_seen_at AS lastSeenAt FROM devices WHERE user_id = ? AND status = 'active' ORDER BY created_at",
@@ -27,7 +26,6 @@ export async function handleMe(req: Request, env: AccountEnv): Promise<Response>
   return apiJson(
     {
       email,
-      passkeys: passkeys.results,
       browsers: (browsers.results as { id: string; label: string; lastSeenAt: number }[]).map((b) => ({
         ...b,
         current: b.id === auth.browserId,

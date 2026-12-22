@@ -20,20 +20,19 @@ export function PrivacyContent({ accounts }: { accounts: boolean }) {
     <div className="acct privacy">
       <section>
         <h2>Training</h2>
-        <p>Your inputs and results are never uploaded. Up to 200 finished sessions are kept in this browser, under History, until you delete them. Your device setup is saved in this browser only.</p>
+        <p>Your inputs and results are never uploaded. Up to 200 finished sessions are kept in this browser, under History, until you delete them or newer ones replace them. You can turn History off. Your device setup is saved in this browser only.</p>
       </section>
       {accounts && (
         <section>
           <h2>If you make an account</h2>
           <p>We keep:</p>
           <ul>
-            <li>your email address, and your Google account ID if you use Google</li>
-            <li>the public half of your passkeys</li>
+            <li>your email address</li>
             <li>the names of your paired phones and browsers, and when they were last used</li>
           </ul>
           <p>We never store your training inputs or results.</p>
           <p>Cookies keep you signed in, and a note in this browser remembers that you have an account. Neither tracks you.</p>
-          <p>Mailgun sends the sign-in emails. Google takes part only if you choose it. Cloudflare runs the site and its database.</p>
+          <p>Mailgun sends the sign-in emails. Cloudflare runs the site and its database.</p>
           <p>We delete an account after a year without use. Delete it yourself any time on <Link to="/account">Account</Link>.</p>
         </section>
       )}
