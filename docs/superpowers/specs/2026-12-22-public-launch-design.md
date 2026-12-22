@@ -140,10 +140,11 @@ Items marked **[call]** are the assistant's calls, open to owner correction.
   (`run_worker_first`); every other path stays static, so training never
   touches server code.
 - Request rules: `POST` only (else 405), unknown `/api/*` 404,
-  `Content-Type: application/json`, body <= 16 KB (413), `Origin` must match
+  `Content-Type: application/json`, body <= 32 KiB (413; 4000 four-byte
+  code points alone are 16000 bytes), `Origin` must match
   the request's own host (403; this works on production and preview hosts),
   schema validation (400): `kind` in {bug, hardware, idea}, `message` 1-4000
-  chars, `email` optional, <= 254 chars, no CR/LF, basic shape check,
+  code points, `email` optional, <= 254 chars, no CR/LF, basic shape check,
   `details` optional, <= 8 KB serialized.
 - Rate limit: Workers Rate Limiting binding keyed on `CF-Connecting-IP`
   (**[call]** 5 requests / 60 s) -> 429.
