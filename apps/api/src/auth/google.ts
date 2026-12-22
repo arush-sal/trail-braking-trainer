@@ -8,7 +8,7 @@ import { GCONF_COOKIE, consumeChallenge, clearChallengeCookie, createChallenge }
 import { readCookie } from './cookies';
 import { randomSecret, sha256, timingSafeEqual } from './crypto';
 import type { AccountEnv } from './gate';
-import { emailAllowed, ipAllowed } from './limits';
+import { emailAllowed, ipAllowed, startAllowed } from './limits';
 import { EMAIL_LINK_TTL_MS, sendSignInLink } from './links';
 import { startSession } from './session';
 import { findOrCreateUser, normalizeEmail } from './users';
@@ -41,8 +41,8 @@ const redirect = (location: string, cookies: string[] = []): Response =>
   apiEmpty(302, [['Location', location], ...cookies.map((c): [string, string] => ['Set-Cookie', c])]);
 const failure = (): Response => redirect('/account?error=google', [clearChallengeCookie()]);
 
-export async function handleGoogleStart(_req: Request, env: AccountEnv): Promise<Response> {
-  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return redirect('/account?error=google');
+export async function handleGoogleStart(req: Request, env: AccountEnv): Promise<Response> {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !(await startAllowed(env, req))) return redirect('/account?error=google');
   const now = Date.now();
   const state = randomSecret();
   const verifier = randomSecret();

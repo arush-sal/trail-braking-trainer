@@ -67,6 +67,15 @@ describe('GET /api/auth/google/start', () => {
     expect(row).toEqual({ kind: 'oauth', value: p.get('state') });
   });
 
+  it('a client over the per-IP limit is sent back and writes nothing', async () => {
+    const keys: string[] = [];
+    const RL_AUTH = { limit: async ({ key }: { key: string }) => (keys.push(key), { success: false }) };
+    const r = await handle(new Request(`${ORIGIN}/api/auth/google/start`, { headers: { 'CF-Connecting-IP': '198.51.100.7' } }), { ...base, RL_AUTH } as Env, routes);
+    expect(r.headers.get('location')).toBe('/account?error=google');
+    expect(keys).toEqual(['198.51.100.7']);
+    expect(await count('SELECT count(*) AS n FROM auth_challenges')).toBe(0);
+  });
+
   it('redirects with an error when Google is not configured', async () => {
     const r = await get('/api/auth/google/start', '', { ...base, GOOGLE_CLIENT_ID: undefined } as Env);
     expect(r.status).toBe(302);

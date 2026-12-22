@@ -9,8 +9,9 @@ Status: nothing here is deployed. The deploy wiring belongs to the release pipel
 |---|---|---|---|
 | `DB` | D1, `bindings.d1({ id })` | the owner's database | account routes 404 |
 | `SITE_ORIGIN` | text | `https://trail-braking-trainer.aru.sh` | account routes 404 |
-| `ACCOUNTS_MODE` | text | `off`, `hidden` or `on`; start at `off` | `off` |
+| `ACCOUNTS_MODE` | text | `on` in v0.3.0 (`off` and `hidden` exist too) | `off` |
 | `RL_EMAIL` | rate limit | 5 per 60 s, new namespace id | no per-IP limit on sign-in mail |
+| `RL_AUTH` | rate limit | 20 per 60 s, new namespace id | anyone can fill the database with unfinished Google and passkey sign-ins |
 | `RL_PAIR` | rate limit | 120 per 60 s, new namespace id (a phone polls once a second for up to 2 minutes) | no per-IP limit on pairing |
 | `EMAIL_DAILY_CAP` | text, optional | total sign-in mails per 24 h | 200 |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | secret | from the owner's Google client | "Continue with Google" ends in an error |
@@ -53,17 +54,26 @@ tests, and point sign-in at another identity provider.
    The deploy token needs Account > D1 > Edit.
 4. **Analytics:** in Cloudflare Web Analytics, open Manage site > Advanced options > Add rule, and exclude
    `/account*` and `/pair*`.
-5. **First release with accounts:** approve it with `ACCOUNTS_MODE=off`. Check that the site and feedback
-   still work.
-6. **Hidden:** release with `ACCOUNTS_MODE=hidden`. Open `/account` yourself and run the checks below.
-7. **Public:** release with `ACCOUNTS_MODE=on` and `ACCOUNTS_PUBLIC = true`
-   (`apps/web/src/features/account/client.ts`, the Sign in link). To switch accounts off again, release with `off`: sign-in
-   and pairing stop, the data stays, and training is unaffected.
+5. **Release v0.3.0** (owner decision, 2026-12-23: one release with history, accounts, the relay and the
+   Android app, no staged releases). It ships with `ACCOUNTS_MODE=on` and the Sign in link public, so
+   steps 1-4 must be done before approving it.
+6. **Check right after approval, before announcing:** run the list below on the live site. Accounts are
+   already public during these checks.
 
-## Checks while hidden (record them in `docs/validation-log.md`)
+## If something is wrong
+- **Only accounts are broken:** release a patch with `ACCOUNTS_MODE=off`. Sign-in and pairing stop; the
+  rest of v0.3.0, the data and the clean-up job stay. A visitor who opens `/account` is told accounts
+  aren't available.
+- **More than accounts is broken:** roll back to v0.2.1. The account data stays in the database, but
+  people can no longer reach the page that deletes it, so handle requests sent to `tbt-admin@aru.sh` by
+  hand. The cron trigger outlives the rollback and calls a Worker without a `scheduled` handler: it fails
+  harmlessly, and **retention stops** until a release with accounts is back.
+
+## Checks after approval (record them in `docs/validation-log.md`)
 - Email link: arrives, not in spam, opens on a phone and on the PC.
 - Google: a Gmail account, and one account on another domain (it must ask for an email confirmation).
 - Passkey: add, sign out, sign in, remove; on a real device.
 - Pair a real phone; the number matches; Unpair cuts it off.
 - Delete the account, then sign in again: it starts empty.
+- `/account` and `/pair` load without the Web Analytics beacon.
 - The day after: the cron trigger exists and ran without an error.

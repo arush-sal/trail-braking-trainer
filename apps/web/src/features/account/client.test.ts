@@ -82,6 +82,7 @@ it('headerLabel: Sign in only once accounts are public, Account whenever signed 
   expect(headerLabel({ status: 'signedOut', hidden: true }, false)).toBeNull();
   expect(headerLabel({ status: 'loading' }, true)).toBe('Sign in');
   expect(headerLabel({ status: 'off' }, true)).toBeNull();
+  expect(headerLabel({ status: 'signedOut', hidden: true }, true)).toBeNull();
   expect(headerLabel({ status: 'signedIn', me }, false)).toBe('Account');
 });
 

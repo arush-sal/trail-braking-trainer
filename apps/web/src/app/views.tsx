@@ -237,6 +237,7 @@ export function GuideContent() {
       <section id="privacy" className="gsec" aria-labelledby="privacy-h">
         <h2 id="privacy-h">Privacy</h2>
         <p>{PRIVACY}</p>
+        <p><Link to="/privacy">Accounts and everything else</Link></p>
       </section>
     </article>
   );

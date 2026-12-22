@@ -92,6 +92,18 @@ on `/api/*`. Accounts build on that same Worker.
     link), then switching it to `on`.
 - Account code merges to master only after the v0.2.0 tag.
 
+## Amendment (2026-12-23): one public release
+Owner decision: v0.3.0 ships history, accounts, the relay and the Android app
+together, with `ACCOUNTS_MODE=on` and the Sign in link public. This replaces
+the dark launch above (hidden first, then on). The owner checks the live site
+right after approval, before announcing. The way back is a patch release with
+`ACCOUNTS_MODE=off`, or a rollback to v0.2.1; `docs/accounts-deploy.md` has the
+consequences of each. Accepted risk: sign-in, pairing and mail delivery meet
+real services for the first time while already public.
+
+Starting a Google or passkey sign-in is now limited per IP (`RL_AUTH`),
+because each start stores a row and needs no login.
+
 ## Evidence / validation
 None yet. Live sign-in, passkeys and pairing are recorded in
 `docs/validation-log.md` only with evidence.

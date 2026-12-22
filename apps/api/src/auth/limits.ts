@@ -7,6 +7,14 @@ import type { AccountEnv } from './gate';
 export const PER_ADDRESS_PER_HOUR = 5;
 export const DEFAULT_DAILY_CAP = 200;
 
+/**
+ * Per-IP limit on starting a Google or passkey sign-in: each start stores a challenge, and anyone
+ * can ask for one. Allowed when the binding is absent (local/dev).
+ */
+export async function startAllowed(env: AccountEnv, req: Request): Promise<boolean> {
+  return !env.RL_AUTH || (await env.RL_AUTH.limit({ key: ipKey(req.headers.get('CF-Connecting-IP') ?? 'unknown') })).success;
+}
+
 /** Per-IP limit on sign-in mail; allowed when the binding is absent (local/dev). */
 export async function ipAllowed(env: AccountEnv, req: Request): Promise<boolean> {
   if (!env.RL_EMAIL) return true;

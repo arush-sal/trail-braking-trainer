@@ -23,12 +23,12 @@ export type Account = AccountApi & {
   load(onAccountPage: boolean): void;
 };
 
-/** Go-live switch for the public Sign in link. Set it to true in the release that sets ACCOUNTS_MODE=on. */
-export const ACCOUNTS_PUBLIC: boolean = false;
+/** The public Sign in link. Ships as true together with ACCOUNTS_MODE=on (v0.3.0). */
+export const ACCOUNTS_PUBLIC: boolean = true;
 /** Header link text, or null for no link. */
 export function headerLabel(s: AccountState, isPublic = ACCOUNTS_PUBLIC): string | null {
   if (s.status === 'signedIn') return 'Account';
-  return isPublic && s.status !== 'off' ? 'Sign in' : null;
+  return isPublic && s.status !== 'off' && !(s.status === 'signedOut' && s.hidden) ? 'Sign in' : null;
 }
 
 /** "Someone has signed in here": not personal, it only saves other visitors a request to the Worker. */

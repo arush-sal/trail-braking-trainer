@@ -188,6 +188,17 @@ describe('passkey sign-in', () => {
     }
   });
 
+  it('options are rate limited per IP and then write nothing', async () => {
+    const RL_AUTH = { limit: async () => ({ success: false }) };
+    const r = await handle(
+      new Request(`${ORIGIN}/api/auth/passkey/login/options`, { method: 'POST', headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: '{}' }),
+      { ...base, RL_AUTH } as Env,
+      routes,
+    );
+    expect(r.status).toBe(429);
+    expect(await count('SELECT count(*) AS n FROM auth_challenges')).toBe(0);
+  });
+
   it('options and verify need the exact Origin', async () => {
     expect((await post('/api/auth/passkey/login/options', {}, '', { Origin: 'https://evil.test' })).status).toBe(403);
     expect((await post('/api/auth/passkey/login/verify', { response: {} }, '', { Origin: 'https://evil.test' })).status).toBe(403);

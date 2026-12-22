@@ -6,16 +6,25 @@ const me = (page: Page, status: number, body: unknown) =>
   page.route('**/api/me', (r) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }));
 const header = (page: Page) => page.getByRole('banner');
 
-test('accounts off: no Sign in link, training works, /account says so', async ({ page }) => {
+test('accounts off: training works, and /account says so and drops the Sign in link', async ({ page }) => {
   await me(page, 404, { error: 'not_found' });
   await page.goto('/train');
   await expect(page.getByRole('heading', { level: 1, name: 'Train' })).toBeVisible();
-  await expect(header(page).getByRole('link', { name: 'Sign in' })).toHaveCount(0);
   await page.goto('/account');
   await expect(page.getByText("Accounts aren't available yet.")).toBeVisible();
+  await expect(header(page).getByRole('link', { name: 'Sign in' })).toHaveCount(0);
 });
 
-test('hidden mode serves /account, but nothing announces it', async ({ page }) => {
+test('Sign in is announced on every page, and in the Menu on narrow screens', async ({ page }) => {
+  await page.goto('/');
+  await expect(header(page).getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(header(page).getByRole('link', { name: 'Sign in' })).toBeHidden();
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await expect(page.getByRole('navigation', { name: 'Views (menu)' }).getByRole('link', { name: 'Sign in' })).toBeVisible();
+});
+
+test('hidden mode serves /account and drops the Sign in link there', async ({ page }) => {
   await me(page, 401, { error: 'signed_out', mode: 'hidden' });
   await page.goto('/account');
   await expect(page.getByRole('link', { name: 'Continue with Google' })).toBeVisible();

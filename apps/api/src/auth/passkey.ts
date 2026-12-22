@@ -14,6 +14,7 @@ import { signedOut } from './account';
 import { clearChallengeCookie, consumeChallenge, createChallenge } from './challenge';
 import { base64url, fromBase64url } from './crypto';
 import type { AccountEnv } from './gate';
+import { startAllowed } from './limits';
 import { readAuthPost, readSessionPost } from './request';
 import { startSession } from './session';
 
@@ -91,6 +92,7 @@ export async function handlePasskeyRegisterVerify(req: Request, env: AccountEnv)
 export async function handlePasskeyLoginOptions(req: Request, env: AccountEnv): Promise<Response> {
   const post = await readAuthPost(req, env);
   if (!post.ok) return post.res;
+  if (!(await startAllowed(env, req))) return apiJson({ error: 'rate_limited' }, 429);
   const options = await generateAuthenticationOptions({ rpID: rpID(env), userVerification: 'required' });
   const chal = await createChallenge(env, 'webauthn-login', options.challenge, {}, CHALLENGE_TTL_MS, Date.now());
   return apiJson(options, 200, withCookies([chal.setCookie]));

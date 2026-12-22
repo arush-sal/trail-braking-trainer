@@ -56,7 +56,7 @@ function SignIn({ account, search }: { account: Account; search: string }) {
     const r = await signInWithPasskey(account);
     if (r === 'cancelled') return;
     if (r.status === 200) await account.refresh();
-    else setError(r.status === 0 ? OFFLINE : "That passkey didn't work. Use Google or email.");
+    else setError(r.status === 0 ? OFFLINE : r.status === 429 ? 'Too many tries. Wait a minute.' : "That passkey didn't work. Use Google or email.");
   };
   return (
     <div className="acct__signin">
