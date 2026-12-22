@@ -5,7 +5,7 @@
 import { ipKey } from '../feedback/feedback';
 import { apiEmpty, apiJson, readCapped } from '../http';
 import { signedOut } from './account';
-import { randomSecret, sha256 } from './crypto';
+import { randomPin, randomSecret, sha256 } from './crypto';
 import type { AccountEnv } from './gate';
 import { readSessionPost } from './request';
 import { authBrowser, requireJson } from './verify';
@@ -66,7 +66,7 @@ export async function handlePairClaim(req: Request, env: AccountEnv): Promise<Re
   const now = Date.now();
   const codeHash = await sha256(body.code);
   const deviceId = crypto.randomUUID();
-  const confirm = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0');
+  const confirm = randomPin();
   // One transaction: the device exists only if the code was open, and the code is claimed only
   // if the device was created. The final read also answers a repeat of the same claim (its first
   // 200 may have been lost), so the phone still learns its confirm number.

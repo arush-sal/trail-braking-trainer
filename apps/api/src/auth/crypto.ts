@@ -16,6 +16,14 @@ export function randomSecret(): string {
   return base64url(crypto.getRandomValues(new Uint8Array(32)));
 }
 
+/** Four uniform random digits: 14 random bits, redrawn past 9999 so no value is favoured. */
+export function randomPin(): string {
+  for (;;) {
+    const n = crypto.getRandomValues(new Uint16Array(1))[0] & 0x3fff;
+    if (n < 10000) return String(n).padStart(4, '0');
+  }
+}
+
 /** SHA-256 of the UTF-8 string, base64url. */
 export async function sha256(s: string): Promise<string> {
   return base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))));
