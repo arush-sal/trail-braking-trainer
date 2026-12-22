@@ -26,5 +26,6 @@ Cockpit v3 style, tested against the real Worker.
 - android-app's companion host: call `svc.companion()?.start()` once signed in, `refresh()` after
   Allow, Unpair and Remove browser, and `stop()` on sign-out and account deletion. Its branch must
   land first.
-- Phase 7: the deploy handoff.
+- Phase 7, the deploy handoff: written, `docs/accounts-deploy.md`. The wiring itself is
+  deployment-engg's, after the v0.2.0 tag.
 - Real Google, Mailgun, phone and authenticator checks, recorded in `docs/validation-log.md`.
