@@ -10,9 +10,12 @@
 import type { Command, DispatchResult } from '../controls/dispatcher';
 import { COMMANDS } from '../controls/dispatcher';
 import type { RunnerSnapshot, SessionRunner } from '../features/session/sessionRunner';
+import type { Values } from '../features/train/live';
+import { compactResults } from '../history/store';
+import type { RoundResult, SessionResults, SessionState } from '../wasm/sessionBridge';
 import { BACKOFF_MS, createLink, type Link, type LinkOptions, type UnknownOp } from './link';
 import { fromRelay, toRelay } from './relaySignal';
-import { PROTOCOL, type PhoneMessage, type SnapshotMsg } from './protocol';
+import { PROTOCOL, type Live, type PhoneMessage, type ResultsSummary, type RoundSummary, type SnapshotMsg } from './protocol';
 
 export const LOCK = 'tbt.companion.host';
 export const CHECK_MS = 5 * 60_000;
@@ -27,6 +30,9 @@ const STABLE_MS = 30_000;
 const MAX_EARLY = 64; // candidates kept with a phone's early offer
 /** ready/snapshot change detection, deadline and wake checks while a phone is online: at most 5 sends/s. */
 export const POLL_MS = 200;
+/** Live values to an open phone link (the site's own display rate), only in the LIVE states. */
+export const LIVE_MS = 100;
+const LIVE: readonly SessionState[] = ['COUNTDOWN', 'ACTIVE', 'REST'];
 /** A poll this much later than scheduled means the machine slept (more than background-tab throttling). */
 export const WAKE_MS = 60_000;
 /** Relay reconnect delays: the link's, then slower (each attempt re-checks the devices first). */
@@ -62,13 +68,38 @@ export type HostDeps = {
   view: () => string;
   navigate: (path: '/train') => void;
   appVersion: string;
+  /** The latest inputs; null = no reading. */
+  values: () => Values;
+  /** Whole seconds left in a countdown or a rest, else null. */
+  seconds: () => number | null;
+  /** The core's results(false) at this moment. */
+  results: () => SessionResults | null;
   now?: () => number;
   timers?: Pick<typeof globalThis, 'setTimeout' | 'clearTimeout' | 'setInterval' | 'clearInterval'>;
 };
 
-type Peer = { link: Link<'browser'>; signal: Set<(m: unknown) => void>; sent: { ready?: string; snapshot?: string } };
+/** The round or session that just finished, while its state lasts. */
+type Ended = { id: string; whole: boolean; results: SessionResults };
+type Peer = { link: Link<'browser'>; signal: Set<(m: unknown) => void>; sent: { ready?: string; snapshot?: string; ended?: Ended; traces?: number } };
 type Relayed = { type?: unknown; deviceId?: unknown; from?: unknown; state?: unknown };
 const NO_RUNNER: RunnerSnapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
+
+const clamp = (v: number | null | undefined, min: number, max: number) => (v == null ? null : Math.round(Math.min(max, Math.max(min, v)) * 1000) / 1000);
+/** Chart points to 0.01%: less than half the size of full doubles. */
+const short = (r: Partial<Record<string, Record<string, unknown[]>>>) =>
+  JSON.parse(JSON.stringify(r, (_, v: unknown) => (typeof v === 'number' ? Math.round(v * 1e4) / 1e4 : v))) as typeof r;
+const roundSummary = (r: RoundResult): RoundSummary => {
+  const s: Partial<RoundResult> = { ...r };
+  delete s.traces;
+  delete s.display;
+  delete s.shape;
+  return s as RoundSummary;
+};
+const resultsSummary = (r: SessionResults): ResultsSummary => {
+  const s = { ...r, rounds: r.rounds.map(roundSummary) };
+  delete s.error;
+  return s;
+};
 
 export function createCompanionHost(d: HostDeps) {
   const now = d.now ?? Date.now;
@@ -87,6 +118,9 @@ export function createCompanionHost(d: HostDeps) {
   let retries = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let poll: ReturnType<typeof setInterval> | undefined;
+  let liveTimer: ReturnType<typeof setInterval> | undefined;
+  let endedKey: string | null = null;
+  let ended: Ended | null = null;
   let ping: ReturnType<typeof setInterval> | undefined;
   let lastPoll = 0;
   let lastCheck = 0;
@@ -330,9 +364,11 @@ export function createCompanionHost(d: HostDeps) {
       if (poll === undefined) {
         lastPoll = now();
         poll = T.setInterval(tick, POLL_MS);
+        liveTimer = T.setInterval(live, LIVE_MS);
       }
     } else {
       T.clearInterval(poll);
+      T.clearInterval(liveTimer);
       poll = undefined;
     }
     update();
@@ -384,21 +420,63 @@ export function createCompanionHost(d: HostDeps) {
     const setup = s.state === 'IDLE' ? r?.setup : (r?.active ?? r?.setup);
     return {
       type: 'snapshot', state: s.state, round: s.round, rounds: s.rounds, roundsDone: s.roundsDone,
-      mode: s.mode, controls: s.controls?.length ? s.controls : undefined, primary: s.primary, selfPaced: s.selfPaced, held: s.held, retrying: s.retrying,
+      mode: s.mode, controls: s.controls?.length ? s.controls : undefined, primary: s.primary, selfPaced: s.selfPaced, seconds: d.seconds() ?? undefined, held: s.held, retrying: s.retrying,
       label: (setup?.name ?? '').slice(0, 256),
       allowed: Object.fromEntries(COMMANDS.map((c) => [c, r?.allowed(c) ?? false])) as Record<Command, boolean>,
     };
   }
 
-  /** ready and snapshot, each only when it changed since the last one this link took. */
+  function live() {
+    const s = d.runner()?.getSnapshot();
+    if (!s || !LIVE.includes(s.state) || !leased()) return;
+    const v = d.values();
+    const g = s.target?.values ?? s.terminalTargets;
+    const target = g && { b: clamp(g.brake, 0, 1) ?? undefined, s: clamp(g.steering, -1, 1) ?? undefined, t: clamp(g.throttle, 0, 1) ?? undefined };
+    const m: Live = { type: 'live', b: clamp(v.brake, 0, 1), s: clamp(v.steering, -1, 1), t: clamp(v.throttle, 0, 1), ...(target && { target }) };
+    for (const p of peers.values()) if (p.link.state === 'open') p.link.send(m);
+  }
+
+  /** Read from the core as the state changes, so results always belong to the state the phone was told. */
+  function finished(): Ended | null {
+    const s = d.runner()?.getSnapshot();
+    const whole = s?.state === 'COMPLETE' || s?.state === 'ABORTED';
+    const key = s && (whole || s.state === 'REST') ? `${s.state}:${s.roundsDone}` : null;
+    if (key === endedKey) return ended;
+    endedKey = key;
+    ended = null;
+    try {
+      const r = key ? d.results() : null;
+      if (r && !r.error && r.rounds.length) ended = { id: crypto.randomUUID(), whole, results: compactResults(r) };
+    } catch {
+      // the core failed: the PC says so itself
+    }
+    return ended;
+  }
+
+  /**
+   * ready and snapshot, each only when it changed since the last one this link took; then the results, once.
+   * One round's traces per call: a long session neither blocks the page nor fills the link's queue.
+   */
   function push(p: Peer) {
     if (p.link.state !== 'open' || !leased()) return;
-    const send = (key: keyof Peer['sent'], m: Parameters<Peer['link']['send']>[0]) => {
+    const send = (key: 'ready' | 'snapshot', m: Parameters<Peer['link']['send']>[0]) => {
       const j = JSON.stringify(m);
       if (p.sent[key] !== j && p.link.send(m)) p.sent[key] = j;
     };
     send('ready', { type: 'ready', audio: d.audio(), visible: d.doc.visibilityState === 'visible', view: d.view() });
     send('snapshot', snapshot());
+    const e = finished();
+    if (!e) return;
+    const { rounds } = e.results;
+    if (p.sent.ended !== e) {
+      p.sent.ended = e;
+      p.sent.traces = 0;
+      p.link.send(e.whole ? { type: 'sessionResults', id: e.id, results: resultsSummary(e.results) } : { type: 'roundResult', result: roundSummary(rounds.at(-1)!) });
+    } else if (e.whole && p.sent.traces! < rounds.length) {
+      const index = p.sent.traces!++;
+      const { display, shape } = rounds[index]!;
+      p.link.send({ type: 'roundTraces', id: e.id, index, display: short(display) as RoundResult['display'], ...(shape && { shape: short(shape) as RoundResult['shape'] }) });
+    }
   }
 
   function fromPhone(id: string, p: Peer, m: Exclude<PhoneMessage, { type: 'hello' | 'incompatible' }> | UnknownOp) {

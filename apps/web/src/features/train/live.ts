@@ -2,6 +2,7 @@
 // brake/throttle overlap. Pure.
 import type { Axis } from '../../input/types';
 import type { Metric, SessionEvent, SessionResults, Snapshot } from '../../wasm/sessionBridge';
+import type { Setup } from '../session/sessionRunner';
 import type { TracePoint } from './trace';
 
 export type Values = Record<Axis, number | null>;
@@ -59,6 +60,9 @@ export function stageClock(c: StageClock, e: SessionEvent, restMs: number): Stag
   if (e.from === 'REST' && e.to === 'PAUSED') return { countdown, restEndsAt: null, restLeftMs: Math.max(0, (c.restEndsAt ?? e.atMs) - e.atMs) };
   return { countdown, restEndsAt: null, restLeftMs: e.to === 'PAUSED' ? c.restLeftMs : null };
 }
+
+/** The rest between rounds of a session config; the core's default when it leaves it out. */
+export const restMsOf = (c: Setup['config'] | null | undefined): number => (c && ('drill' in c ? c.drill.restMs : c.session?.restMs)) ?? 5000;
 
 /** Whole seconds of rest left at nowMs (frozen while paused), or null outside rest. */
 export function restLeft(c: StageClock, nowMs: number): number | null {

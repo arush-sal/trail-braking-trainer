@@ -16,9 +16,10 @@ import { NAV_ROUTES, navigate, toPath } from './route';
 import { createVoice, type VoiceOptions } from '../controls/voice';
 import type { Command, CommandSource, DispatchResult } from '../controls/dispatcher';
 import { createGamepadAdapter, type AdapterOptions, type Mappings } from '../input/gamepad/adapter';
-import type { InputFrame } from '../input/types';
+import { MAX_FRAME_GAP_MS, type InputFrame } from '../input/types';
 import type { SessionBridge, SessionEvent } from '../wasm/sessionBridge';
 import type { RunnerOptions, SessionRunner } from '../features/session/sessionRunner';
+import { INITIAL_CLOCK, restLeft, restMsOf, stageClock } from '../features/train/live';
 import type { TestDriver } from '../testing/driver';
 import { DEFAULT_GAIN } from '../audio/synth/mapping';
 import { TOGGLEABLE } from '../audio/speech/announcer';
@@ -303,6 +304,20 @@ export function createServices(o: ServicesOptions = {}) {
     (globalThis as unknown as { __tbtTest?: TestHook }).__tbtTest = h;
   }
 
+  // What a paired phone's second screen shows (R-048).
+  let frame: InputFrame | null = null;
+  let clock = INITIAL_CLOCK;
+  let core: Partial<Pick<SessionBridge, 'results'>> | null = null;
+  const phoneFeed: Pick<HostDeps, 'values' | 'seconds' | 'results'> = {
+    values: () => {
+      const f = frame && performance.now() - frame.receivedMonoMs <= MAX_FRAME_GAP_MS ? frame : null;
+      const v = (a: 'brake' | 'steering' | 'throttle') => (f?.[a].available ? f[a].normalized : null);
+      return { brake: v('brake'), steering: v('steering'), throttle: v('throttle') };
+    },
+    seconds: () => clock.countdown ?? restLeft(clock, performance.now()),
+    results: () => core?.results?.() ?? null,
+  };
+
   // Companion host (ADR 0021), made on first use. Without Web Locks (old browsers, jsdom) there is none.
   let host: CompanionHost | null | undefined;
   const companion = (): CompanionHost | null => {
@@ -318,20 +333,29 @@ export function createServices(o: ServicesOptions = {}) {
       audio: () => (sonify.state === 'running' && !sonify.muted ? 'on' : 'locked'),
       view: () => toPath(location.pathname).slice(1) || 'main',
       appVersion: import.meta.env.VITE_APP_VERSION ?? 'dev',
+      ...phoneFeed,
       ...o.companion,
     }));
   };
 
   return {
-    sonify, keepAlive, announcer, runnerRef, bindings, voice, hook, trace, setup, companion,
+    sonify, keepAlive, announcer, runnerRef, bindings, voice, hook, trace, setup, companion, phoneFeed,
     history: createHistoryStore({ idb: o.idb }),
-    pushFrame: (f: InputFrame) => runnerRef.current?.pushFrame(f),
+    pushFrame: (f: InputFrame) => {
+      frame = f;
+      runnerRef.current?.pushFrame(f);
+    },
     setTrainingMappings: (m: Mappings) => { trainingMaps = m; },
     watchPads,
-    /** Keep-alive follows the core session (PREPARE arrives on the first pump step after Start); returns the cleanup. */
-    watchSession: (bridge: Pick<SessionBridge, 'subscribe'>) => {
-      const off = bridge.subscribe(({ snapshot }) => keepAlive.setSession(snapshot.state));
-      return () => { off(); keepAlive.setSession('IDLE'); };
+    /** Keep-alive and a phone's clock follow the core session (PREPARE arrives on the first pump step after Start); returns the cleanup. */
+    watchSession: (bridge: Pick<SessionBridge, 'subscribe'> & Partial<Pick<SessionBridge, 'results'>>) => {
+      core = bridge;
+      const off = bridge.subscribe(({ events, snapshot }) => {
+        keepAlive.setSession(snapshot.state);
+        for (const e of events) clock = stageClock(clock, e, restMsOf(runnerRef.current?.active?.config));
+        if (snapshot.state !== 'COUNTDOWN') clock = { ...clock, countdown: null };
+      });
+      return () => { off(); keepAlive.setSession('IDLE'); clock = INITIAL_CLOCK; core = null; };
     },
   };
 }

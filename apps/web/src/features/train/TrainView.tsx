@@ -18,7 +18,7 @@ import { MoreMenu, type MenuItem } from './MoreMenu';
 import { InputsPanel } from './InputsPanel';
 import { DeviationHeader, TrainChart, type TargetCurve } from './TrainChart';
 import { instruction, phaseAt, roundDurationMs, type ActiveConfig } from './instruction';
-import { INITIAL_CLOCK, debriefMetrics, deviation, overlapOf, restLeft, stageClock, valuesTable, type StageClock, type Values } from './live';
+import { INITIAL_CLOCK, debriefMetrics, deviation, overlapOf, restLeft, restMsOf, stageClock, valuesTable, type StageClock, type Values } from './live';
 import { createTrace, type Trace } from './trace';
 import type { ToneStyle } from '../../audio/sonify/SonifyEngine';
 
@@ -163,7 +163,7 @@ export function TrainView(p: TrainViewProps) {
   const running = configOf(runner?.active);
   const shownCfg = state === 'IDLE' ? configOf(runner?.setup) : (running ?? configOf(runner?.setup));
   const keys = keysFor(p.bindings);
-  useEffect(() => { restMsRef.current = (running && ('drill' in running ? running.drill.restMs : running.session?.restMs)) ?? 5000; });
+  useEffect(() => { restMsRef.current = restMsOf(running); });
   const say = instruction(snap, state === 'IDLE' ? null : running, { resumeKey: keys.resume.kbd });
   const channels = channelsOf(shownCfg);
   const chKey = channels.join();

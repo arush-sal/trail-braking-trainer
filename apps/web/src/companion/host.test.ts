@@ -4,6 +4,9 @@ import type { Link, LinkOptions, LinkState, UnknownOp } from './link';
 import type { BrowserMessage, PhoneMessage } from './protocol';
 import type { Command, DispatchResult } from '../controls/dispatcher';
 import type { RunnerSnapshot } from '../features/session/sessionRunner';
+import type { Values } from '../features/train/live';
+import type { RoundResult, SessionResults } from '../wasm/sessionBridge';
+import { parseBrowserMessage } from './protocol';
 
 /** WebSocket stand-in: records what the host sends; the test plays the relay. */
 class FakeWS {
@@ -123,10 +126,14 @@ function env(o: { reply?: () => Promise<Response> | Response; locks?: ReturnType
   const navigate = vi.fn();
   let audio: 'on' | 'locked' = 'on';
   let view = 'train';
+  let values: Values = { brake: null, steering: null, throttle: null };
+  let seconds: number | null = null;
+  let results: SessionResults | null = null;
   const locks = o.locks ?? fakeLocks();
   const deps: HostDeps = {
     fetch, WebSocket: FakeWS, locks, createLink: fakeCreateLink, doc, win, relayUrl: 'wss://tbt.test/api/relay',
     runner: () => runner, dispatch, audio: () => audio, view: () => view, navigate, appVersion: 'v1.2.3',
+    values: () => values, seconds: () => seconds, results: () => results,
   };
   const host = createCompanionHost(deps);
   return {
@@ -136,6 +143,9 @@ function env(o: { reply?: () => Promise<Response> | Response; locks?: ReturnType
     setAllowed: (c: Command[]) => void (allowed = new Set(c)),
     setAudio: (a: 'on' | 'locked') => void (audio = a),
     setView: (v: string) => void (view = v),
+    setValues: (v: Partial<Values>) => void (values = { ...values, ...v }),
+    setSeconds: (n: number | null) => void (seconds = n),
+    setResults: (r: SessionResults | null) => void (results = r),
     setVisible: (v: boolean) => {
       doc.visibilityState = v ? 'visible' : 'hidden';
       doc.dispatchEvent(new Event('visibilitychange'));
@@ -498,6 +508,111 @@ describe('peers', () => {
     expect(host.status.state).toBe('waiting');
     relay().push({ type: 'peer', deviceId: 'd1', state: 'online' });
     expect(live()).toEqual([]);
+  });
+});
+
+describe('second screen (R-048)', () => {
+  const of = <T extends BrowserMessage['type']>(l: FakeLink, type: T) => l.sent.filter((m): m is Extract<BrowserMessage, { type: T }> => m.type === type);
+  /** As the phone reads it: null when its validator refuses the message. */
+  const wire = (m: unknown) => parseBrowserMessage(JSON.parse(JSON.stringify(m)));
+  const trace = (n: number) => ({ t: Array.from({ length: n }, (_, i) => i), actual: Array<number>(n).fill(0.5), valid: Array<boolean>(n).fill(true) });
+  const round = (n: number, over: Partial<RoundResult> = {}): RoundResult => ({
+    round: n, attempt: 1, outcome: 'completedTimed', selfPaced: false, durationMs: 5000, phases: [], display: { brake: trace(3) }, accuracy: [], smoothness: [], timing: [], ...over,
+  });
+  const results = (rounds: RoundResult[], over: Partial<SessionResults> = {}): SessionResults => ({ apiVersion: 1, mode: 'guided', rounds, consistency: [], recommendations: [], ...over });
+
+  it('sends the live values and the target ten times a second, only while a round runs, counts down or rests', async () => {
+    const { link: l, ...e } = await connected();
+    e.setValues({ brake: 0.41237, steering: -0.2, throttle: null });
+    await tick(1000);
+    expect(of(l, 'live')).toEqual([]);
+    e.setSnap({ state: 'ACTIVE', round: 1, rounds: 3, target: { values: { brake: 0.4 } } as RunnerSnapshot['target'] });
+    await tick(1000);
+    expect(of(l, 'live')).toHaveLength(10);
+    expect(of(l, 'live')[0]).toEqual({ type: 'live', b: 0.412, s: -0.2, t: null, target: { b: 0.4 } });
+    for (const [state, sends] of [['COUNTDOWN', true], ['REST', true], ['PAUSED', false], ['SOURCE_LOST', false], ['COMPLETE', false]] as const) {
+      e.setSnap({ state, target: undefined });
+      l.sent.length = 0;
+      await tick(500);
+      expect(of(l, 'live').length > 0, state).toBe(sends);
+    }
+  });
+  it('an input a little outside its range still reaches the phone', async () => {
+    const { link: l, ...e } = await connected();
+    e.setValues({ brake: 1.0004, steering: -1.02, throttle: -0.001 });
+    e.setSnap({ state: 'ACTIVE' });
+    await tick(POLL_MS);
+    expect(of(l, 'live')[0]).toEqual({ type: 'live', b: 1, s: -1, t: 0 });
+    expect(wire(of(l, 'live')[0])).toEqual(of(l, 'live')[0]);
+  });
+  it('the snapshot carries the seconds left in a countdown or a rest', async () => {
+    const { link: l, ...e } = await connected();
+    expect(of(l, 'snapshot')[0]!.seconds).toBeUndefined();
+    e.setSnap({ state: 'COUNTDOWN' });
+    e.setSeconds(3);
+    await tick(POLL_MS);
+    e.setSeconds(2);
+    await tick(POLL_MS);
+    expect(of(l, 'snapshot').slice(1).map((m) => m.seconds)).toEqual([3, 2]);
+  });
+  it('after a round: its metrics, once, without traces', async () => {
+    const { link: l, ...e } = await connected();
+    e.setSnap({ state: 'REST', round: 3, rounds: 3, roundsDone: 2 });
+    e.setResults(results([round(1), round(2)]));
+    await tick(1000);
+    expect(of(l, 'roundResult')).toEqual([{ type: 'roundResult', result: { ...round(2), display: undefined } }]);
+    expect(wire(of(l, 'roundResult')[0])).toEqual(of(l, 'roundResult')[0]);
+    expect(of(l, 'sessionResults')).toEqual([]);
+  });
+  it('after the session: all metrics, then the traces of each round, under one id', async () => {
+    const { link: l, ...e } = await connected();
+    e.setSnap({ state: 'COMPLETE', round: 2, rounds: 2, roundsDone: 2 });
+    const u = Array.from({ length: 5000 }, (_, i) => i / 4999);
+    e.setResults(results([round(1), round(2, { display: {}, shape: { brake: { u, actual: u, desired: u } } })]));
+    await tick(1000);
+    const [all, ...more] = of(l, 'sessionResults');
+    expect(more).toEqual([]);
+    expect(all!.results.rounds.map((r) => [r.round, 'display' in r, 'shape' in r])).toEqual([[1, false, false], [2, false, false]]);
+    const traces = of(l, 'roundTraces');
+    expect(traces.map((t) => [t.id, t.index])).toEqual([[all!.id, 0], [all!.id, 1]]);
+    expect(traces[0]!.display.brake!.t).toHaveLength(3);
+    expect(traces[1]!.shape!.brake!.u).toHaveLength(1000);
+    for (const m of [all!, ...traces]) expect(wire(m)).toEqual(m);
+    expect(l.sent.indexOf(all!)).toBeLessThan(l.sent.indexOf(traces[0]!));
+  });
+  it('a phone that connects after the session gets the results too, and an empty or failed one sends none', async () => {
+    const { link: l, ...e } = await connected();
+    e.setResults(results([], { error: 'no session' }));
+    e.setSnap({ state: 'ABORTED', roundsDone: 0 });
+    await tick(1000);
+    e.setSnap({ state: 'ACTIVE' });
+    await tick(1000);
+    e.setResults(results([]));
+    e.setSnap({ state: 'ABORTED' });
+    await tick(1000);
+    expect(of(l, 'sessionResults')).toEqual([]);
+    e.setResults(results([round(1)]));
+    e.setSnap({ state: 'COMPLETE', roundsDone: 1 });
+    await tick(POLL_MS);
+    l.setState('connecting');
+    l.setState('open');
+    expect(of(l, 'sessionResults')).toHaveLength(2);
+  });
+  it('a new session stops the traces of the last one', async () => {
+    const { link: l, ...e } = await connected();
+    e.setResults(results(Array.from({ length: 50 }, (_, i) => round(i + 1))));
+    e.setSnap({ state: 'COMPLETE', roundsDone: 50 });
+    await tick(5 * POLL_MS);
+    e.setSnap({ state: 'PREPARE', roundsDone: 0 });
+    await tick(20 * POLL_MS);
+    expect(of(l, 'roundTraces')).toHaveLength(4);
+  });
+  it('a core that fails to give results leaves the rest working', async () => {
+    const { link: l, ...e } = await connected();
+    e.deps.results = () => { throw new Error('core'); };
+    e.setSnap({ state: 'COMPLETE' });
+    await tick(1000);
+    expect(of(l, 'snapshot').at(-1)!.state).toBe('COMPLETE');
   });
 });
 

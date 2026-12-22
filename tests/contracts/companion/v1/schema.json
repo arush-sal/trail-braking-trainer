@@ -791,6 +791,11 @@
         "held": {
           "type": "boolean"
         },
+        "seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        },
         "retrying": {
           "type": "boolean"
         }

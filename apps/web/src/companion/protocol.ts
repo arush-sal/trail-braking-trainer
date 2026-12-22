@@ -32,6 +32,8 @@ export type SnapshotMsg = {
   controls?: Axis[];
   primary?: Axis;
   selfPaced?: boolean;
+  /** Whole seconds left in a countdown or a rest. */
+  seconds?: number;
   /** RunnerSnapshot.held / .retrying (sessionRunner.ts). */
   held?: boolean;
   retrying?: boolean;
@@ -238,7 +240,7 @@ const BROWSER: Record<BrowserMessage['type'], V<BrowserMessage>> = {
   snapshot: msg(
     'snapshot',
     { state: STATE, round: int(0, MAX_ROUNDS), rounds: int(0, MAX_ROUNDS), roundsDone: int(0, MAX_ROUNDS), label: text(256), allowed: flags(COMMANDS) },
-    { mode: MODE, controls: axes, primary: axis, selfPaced: bool, held: bool, retrying: bool },
+    { mode: MODE, controls: axes, primary: axis, selfPaced: bool, seconds: int(0, MAX_DURATION_MS / 1000), held: bool, retrying: bool },
   ),
   live: msg('live', { b: nullable(unit), s: nullable(signed), t: nullable(unit) }, { target: object({}, { b: unit, s: signed, t: unit }) }),
   roundResult: msg('roundResult', { result: roundSummary }),

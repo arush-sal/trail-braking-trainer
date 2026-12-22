@@ -257,8 +257,8 @@ describe('Bluetooth keep-alive wiring (ADR 0018)', () => {
     return { f, svc };
   };
   const bridge = () => {
-    let fn: ((b: { snapshot: { state: string } }) => void) | null = null;
-    return { subscribe: (f: typeof fn) => { fn = f; return () => { fn = null; }; }, step: (state: string) => fn?.({ snapshot: { state } }) };
+    let fn: ((b: { events: []; snapshot: { state: string } }) => void) | null = null;
+    return { subscribe: (f: typeof fn) => { fn = f; return () => { fn = null; }; }, step: (state: string) => fn?.({ events: [], snapshot: { state } }) };
   };
 
   it('starts on the unlock gesture itself (Enable sound / Test tone), then follows the session', async () => {
@@ -637,5 +637,33 @@ describe('companion host (ADR 0021)', () => {
     expect(opened).toEqual([[`ws://${location.host}/api/relay`, ['tbt.companion.v1']]]);
     expect(host.status.state).toBe('waiting');
     host.stop();
+  });
+
+  it('gives a phone the inputs, the seconds left and the results of the running session', async () => {
+    const svc = createServices(base);
+    const deps = svc.phoneFeed;
+    const none = { brake: null, steering: null, throttle: null };
+    expect([deps.values(), deps.seconds(), deps.results()]).toEqual([none, null, null]);
+
+    const m = (normalized: number, available = true) => ({ raw: null, normalized, available });
+    svc.pushFrame({ brake: m(0.4), steering: m(-0.1), throttle: m(0, false), receivedMonoMs: performance.now() } as never);
+    expect(deps.values()).toEqual({ brake: 0.4, steering: -0.1, throttle: null });
+    svc.pushFrame({ brake: m(0.4), steering: m(-0.1), throttle: m(0, false), receivedMonoMs: performance.now() - 1000 } as never);
+    expect(deps.values()).toEqual(none); // stale: the input stopped
+
+    let emit!: (s: unknown) => void;
+    const results = { apiVersion: 1, mode: 'freeform', rounds: [], consistency: [], recommendations: [] };
+    svc.runnerRef.current = { active: { config: { session: { restMs: 8000 } } } } as never;
+    const off = svc.watchSession({ subscribe: (cb: never) => ((emit = cb), () => undefined), results: () => results } as never);
+    const step = (state: string, ...events: unknown[]) => emit({ events, snapshot: { state } });
+    step('COUNTDOWN', { kind: 'stateChanged', from: 'PREPARE', to: 'COUNTDOWN', atMs: performance.now() }, { kind: 'countdown', remaining: 3, atMs: performance.now() });
+    expect(deps.seconds()).toBe(3);
+    step('ACTIVE', { kind: 'stateChanged', from: 'COUNTDOWN', to: 'ACTIVE', atMs: performance.now() });
+    expect(deps.seconds()).toBeNull();
+    step('REST', { kind: 'stateChanged', from: 'ACTIVE', to: 'REST', atMs: performance.now() });
+    expect(deps.seconds()).toBe(8);
+    expect(deps.results()).toBe(results);
+    off();
+    expect([deps.seconds(), deps.results()]).toEqual([null, null]);
   });
 });
