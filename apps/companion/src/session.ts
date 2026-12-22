@@ -13,6 +13,8 @@ import type { Storage } from './storage';
 export const ANSWER_MS = 3000;
 /** The PC must be gone this long before the screen says so: reloading its page is a short gap. */
 export const OFFLINE_GRACE_MS = 3000;
+/** This long in the background, then the connection closes to save battery. Newer Androids freeze the app sooner (Android 17: 10-15 s). */
+export const SLEEP_MS = 60_000;
 
 export type Ready = Extract<BrowserMessage, { type: 'ready' }>;
 /** What the scanner returned; null: the user closed it. */
@@ -70,6 +72,8 @@ export function createSession(d: SessionDeps) {
   let name = d.defaultName;
   let token: string | null = null;
   let front = true;
+  let asleep = false; // out of sight for SLEEP_MS: no connection until the app is back in front
+  let sleep: ReturnType<typeof setTimeout> | undefined;
   let awake = false;
   let run = 0; // bumped by every teardown: a stale async step sees another run and quits
   let pairing: AbortController | null = null;
@@ -114,15 +118,15 @@ export function createSession(d: SessionDeps) {
     if (!r) return void unpairToken(d.http, a.token);
     if ('fail' in r) return set({ view: 'unpaired', problem: r.fail });
     attempt = null;
+    token = r.token; // before the save: Unpair needs it from here on
+    const mine = run;
     set({ view: 'connecting', why: 'searching' });
-    try {
-      await d.storage.setToken(r.token);
-    } catch {
-      void unpairToken(d.http, r.token); // allowed on the PC, but lost here
-      return set({ view: 'unpaired', problem: 'storage' });
-    }
-    token = r.token;
-    await connect();
+    const saved = await d.storage.setToken(r.token).then(() => true, () => false);
+    if (run !== mine) return; // unpaired meanwhile
+    if (saved) return connect();
+    token = null;
+    void unpairToken(d.http, r.token); // allowed on the PC, but lost here
+    set({ view: 'unpaired', problem: 'storage' });
   }
 
   // ---- connection ----
@@ -138,7 +142,7 @@ export function createSession(d: SessionDeps) {
     if (state.view !== 'permission') set({ view: 'connecting', why: 'searching' });
     // Unreadable counts as granted: a missing permission then only shows as "can't reach".
     const grant = await (ask ? d.localNetwork.request() : d.localNetwork.check()).then((g) => g.state, () => 'granted' as const);
-    if (r !== run) return;
+    if (r !== run || asleep) return; // asleep: setActive connects
     if (grant !== 'granted') return set({ view: 'permission', denied: grant === 'denied' });
     set({ view: 'connecting', why: 'searching' });
     relay = createRelay({
@@ -358,8 +362,20 @@ export function createSession(d: SessionDeps) {
     setActive(on: boolean) {
       front = on;
       set(state); // screen on or off
-      if (!on) return;
-      if (state.view === 'permission') return void connect(); // maybe allowed in Android settings
+      clearTimeout(sleep);
+      if (!on) {
+        sleep = setTimeout(() => {
+          asleep = true;
+          if (!relay) return;
+          teardown();
+          set({ view: 'connecting', why: 'searching' });
+        }, SLEEP_MS);
+        return;
+      }
+      const slept = asleep;
+      asleep = false;
+      // permission: maybe allowed in Android settings
+      if (state.view === 'permission' || (slept && state.view === 'connecting')) return void connect();
       relay?.wake();
       if (relay?.browser === 'online' || link?.state === 'open') void checkLink();
     },

@@ -22,7 +22,7 @@ test('hidden mode serves /account and drops the Sign in link there', async ({ pa
   await expect(header(page).getByRole('link', { name: 'Sign in' })).toHaveCount(0);
 });
 
-test('an ordinary visit makes no /api request; a browser that signed in before asks once', async ({ page }) => {
+test('an ordinary visit makes no /api request; a signed-in one asks once for the account and its phones', async ({ page }) => {
   const calls: string[] = [];
   page.on('request', (r) => { const p = new URL(r.url()).pathname; if (p.startsWith('/api')) calls.push(p); });
   await me(page, 200, { email: 'driver@example.com', browsers: [] });
@@ -37,7 +37,7 @@ test('an ordinary visit makes no /api request; a browser that signed in before a
   calls.length = 0;
   await page.goto('/');
   await expect(page.getByTestId('brand-mark')).toBeVisible();
-  await expect.poll(() => calls).toEqual(['/api/me']);
+  await expect.poll(() => calls).toEqual(['/api/me', '/api/devices']); // the companion host (ADR 0021)
 });
 
 test('a pairing QR opened by a camera shows the app link and drops the code from the address', async ({ page }) => {

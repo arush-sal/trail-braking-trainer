@@ -67,6 +67,13 @@ describe('Pair', () => {
     expect(s.retry).toHaveBeenCalled();
     expect(button('Scan code')).toBeTruthy();
   });
+  it('camera access off: opens Android settings', async () => {
+    const s = show({ view: 'unpaired', problem: 'camera' });
+    await press('Open Android settings');
+    expect(s.openSettings).toHaveBeenCalled();
+    s.go({ view: 'unpaired', problem: 'scanner' });
+    expect(screen.queryByRole('button', { name: 'Open Android settings' })).toBeNull();
+  });
   it('shows the confirm number, read digit by digit, and what to do with it', async () => {
     const s = show({ view: 'pairing', step: 'waiting', confirm: '0427', offline: false });
     expect(screen.getByText('0427')).toBeTruthy();

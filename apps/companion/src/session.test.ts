@@ -3,7 +3,7 @@ import type { Link, LinkOptions, LinkState } from '@web/companion/link';
 import type { BrowserMessage, PhoneMessage, SnapshotMsg } from '@web/companion/protocol';
 import type { Grant } from './native/localNetwork';
 import { SITE_ORIGIN } from './pairing';
-import { ANSWER_MS, OFFLINE_GRACE_MS, createSession, type Scan, type SessionDeps } from './session';
+import { ANSWER_MS, OFFLINE_GRACE_MS, SLEEP_MS, createSession, type Scan, type SessionDeps } from './session';
 import { FakeWS } from './test/fakeWebSocket';
 
 const CODE = 'c'.repeat(43);
@@ -203,6 +203,23 @@ describe('pairing', () => {
     t.s.scan();
     expect(t.s.cancel()).toBe(false);
     expect(t.s.state).toEqual({ view: 'pairing', step: 'scan' });
+  });
+
+  it.each([['saved', true], ['not saved', false]])('Unpair while the token is still being saved (%s) ends the phone and never connects', async (_n, saves) => {
+    const t = setup({ token: null });
+    let finish!: () => void;
+    t.store.setToken.mockImplementation(() => new Promise<undefined>((ok, no) => (finish = () => (saves ? ok(undefined) : no(new Error('keystore'))))));
+    await t.s.start();
+    t.s.scan();
+    await tick(1000);
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+    expect(await t.s.unpair()).toBe(true);
+    expect(t.http.mock.calls.filter(([o]) => o.url.endsWith('/unpair'))).toHaveLength(1);
+    expect(t.store.clearToken).toHaveBeenCalledTimes(1);
+    finish();
+    await tick(1000);
+    expect(t.s.state).toEqual({ view: 'unpaired', problem: 'removed' });
+    expect(FakeWS.all).toHaveLength(0);
   });
 
   it('says so when the token cannot be stored', async () => {
@@ -514,6 +531,59 @@ describe('back in front', () => {
     FakeLink.last().set('failed');
     t.s.setActive(true);
     expect(FakeLink.all).toHaveLength(2);
+  });
+});
+
+describe('in the background', () => {
+  it('keeps the connection for a minute, then closes it, and connects again in front', async () => {
+    const t = await connected();
+    t.s.setActive(false);
+    await tick(SLEEP_MS - 1);
+    expect(t.s.state.view).toBe('connected');
+    await tick(1);
+    expect(FakeWS.last().closed).toBe(1000);
+    expect(FakeLink.last().state).toBe('closed');
+    await tick(3_600_000);
+    expect(FakeWS.all).toHaveLength(1);
+    t.s.setActive(true);
+    await tick();
+    expect(FakeWS.all).toHaveLength(2);
+    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+  });
+  it('a short look at another app changes nothing', async () => {
+    const t = await connected();
+    t.s.setActive(false);
+    await tick(SLEEP_MS / 2);
+    t.s.setActive(true);
+    await tick(SLEEP_MS * 2);
+    expect(FakeWS.all).toHaveLength(1);
+    expect(t.s.state.view).toBe('connected');
+  });
+  it('allowed on the PC while the phone was away: it is paired, and connects once in front', async () => {
+    const t = setup({ token: null });
+    t.server(200, 'pending');
+    await t.s.start();
+    t.s.scan();
+    await tick();
+    t.s.setActive(false);
+    await tick(SLEEP_MS);
+    t.server(200, 'active');
+    await tick(1000);
+    expect(t.saved.token).not.toBeNull();
+    expect(FakeWS.all).toHaveLength(0);
+    t.s.setActive(true);
+    await tick();
+    expect(FakeWS.all).toHaveLength(1);
+  });
+  it('replaced stays replaced', async () => {
+    const t = await connected();
+    FakeWS.last().drop(4001);
+    t.s.setActive(false);
+    await tick(SLEEP_MS);
+    t.s.setActive(true);
+    await tick();
+    expect(t.s.state).toEqual({ view: 'replaced' });
+    expect(FakeWS.all).toHaveLength(1);
   });
 });
 

@@ -166,6 +166,11 @@ The phone can end it itself: Unpair, and Cancel while pairing, call
 it at the relay. Without an answer the phone forgets the token anyway and says
 to also remove it from the account page on the PC.
 
+Known limit: the phone stores its token only after Allow. If Android kills the
+app while it waits and the user still clicks Allow, the account lists a phone
+that no longer exists. Nobody holds its token. The user removes it on the
+account page and pairs again.
+
 **Safeguards.**
 - Claim and status are rate-limited.
 - Allow, Deny and revoke are guarded by an Origin check plus a JSON-only

@@ -156,6 +156,16 @@ describe('pairing', () => {
     expect(r.waiting).toHaveBeenCalledWith('0427', true);
   });
 
+  it('asks less and less often while there is no answer', async () => {
+    const s = server([ok()], ['lost']);
+    const ac = new AbortController();
+    await run(s, undefined, ac.signal);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(s.count('/api/pair/status')).toBeLessThanOrEqual(16); // 1, 2, 4, 8, then every 10 s
+    ac.abort();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
   it.each([['denied', st('denied'), 'denied'], ['expired', st('expired'), 'expired'], ['cancelled on the PC', { status: 401 }, 'cancelled']])('%s ends it', async (_n, a, fail) =>
     expect(await (await run(server([ok()], [a]))).until()).toEqual({ fail }));
 

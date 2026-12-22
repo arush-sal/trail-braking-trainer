@@ -189,7 +189,8 @@ the main Worker's `/api/relay` against the relay in workerd
 **Browser host (automated tests, and an Android 17 emulator; not verified with a physical phone).**
 `companion/host.ts` (`createCompanionHost`, made on first use by `services.companion()`; none without
 Web Locks). `App` runs it from the account state (ADR 0024): signed in starts it or re-checks the phones,
-signed out or accounts off stops it, so a visitor without an account makes no companion request (R-001):
+signed out or accounts off stops it, so a visitor without an account makes no companion request (R-001).
+While `/api/me` gives no answer, `App` asks again every 30 s and when the network returns:
 
 - Start: `GET /api/devices`. 404 (accounts off), 401 (signed out) or no active device leaves it idle:
   no lock, no relay socket, no WebRTC. No usable answer: idle, and it asks again with backoff.
@@ -220,7 +221,7 @@ tokens through `@web`:
 
 - `pairing.ts`: accepts only `${SITE_ORIGIN}/pair#c=<43 characters>`; makes the token on the phone and sends its
   hash. A repeated claim is identical; a 404 after a lost answer asks `/api/pair/status` first. It polls once a
-  second. Unpair, and Cancel during pairing, also call `/api/pair/unpair`; when Unpair gets no confirmation, the
+  second, and less often (up to every 10 s) while there is no answer. Unpair, and Cancel during pairing, also call `/api/pair/unpair`; when Unpair gets no confirmation, the
   phone still forgets the token and says to remove it from the account on the PC. If it can't forget the token
   either, it stays paired, says so, and offers another try.
 - `storage.ts`: the token and the device name, in the app's own `TokenStore` plugin only (Android Keystore, ADR
@@ -231,7 +232,9 @@ tokens through `@web`:
   incompatible, unpairing). It asks for Android's local-network permission before the first link, makes a link
   when the relay says the PC is online, and keeps an open link through a relay outage. When the app returns to
   the front, or the PC comes back, it checks the relay and the link at once; a link without an answer in 3 s is
-  replaced. The screen stays awake while a session runs and the app is in front.
+  replaced. After a minute in the background the app closes the relay and
+  the link (newer Androids freeze it sooner), and connects again when it is back in front. The screen stays awake while a session runs and the app is
+  in front.
 - `App.tsx`, `Remote.tsx`: Pair, Connecting, Remote and the Settings sheet. The snapshot has no countdown or
   rest seconds, so the Remote shows the stage without them.
 - `index.html` has a CSP whose only connection is the site's relay; the pairing API uses native HTTP. The site

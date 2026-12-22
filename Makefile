@@ -70,6 +70,7 @@ android: ## Companion debug APK, unsigned minified release, unit tests and lint 
 	npm run sync -w apps/companion
 	@! grep -rlF -f <(sed '/^#/d;/^$$/d' scripts/test-only-markers.txt) -e __tbtScan -e tbt-dev-token-store apps/companion/dist \
 		|| { echo "the app bundle contains test-only code" >&2; exit 1; }
+	echo '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8  apps/companion/android/gradle/wrapper/gradle-wrapper.jar' | sha256sum -c - # gradle-9.9.4-wrapper.jar.sha256 on services.gradle.org
 	cd apps/companion/android && ./gradlew assembleDebug assembleRelease testDebugUnitTest lintDebug
 
 clean: ## Remove build outputs

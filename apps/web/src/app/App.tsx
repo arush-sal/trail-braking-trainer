@@ -170,6 +170,14 @@ export function App() {
     else if (acct.status === 'signedOut' || acct.status === 'off') phone?.stop();
   }, [phone, acct]);
   useEffect(() => phone?.onRevoked(() => void account.refresh()), [phone, account]);
+  // No answer about the account yet: ask again, or a signed-in PC would leave its phone waiting until a reload.
+  useEffect(() => {
+    if (acct.status !== 'error') return;
+    const again = () => void account.refresh();
+    const t = setInterval(again, 30_000);
+    window.addEventListener('online', again);
+    return () => { clearInterval(t); window.removeEventListener('online', again); };
+  }, [acct.status, account]);
   useEffect(() => () => phone?.stop(), [phone]);
 
   const coreReady = useSyncExternalStore(coreBridge.subscribe, () => coreBridge.getState().status === 'ready');

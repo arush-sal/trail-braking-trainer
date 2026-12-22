@@ -18,7 +18,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "overrides": {
-    "minimatch": "11.0.13"
+    "minimatch": "11.0.13",
+    "plist": "6.0.1"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",

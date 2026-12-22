@@ -245,6 +245,28 @@ describe('companion host (ADR 0021)', () => {
     expect(relays()).toEqual([]);
   });
 
+  it.each([['by itself', () => vi.advanceTimersByTimeAsync(30_000)], ['once the network is back', () => fireEvent(window, new Event('online'))]])('a failed account check is asked again %s, so a signed-in PC still hosts its phone', async (_n, wait) => {
+    localStorage.setItem('tbt.account.v1', '1');
+    const working = fetch;
+    let down = true;
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => (down && u === '/api/me' ? json(503, {}) : working(u))));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(<App />);
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/me', expect.anything()));
+      await act(async () => {});
+      expect(relays()).toEqual([]);
+      down = false;
+      await act(async () => void (await wait()));
+      await vi.waitFor(() => expect(relays()).toHaveLength(1));
+      const asked = calls.filter((u) => u === '/api/me').length;
+      await act(async () => void (await vi.advanceTimersByTimeAsync(90_000)));
+      expect(calls.filter((u) => u === '/api/me')).toHaveLength(asked); // answered: no more asking
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a phone that unpairs itself leaves the Account page without a reload', async () => {
     localStorage.setItem('tbt.account.v1', '1');
     render(<App />);

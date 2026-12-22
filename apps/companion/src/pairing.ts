@@ -83,7 +83,7 @@ export async function runPairing(a: Attempt, d: Deps): Promise<Outcome | null> {
     if (d.signal.aborted) return null;
     if (s === 'gone') return { fail: 'cancelled' };
     if (s !== 'pending' && s !== 'busy' && s !== 'down') return settle(a, s);
-    pause = s === 'busy' ? Math.min(pause * 2, MAX_POLL_MS) : POLL_MS;
+    pause = s === 'pending' ? POLL_MS : Math.min(pause * 2, MAX_POLL_MS);
     d.onWaiting(a.confirm!, s === 'down');
   }
 }

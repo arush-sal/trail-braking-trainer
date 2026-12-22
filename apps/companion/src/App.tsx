@@ -66,7 +66,8 @@ function Pair({ problem, session }: { problem?: Problem; session: Session }) {
         <>
           <p className="notice" role="status" data-tone={problem === 'removed' ? 'info' : undefined}>{problem && PROBLEM[problem]}</p>
           {retry && <Button keycap="signal" className="big" onClick={session.retry}>Retry</Button>}
-          <Button keycap={retry ? 'default' : 'signal'} className="big" onClick={session.scan}>Scan code</Button>
+          {problem === 'camera' && <Button keycap="signal" className="big" onClick={session.openSettings}>Open Android settings</Button>}
+          <Button keycap={retry || problem === 'camera' ? 'default' : 'signal'} className="big" onClick={session.scan}>Scan code</Button>
         </>
       }
     >
