@@ -1,5 +1,7 @@
 node_modules
 apps/web/dist/
+apps/companion/dist/
+apps/companion/dist-e2e/
 apps/web/dist-e2e/
 apps/web/public/wasm/
 *.tsbuildinfo
