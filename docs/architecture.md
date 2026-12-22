@@ -190,7 +190,7 @@ the main Worker's `/api/relay` against the relay in workerd
 `companion/host.ts` (`createCompanionHost`, made on first use by `services.companion()`; none without
 Web Locks). `App` runs it from the account state (ADR 0024): signed in starts it or re-checks the phones,
 signed out or accounts off stops it, so a visitor without an account makes no companion request (R-001).
-While `/api/me` gives no answer, `App` asks again every 30 s and when the network returns:
+While `/api/me` gives no answer, `App` asks again every 30 s, when the network returns and when the tab becomes visible, but never in a hidden tab:
 
 - Start: `GET /api/devices`. 404 (accounts off), 401 (signed out) or no active device leaves it idle:
   no lock, no relay socket, no WebRTC. No usable answer: idle, and it asks again with backoff.

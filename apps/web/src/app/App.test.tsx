@@ -245,7 +245,21 @@ describe('companion host (ADR 0021)', () => {
     expect(relays()).toEqual([]);
   });
 
-  it.each([['by itself', () => vi.advanceTimersByTimeAsync(30_000)], ['once the network is back', () => fireEvent(window, new Event('online'))]])('a failed account check is asked again %s, so a signed-in PC still hosts its phone', async (_n, wait) => {
+  const tab = (state: 'hidden' | 'visible') => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+    fireEvent(document, new Event('visibilitychange'));
+  };
+  it.each([
+    ['by itself', () => vi.advanceTimersByTimeAsync(30_000)],
+    ['once the network is back', () => fireEvent(window, new Event('online'))],
+    ['not in a hidden tab, but as soon as it is visible', async () => {
+      tab('hidden');
+      const asked = vi.mocked(fetch).mock.calls.length;
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(vi.mocked(fetch).mock.calls).toHaveLength(asked);
+      tab('visible');
+    }],
+  ])('a failed account check is asked again %s, so a signed-in PC still hosts its phone', async (_n, wait) => {
     localStorage.setItem('tbt.account.v1', '1');
     const working = fetch;
     let down = true;
@@ -264,6 +278,7 @@ describe('companion host (ADR 0021)', () => {
       expect(calls.filter((u) => u === '/api/me')).toHaveLength(asked); // answered: no more asking
     } finally {
       vi.useRealTimers();
+      vi.restoreAllMocks();
     }
   });
 

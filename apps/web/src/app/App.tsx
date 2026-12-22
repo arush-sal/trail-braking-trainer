@@ -173,10 +173,11 @@ export function App() {
   // No answer about the account yet: ask again, or a signed-in PC would leave its phone waiting until a reload.
   useEffect(() => {
     if (acct.status !== 'error') return;
-    const again = () => void account.refresh();
+    const again = () => { if (document.visibilityState === 'visible') void account.refresh(); };
     const t = setInterval(again, 30_000);
     window.addEventListener('online', again);
-    return () => { clearInterval(t); window.removeEventListener('online', again); };
+    document.addEventListener('visibilitychange', again);
+    return () => { clearInterval(t); window.removeEventListener('online', again); document.removeEventListener('visibilitychange', again); };
   }, [acct.status, account]);
   useEffect(() => () => phone?.stop(), [phone]);
 
