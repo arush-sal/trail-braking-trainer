@@ -1,10 +1,17 @@
-// Sign-in mail limits (ADR 0024): per address per hour and a global daily cap, from the
-// email_sends ledger. The per-IP limit is the RL_EMAIL binding, checked by the caller.
+// Sign-in mail limits (ADR 0024): per IP (RL_EMAIL binding), per address per hour and a
+// global daily cap (email_sends ledger). Every mail-sending path checks all three.
 import { sha256 } from './crypto';
 import type { AccountEnv } from './gate';
 
 export const PER_ADDRESS_PER_HOUR = 5;
 export const DEFAULT_DAILY_CAP = 200;
+
+/** Per-IP limit on sign-in mail; allowed when the binding is absent (local/dev). */
+export async function ipAllowed(env: AccountEnv, req: Request): Promise<boolean> {
+  if (!env.RL_EMAIL) return true;
+  const { success } = await env.RL_EMAIL.limit({ key: req.headers.get('CF-Connecting-IP') ?? 'unknown' });
+  return success;
+}
 
 function dailyCap(env: AccountEnv): number {
   const n = Number.parseInt(env.EMAIL_DAILY_CAP ?? '', 10);

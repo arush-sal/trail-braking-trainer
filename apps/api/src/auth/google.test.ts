@@ -26,6 +26,7 @@ afterAll(async () => {
 beforeEach(async () => {
   mails = [];
   idp.setTokenStatus(200);
+  idp.setTokenFault('none');
   fake = installFakeFetch({ ...idp.routes, 'https://api.mailgun.net/v3/': fakeMailgun(mails) });
   for (const table of ['users', 'auth_challenges', 'email_links', 'email_sends']) await t.db.prepare(`DELETE FROM ${table}`).run();
 });
@@ -141,6 +142,32 @@ describe('GET /api/auth/google/callback', () => {
     expect(await count('SELECT count(*) AS n FROM users')).toBe(0);
   });
 
+  it.each(['network', 'html'] as const)('redirects with an error and clears the cookie on a token-endpoint %s fault', async (fault) => {
+    idp.setTokenFault(fault);
+    const r = await signIn();
+    expect(r.status).toBe(302);
+    expect(r.headers.get('location')).toBe('/account?error=google');
+    expect(r.headers.getSetCookie().some((c) => c.startsWith(`${CHAL_COOKIE}=;`) && c.endsWith('Max-Age=0'))).toBe(true);
+  });
+
+  it('consumes the challenge even when the state is wrong (no retry with the right state)', async () => {
+    const s = await get('/api/auth/google/start');
+    const { code, state } = idp.authorize(s.headers.get('location')!);
+    const bad = await get(`/api/auth/google/callback?code=${code}&state=${'x'.repeat(43)}`, chalCookie(s));
+    expect(bad.headers.get('location')).toBe('/account?error=google');
+    const retry = await get(`/api/auth/google/callback?code=${code}&state=${state}`, chalCookie(s));
+    expect(retry.headers.get('location')).toBe('/account?error=google');
+    expect(await count('SELECT count(*) AS n FROM users')).toBe(0);
+  });
+
+  it('treats an hd that does not match the email domain as non-authoritative', async () => {
+    await t.db.prepare('INSERT INTO users (id, email, created_at, last_active_at) VALUES (?, ?, ?, ?)').bind('u1', 'me@corp.test', 0, 0).run();
+    const r = await signIn({ sub: 'g-h', email: 'me@corp.test', hd: 'evil.test' });
+    expect(r.headers.get('location')).toBe('/account?google=check-email');
+    expect(isSignedIn(r)).toBe(false);
+    expect(await t.db.prepare('SELECT google_sub FROM users WHERE id = ?').bind('u1').first()).toEqual({ google_sub: null });
+  });
+
   it('is gated like every account route', async () => {
     expect((await get('/api/auth/google/start', '', { ...base, ACCOUNTS_MODE: 'off' } as Env)).status).toBe(404);
   });
@@ -204,6 +231,41 @@ describe('google-confirm (non-authoritative email)', () => {
     expect(again.headers.get('location')).toBe('/account');
     expect(isSignedIn(again)).toBe(true);
     expect(mails).toHaveLength(1);
+  });
+
+  it('applies the per-IP mail limit before creating a confirm challenge', async () => {
+    const keys: string[] = [];
+    const env = { ...base, RL_EMAIL: { limit: async ({ key }: { key: string }) => (keys.push(key), { success: false }) } } as unknown as Env;
+    const s = await get('/api/auth/google/start', '', env);
+    const { code, state } = idp.authorize(s.headers.get('location')!, corp);
+    const r = await handle(
+      new Request(`${ORIGIN}/api/auth/google/callback?code=${code}&state=${state}`, { headers: { Cookie: chalCookie(s), 'CF-Connecting-IP': '198.51.100.9' } }),
+      env,
+      routes,
+    );
+    expect(r.headers.get('location')).toBe('/account?error=google');
+    expect(keys).toEqual(['198.51.100.9']);
+    expect(mails).toHaveLength(0);
+    expect(await count("SELECT count(*) AS n FROM auth_challenges WHERE kind = 'google-confirm'")).toBe(0);
+  });
+
+  it('refuses to replace a different Google account already linked to that email', async () => {
+    await t.db.prepare('INSERT INTO users (id, email, google_sub, created_at, last_active_at) VALUES (?, ?, ?, ?, ?)').bind('u1', 'me@corp.test', 'g-old', 0, 0).run();
+    const r = await signIn(corp);
+    expect((await finish(tokenFrom(mails[0]), chalCookie(r))).status).toBe(409);
+    expect(await t.db.prepare('SELECT google_sub FROM users WHERE id = ?').bind('u1').first()).toEqual({ google_sub: 'g-old' });
+  });
+
+  it('keeps the earlier confirm cookie when the address limit blocks another mail', async () => {
+    const first = await signIn(corp);
+    await t.db.prepare('INSERT INTO email_sends (email_hash, sent_at) SELECT email_hash, sent_at FROM email_sends').run();
+    await t.db.prepare('INSERT INTO email_sends (email_hash, sent_at) SELECT email_hash, sent_at FROM email_sends').run();
+    await t.db.prepare('INSERT INTO email_sends (email_hash, sent_at) SELECT email_hash, sent_at FROM email_sends').run();
+    const second = await signIn(corp);
+    expect(second.headers.get('location')).toBe('/account?google=check-email');
+    expect(chalCookie(second)).toBe('');
+    expect(mails).toHaveLength(1);
+    expect((await finish(tokenFrom(mails[0]), chalCookie(first))).status).toBe(200);
   });
 
   it('refuses to move a sub that another account already holds', async () => {

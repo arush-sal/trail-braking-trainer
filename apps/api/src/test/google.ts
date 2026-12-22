@@ -20,6 +20,7 @@ export async function fakeGoogle(redirectUri: string) {
   const jwk = { ...(await exportJWK(publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' };
   const grants = new Map<string, Grant>();
   let tokenStatus = 200;
+  let tokenFault: 'none' | 'network' | 'html' = 'none';
   let n = 0;
 
   const sign = (claims: Record<string, unknown>, opts: { foreignKey?: boolean; expired?: boolean } = {}) =>
@@ -32,6 +33,8 @@ export async function fakeGoogle(redirectUri: string) {
   const routes: Record<string, FakeRoute> = {
     [GOOGLE_ENV.GOOGLE_JWKS_URL]: () => Response.json({ keys: [jwk] }),
     [GOOGLE_ENV.GOOGLE_TOKEN_URL]: async (req) => {
+      if (tokenFault === 'network') throw new TypeError('fetch failed');
+      if (tokenFault === 'html') return new Response('<html>oops</html>', { status: 200 });
       const form = new URLSearchParams(await req.text());
       const grant = grants.get(form.get('code') ?? '');
       grants.delete(form.get('code') ?? '');
@@ -54,6 +57,9 @@ export async function fakeGoogle(redirectUri: string) {
     routes,
     setTokenStatus(s: number) {
       tokenStatus = s;
+    },
+    setTokenFault(f: 'none' | 'network' | 'html') {
+      tokenFault = f;
     },
     /**
      * Plays the user consenting at Google: reads the authorize URL our start route produced and

@@ -8,12 +8,13 @@ import { CHAL_COOKIE, consumeChallenge, clearChallengeCookie, createChallenge } 
 import { readCookie } from './cookies';
 import { randomSecret, sha256, timingSafeEqual } from './crypto';
 import type { AccountEnv } from './gate';
-import { emailAllowed } from './limits';
+import { emailAllowed, ipAllowed } from './limits';
 import { EMAIL_LINK_TTL_MS, sendSignInLink } from './links';
 import { startSession } from './session';
 import { findOrCreateUser, normalizeEmail } from './users';
 
 const OAUTH_TTL_MS = 10 * 60_000;
+const TOKEN_TIMEOUT_MS = 5000;
 const ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
 const DEFAULTS = {
   auth: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -61,26 +62,32 @@ export async function handleGoogleStart(_req: Request, env: AccountEnv): Promise
   return redirect(url.toString(), [chal.setCookie]);
 }
 
-/** Exchanges the code and returns the verified ID token claims, or null on any failure. */
+/** Exchanges the code and returns the verified ID token claims, or null on any failure (network, non-JSON, bad token). */
 async function verifiedClaims(env: AccountEnv, code: string, verifier: string, nonce: string): Promise<JWTPayload | null> {
   const ep = googleEndpoints(env);
-  const res = await fetch(ep.token, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code',
-      code,
-      client_id: env.GOOGLE_CLIENT_ID ?? '',
-      client_secret: env.GOOGLE_CLIENT_SECRET ?? '',
-      redirect_uri: `${env.SITE_ORIGIN}/api/auth/google/callback`,
-      code_verifier: verifier,
-    }),
-  });
-  if (!res.ok) return null;
-  const idToken = ((await res.json()) as { id_token?: unknown }).id_token;
-  if (typeof idToken !== 'string') return null;
   try {
-    const { payload } = await jwtVerify(idToken, jwks(ep.jwks), { issuer: ISSUERS, audience: env.GOOGLE_CLIENT_ID });
+    const res = await fetch(ep.token, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code,
+        client_id: env.GOOGLE_CLIENT_ID ?? '',
+        client_secret: env.GOOGLE_CLIENT_SECRET ?? '',
+        redirect_uri: `${env.SITE_ORIGIN}/api/auth/google/callback`,
+        code_verifier: verifier,
+      }),
+      signal: AbortSignal.timeout(TOKEN_TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    const idToken = ((await res.json()) as { id_token?: unknown }).id_token;
+    if (typeof idToken !== 'string') return null;
+    const { payload } = await jwtVerify(idToken, jwks(ep.jwks), {
+      issuer: ISSUERS,
+      audience: env.GOOGLE_CLIENT_ID,
+      algorithms: ['RS256'],
+      requiredClaims: ['exp', 'sub'],
+    });
     if (typeof payload.nonce !== 'string' || !timingSafeEqual(payload.nonce, nonce)) return null;
     return payload;
   } catch {
@@ -108,12 +115,12 @@ export async function handleGoogleCallback(req: Request, env: AccountEnv): Promi
   let userId = (await env.DB.prepare('SELECT id FROM users WHERE google_sub = ?').bind(claims.sub).first<{ id: string }>())?.id;
   if (!userId && googleAuthoritative(email, claims.hd)) {
     const candidate = await findOrCreateUser(env, email, now);
-    const linked = await env.DB.prepare('UPDATE users SET google_sub = ? WHERE id = ? AND google_sub IS NULL RETURNING id')
+    const linked = await env.DB.prepare('UPDATE users SET google_sub = ?1 WHERE id = ?2 AND (google_sub IS NULL OR google_sub = ?1) RETURNING id')
       .bind(claims.sub, candidate)
       .first<{ id: string }>();
     if (linked) userId = linked.id;
   }
-  if (!userId) return googleAuthoritative(email, claims.hd) ? failure() : confirmByEmail(env, claims.sub, email, now);
+  if (!userId) return googleAuthoritative(email, claims.hd) ? failure() : confirmByEmail(env, req, claims.sub, email, now);
   const session = await startSession(env, req, userId, now);
   return redirect('/account', [...session.setCookies, clearChallengeCookie()]);
 }
@@ -122,17 +129,17 @@ export async function handleGoogleCallback(req: Request, env: AccountEnv): Promi
  * Google is not authoritative for this address: mail a google-confirm link that only works in
  * this browser (its __Host-tbt_chal names the challenge holding the sub).
  */
-async function confirmByEmail(env: AccountEnv, sub: string, email: string, now: number): Promise<Response> {
+async function confirmByEmail(env: AccountEnv, req: Request, sub: string, email: string, now: number): Promise<Response> {
   const cfg = mailConfig(env);
-  if (!cfg) return failure();
+  if (!cfg || !(await ipAllowed(env, req))) return failure();
+  // Over the address limit: no new mail and no new challenge, so an earlier link keeps working.
+  if (!(await emailAllowed(env, email, now))) return redirect('/account?google=check-email');
   const chal = await createChallenge(env, 'google-confirm', sub, { email }, EMAIL_LINK_TTL_MS, now);
-  if (await emailAllowed(env, email, now)) {
-    try {
-      await sendSignInLink(env, cfg, email, 'google-confirm', chal.id, now);
-    } catch (err) {
-      if (err instanceof MailError) return failure();
-      throw err;
-    }
+  try {
+    await sendSignInLink(env, cfg, email, 'google-confirm', chal.id, now);
+  } catch (err) {
+    if (err instanceof MailError) return failure();
+    throw err;
   }
   return redirect('/account?google=check-email', [chal.setCookie]);
 }
