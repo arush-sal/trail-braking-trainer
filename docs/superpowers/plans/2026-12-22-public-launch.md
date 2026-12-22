@@ -17,7 +17,7 @@
 - Commits: owner-authored, `git commit -s -S`, no assistant co-author trailer. Messages cite R-IDs.
 - One phase = branch `launch-phase-N` from master -> PR -> CI green -> merge; one Codex review per phase.
 - Workflow changes run with `act` (heavy jobs on kronos) before push; never run release/preview/deploy/upload jobs under act.
-- Production changes only via a signed `vX.Y.Z` tag + `production` approval. The shared dev token (`~/.config/trail-braking-trainer/cloudflare-dev.env`) may only touch Workers named `tbt-dev-*`.
+- Production changes only via a signed `vX.Y.Z` tag + `production` approval. The shared dev token (`/tmp/cf-token`, raw token only; derive the account id from `GET /accounts` in the same subshell) may only touch Workers named `tbt-dev-*`.
 - CSP in `apps/web/public/_headers` is unchanged (same-origin `fetch` is already allowed).
 - No UI text references repo paths. No "tested" claim without a `docs/validation-log.md` row. Support line until the log says otherwise: `Tested on Linux with Chrome. Windows, macOS and Edge not yet tested.`
 - Feedback limits: message 1-4000 code points; email optional, <= 254 chars, one address, no control chars; details <= 8192 bytes serialized; request body <= 32768 bytes (spec's 16 KB raised: 4000 four-byte code points alone are 16000 bytes).
@@ -151,7 +151,7 @@ it('details over 8192 bytes -> 400', ...);
 **Interfaces:**
 - Produces (recorded in ADR 0020, consumed by Tasks 5-6): the build tool `cf build` uses for `apps/api` (Cloudflare Vite plugin or Wrangler, exact pinned dev dependency); exact config keys for `entrypoint`, `assets.runWorkerFirst`, rate-limit bindings and vars; the Build Output layout under `.cloudflare/output/v1/`; whether `cf workers versions create` accepts `--prebuilt`; whether uploaded script bytes equal Build Output bytes; the assets-only rollback command.
 
-- [ ] **Step 1:** Load the token in a subshell only (`set -a; . ~/.config/trail-braking-trainer/cloudflare-dev.env; set +a`). Confirm `npx cf workers list` works and do not touch any non-`tbt-dev-*` script.
+- [ ] **Step 1:** Load the token in a subshell only (`export CLOUDFLARE_API_TOKEN="$(cat /tmp/cf-token)"` plus the account id from `GET /accounts`). Confirm `npx cf workers list` works and do not touch any non-`tbt-dev-*` script.
 - [ ] **Step 2:** In the scratch project (copy of `deploy/cloudflare.config.ts` renamed `tbt-dev-launch`, `domains: []`, entrypoint `apps/api/src/index.ts`, `runWorkerFirst: ['/api/*']`, the two rate limits, `APP_VERSION` var), run `cf build`; record which build tool it demands and the output tree.
 - [ ] **Step 3:** `cf deploy --prebuilt --no-provision --tag v0.0.1 --secrets-file s.json` (dummy `MAILGUN_API_KEY`, real-looking `MAILGUN_DOMAIN`, `MAILGUN_API_BASE=https://api.mailgun.net`, `FEEDBACK_TO`). Check: `/` serves the SPA; `GET /api/feedback` -> 405; valid POST -> 502 (Mailgun rejects the dummy key, which proves the secrets arrived); 6 quick POSTs -> a 429.
 - [ ] **Step 4:** Compare the deployed script bytes (API script content) with the Build Output file hash.
