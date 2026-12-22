@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { App } from './App';
 
@@ -208,16 +208,49 @@ describe('App navigation', () => {
 });
 
 describe('companion host (ADR 0021)', () => {
-  it('is not started by the app itself, so a visitor without an account makes no account request (R-001)', async () => {
-    const fetch = vi.fn(async () => new Response('', { status: 404 }));
-    vi.stubGlobal('fetch', fetch);
-    // The host exists only where Web Locks do (not in jsdom): give it some, so it could start.
-    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: vi.fn(async () => undefined), query: vi.fn(async () => ({ held: [], pending: [] })) } });
-    render(<App />);
-    await act(async () => {});
-    expect(fetch.mock.calls.map((c) => String((c as unknown[])[0])).filter((u) => u.includes('/api/'))).toEqual([]);
+  const calls: string[] = [];
+  const sockets: { url: string; close: ReturnType<typeof vi.fn> }[] = [];
+  let signedIn = true;
+  const me = { email: 'a@b.test', passkeys: [], browsers: [] };
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  beforeEach(() => {
+    calls.length = sockets.length = 0;
+    signedIn = true;
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => {
+      calls.push(String(u));
+      if (u === '/api/auth/signout') signedIn = false;
+      if (u === '/api/me') return signedIn ? json(200, me) : json(401, { error: 'signed_out', mode: 'on' });
+      if (u === '/api/devices') return json(200, [{ deviceId: 'd1', status: 'active' }]);
+      return u.startsWith('/api/') ? json(200, {}) : new Response('', { status: 404 });
+    }));
+    vi.stubGlobal('WebSocket', class {
+      close = vi.fn();
+      constructor(url: string) { sockets.push({ url, close: this.close }); }
+    });
+    // The host exists only where Web Locks do (not in jsdom); this one is always free.
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: (_n: string, _o: unknown, cb: () => Promise<void>) => cb(), query: async () => ({ held: [], pending: [] }) } });
+  });
+  afterEach(() => {
+    cleanup();
     vi.unstubAllGlobals();
     delete (navigator as { locks?: unknown }).locks;
+  });
+  const relays = () => sockets.filter((w) => w.url.endsWith('/api/relay'));
+
+  it('a visitor who never signed in makes no account or companion request (R-001)', async () => {
+    render(<App />);
+    await act(async () => {});
+    expect(calls.filter((u) => u.includes('/api/'))).toEqual([]);
+    expect(relays()).toEqual([]);
+  });
+
+  it('runs while someone is signed in, and stops on sign-out', async () => {
+    localStorage.setItem('tbt.account.v1', '1'); // signed in here before
+    at('/account');
+    render(<App />);
+    await vi.waitFor(() => expect(relays()).toHaveLength(1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await vi.waitFor(() => expect(relays()[0]!.close).toHaveBeenCalled());
   });
 });
 
