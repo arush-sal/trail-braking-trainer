@@ -126,3 +126,20 @@ and fails if the production `dist` contains the hook.
   every `session.maxFrameGapMs` (default 500 ms, ADR 0016); otherwise the attempt
   becomes `invalidSourceLost` (SOURCE_LOST). Overlap/fluctuation alert state
   resets on every state change.
+
+## Planned: Android companion (ADR 0021-0023, not implemented)
+
+Accepted design, no code yet (R-044..R-050). An Android Capacitor app
+(`apps/companion`, ADR 0022) pairs with one signed-in browser through a QR
+code, a matching confirm number and an explicit Allow. The two peers talk over
+a LAN-only WebRTC data channel (`tbt.companion.v1`). A Cloudflare relay Worker
+(`apps/relay`) relays signaling only, through the main Worker's `/api/relay`
+route (ADR 0021). The browser stays the single authority:
+
+- Phone commands enter the existing `createDispatcher` as source `phone`.
+- Setup operations go through one shared controller.
+- Snapshots, live values and results stream to the phone.
+
+Training history moves to browser-local IndexedDB (ADR 0023). The paragraph
+above ("no storage of session telemetry or results") holds until that ships.
+

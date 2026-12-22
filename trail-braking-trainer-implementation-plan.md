@@ -93,6 +93,13 @@
 | R-041 | P0 | Account device list: browsers and their paired phones, each revocable; sign-out; account deletion |
 | R-042 | P0 | Phone pairing without an app login: single-use QR code from a signed-in browser, browser approval with a matching confirmation number, phone bound to that browser |
 | R-043 | P0 | Accounts privacy: public privacy notice, data minimization (no results on the server), hashed secrets, deletion after 1 year idle |
+| R-044 | P1 | Android companion pairs with exactly one signed-in browser via QR, matching confirm number and browser Allow; no login in the app |
+| R-045 | P1 | Phone-browser link is LAN-only and direct (WebRTC); training data never leaves the LAN; server relays signaling only; revocation ends the link |
+| R-046 | P1 | Phone remote session commands through the existing command dispatcher |
+| R-047 | P1 | Setup (calibration, drill, sound) from the phone; consent-bearing settings stay on the browser |
+| R-048 | P1 | Phone second screen: live readouts and results |
+| R-049 | P1 | Browser-local training history (IndexedDB), on by default, user can turn off and delete; never uploaded |
+| R-050 | P1 | Signed Android APK on GitHub Releases, then Google Play; owner-gated publishing |
 
 **Meaning of P0/P1/P2 here:** P0 is the agreed initial product scope, with some P0 platform capabilities gated on hardware/browser feasibility. P1 is enhancement; P2 is a future platform project. Do not silently omit P0 features from the release; report blocked features explicitly when a validation gate fails.
 
@@ -437,7 +444,7 @@ Build the static bundle once on a trusted tag runner, scan/sign/attest it, publi
 
 - Record-and-repeat user-defined target; advanced visible live target graph/curve editor.
 - Native desktop app with stronger background input guarantees, if browser tests show limitations; reuse pure Go core, avoid a parallel implementation of drill rules.
-- GT7-focused mobile app connecting to collector on LAN; mobile platform-specific audio, speech and network permissions. No requirement for mobile to read a wheel physically.
+- GT7-focused mobile app connecting to collector on LAN; mobile platform-specific audio, speech and network permissions. No requirement for mobile to read a wheel physically. (Distinct from the Android companion of R-044..R-050, ADR 0021-0023, which pairs with the browser session and reads no inputs itself.)
 - Advanced timing/trajectory alignment, carefully calibrated per-device steering ranges, additional controller profiles, nonpersistent export only if expressly requested.
 
 # 13. Phase review requirements

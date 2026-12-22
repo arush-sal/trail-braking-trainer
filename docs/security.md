@@ -178,6 +178,25 @@ The unit test `apps/web/src/app/headers.test.ts` checks the directives staticall
 | Slow input (< 20 Hz, PROPOSED, matches the core's 50 ms smoothness limit) | Alert under the readout: keep the tab visible, close heavy apps, check the connection | - (not a loss. A real loss is audible via source-lost) | As stated | `recovery.test.ts`, `App.unavailable.test.tsx` |
 | Offline / static file failed | JS failed: the static boot message in `index.html` stays ("check your connection and reload"). WASM failed: Retry as above | - | Reconnect and reload. No offline mode by design (no service worker) | e2e `recovery.spec.ts` |
 
+## Planned: Android companion (ADR 0021-0023, not implemented)
+
+Accepted design, reviewed before any code exists. It adds server code: the
+main Worker (accounts, ADR 0024) and a signaling relay Worker. It also adds
+browser-local history and a phone app. This review is updated with evidence
+when each phase ships.
+
+| Threat | Planned mitigation |
+|---|---|
+| QR seen on a live stream and claimed first | Single-use, 2-minute code; the same 4-digit confirm number shown on phone and browser; explicit Allow bound to the claimed token hash |
+| Cross-site WebSocket hijacking on `/api/relay` | Browser path requires the session cookie and the exact site Origin. Phone path uses a bearer token in the subprotocol, never in the URL |
+| Forged internal identity headers | The main Worker strips client `X-Tbt-*` headers and `bearer.*` subprotocols. The relay Worker has no public route, only the binding |
+| Hostile or oversized messages from a paired phone | Strict validators on both ends (unknown fields rejected, sizes bounded), 16 KB signaling cap, 8 MB chunk-reassembly cap. Consent settings (network voices, voice commands, microphone) are browser-only |
+| Training data leaving the LAN | No STUN/TURN. LAN candidate filter (trickled and in-SDP) plus a selected-pair check. No cloud fallback. Known limit: a VPN routing RFC 1918 space passes |
+| Revoked phone keeps a live peer-to-peer channel | Revoke hook closes relay sockets and tells the browser. The browser re-checks `GET /api/devices` with a hard 10-minute lease |
+| Two tabs fighting over the relay | One host tab via `navigator.locks`. A replaced socket closes with 4001 and does not reconnect |
+| Past results readable on a shared computer | History is browser-local, has an on/off switch and delete one/all, and is never uploaded |
+| Device token theft on the phone | Android Keystore-backed storage, `allowBackup=false`. The token never appears in a server response, because the phone generates it and sends only its SHA-256 |
+
 ## Known gaps
 
 - **Trusted Types are not enforced.** `coreBridge` assigns `script.src` for `wasm_exec.js`.

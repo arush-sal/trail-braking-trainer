@@ -1,0 +1,195 @@
+# 0021. Companion pairing link: LAN-only WebRTC with relay-Worker signaling
+
+- Status: accepted (implementation not started; feasibility gated on the Phase 1 spike)
+- Date: 2026-12-22
+- Requirements: R-044, R-045, R-046
+
+## Context
+
+The owner wants an Android companion app (ADR 0022) that pairs with a
+signed-in browser session. The phone is a remote control, a setup surface and
+a second screen, and it reads the browser's local history (ADR 0023). The
+owner decided:
+
+- The app has no login. It pairs with the account signed in on the browser.
+  Accounts are user-management's ADR 0024.
+- A phone controls only the browser it paired with.
+- Phone and browser must be on the same local network.
+- Training data never leaves the LAN.
+
+A browser tab cannot accept incoming connections, so the two peers need a
+meeting point. Three options were considered:
+
+| Option | Verdict |
+|---|---|
+| Cloud relay for all traffic, plus a same-public-IP check | Rejected. Training data would transit Cloudflare, and the IP check is a heuristic: IPv4/IPv6 mismatches give false negatives and carrier-grade NAT gives false positives |
+| Phone as a LAN server (browser connects to `ws://<phone-ip>`) | Rejected. An HTTPS page reaching a private-address `ws://` needs mixed-content and local-network permissions, the same unresolved problem as the GT7 collector (README, "HTTPS page to ws:// collector") |
+| **WebRTC data channel restricted to LAN routes, with signaling through a Cloudflare Durable Object** | **Chosen** |
+
+## Decision
+
+### Signaling relay
+
+**Placement.**
+- The relay is a separate Worker, `trail-braking-trainer-relay` (workspace
+  `apps/relay`), with one Durable Object class `Relay`.
+- It has no public route (`workers_dev: false`, no domains).
+- The main Worker binds it as
+  `RELAY {class_name: 'Relay', script_name: 'trail-braking-trainer-relay'}`.
+
+Why separate: Cloudflare does not generate version preview URLs for a Worker
+that implements a Durable Object class
+(<https://developers.cloudflare.com/workers/versions-and-deployments/preview-urls/>),
+and the preview-before-production flow (ADR 0010) needs them on the main
+Worker.
+
+**Auth.** Authentication happens in the main Worker's `/api/relay` upgrade
+route (owned by user-management, next to `apps/api/src/auth/verify.ts`):
+
+- **Browser:** `authBrowser` checks the session cookie and the exact site
+  Origin. That is the cross-site WebSocket hijacking (CSWSH) defence.
+- **Phone:** `authPhone` checks the device token. The token travels as a
+  subprotocol, `Sec-WebSocket-Protocol: tbt.companion.v1, bearer.<base64url>`.
+  This is the pattern Kubernetes uses: JS WebSocket cannot set
+  `Authorization`, and secrets stay out of URLs (spec 4.3). The phone path
+  does not check Origin.
+- The route strips every client-sent `X-Tbt-*` header and every `bearer.*`
+  subprotocol entry. It then adds `X-Tbt-Role`, `X-Tbt-User`,
+  `X-Tbt-Browser`, `X-Tbt-Device` (phone) and `X-Tbt-Session` (browser), and
+  forwards to `RELAY.get(idFromName(userId))`.
+- The 101 response selects only `tbt.companion.v1`.
+- The relay needs no D1, secrets or vars.
+
+**DO behaviour.**
+- **Hibernation.** It uses the WebSocket Hibernation API. Socket identity
+  (role, browserId, deviceId, webSessionId) is kept with
+  `serializeAttachment` and rebuilt from `getWebSockets()`. State is
+  otherwise ephemeral.
+- **Routing.** It relays only `signal` messages (SDP or ICE candidate), only
+  between a phone and the browser whose `browserId` is on that phone's device
+  record. Each relayed message is stamped with the sender's `deviceId`. The
+  DO tells the browser when its phone goes online or offline.
+- **Limits.**
+  - 16 KB per message and a per-socket rate limit.
+  - One socket per browser and per device. The newest replaces the old one,
+    which is closed with code 4001 `replaced` and must not auto-reconnect.
+  - Unknown messages close the socket.
+- **Compatibility.** Signaling messages change additively only, because
+  main-Worker preview versions bind the production relay.
+
+### LAN link
+
+**Connection.**
+- `new RTCPeerConnection({ iceServers: [] })`, so there are no STUN or TURN
+  servers, and only host and peer-reflexive candidates exist.
+- The phone creates the offer and the browser answers.
+- One ordered, reliable data channel carries protocol `tbt.companion.v1`.
+- DTLS fingerprints travel over authenticated signaling, so the channel is
+  authenticated end to end.
+
+**LAN enforcement:**
+1. Both sides drop remote candidates, whether trickled or `a=candidate` lines
+   inside an SDP, unless the address is `*.local`, RFC 1918, 169.254/16,
+   fc00::/7 or fe80::/10. Global IPv6 and public IPv4 are dropped.
+2. After connecting, the selected candidate pair is read from `getStats`. If
+   the remote address is visible and outside those ranges, the connection is
+   closed.
+3. Known limit: a VPN that routes RFC 1918 space passes these checks.
+   Tailscale's 100.64/10 does not.
+
+**Framing.** Messages over 16 KB are chunked and reassembled, with an 8 MB
+cap and a timeout. Senders honour `bufferedAmount`. Session results carry up
+to 1000 display points per axis per round (`core/metrics` `MaxDisplayPoints`),
+which exceeds Chrome's SCTP message limit of about 256 KB.
+
+**Failure.** The phone retries with backoff while its relay socket is up.
+After 15 s it shows "Can't reach your PC on this network". There is never a
+cloud fallback.
+
+**mDNS fallback, only if the Phase 1 spike shows it is needed.** A local
+Capacitor plugin returns the phone's Wi-Fi IPv4, and the app rewrites its own
+`.local` candidates to it. One resolvable side is enough, because the other
+side appears as a peer-reflexive candidate.
+
+### Pairing
+
+**Flow.** Server side is user-management's (ADR 0024), the phone side is the
+companion's.
+1. The signed-in browser shows a QR code:
+   `${SITE_ORIGIN}/pair#c=<43-char base64url code>`. The code is single use
+   and lasts 2 minutes.
+2. The phone generates a 32-byte device token and claims the code with
+   `SHA-256(token)`.
+3. The phone and the browser both show the same 4-digit confirm number,
+   derived from the token hash and the code. The user checks that they match
+   and clicks Allow.
+4. Approval is one conditional update: the code is claimed, unexpired and
+   belongs to this browser. It activates exactly the claimed token hash.
+5. The token never appears in a server response.
+
+**Safeguards.**
+- Claim and status are rate-limited.
+- Allow, Deny and revoke are guarded by an Origin check plus a JSON-only
+  request body (CSRF defence).
+- The app accepts only a QR with the exact origin, the `/pair` path and a
+  43-character code.
+
+### Revocation
+
+- **Hook.** Device revoke, logout, "Remove browser" and account deletion call
+  `/internal/revoke` on the user's relay DO, naming a `deviceId`,
+  `webSessionId`, `browserId` or `all`. The DO closes the matching sockets
+  and pushes `revoked` to the browser, which closes that peer connection.
+- **Browser-enforced lease.** The hook is best-effort, and a peer-to-peer
+  channel cannot be cut from the server. While a phone peer is connected, the
+  host tab calls `GET /api/devices` every 5 minutes, on every `revoked` push,
+  and on `visibilitychange`, `online`, wake from sleep and account change.
+  - It drops a peer whose device is no longer active, and drops all peers on
+    401 or 403.
+  - The hard deadline is 10 minutes after the last successful check; network
+    errors never extend it.
+- **One host tab.** Only the tab holding the `navigator.locks` lock
+  `tbt.companion.host` runs the relay socket and peer connections. A tab that
+  loses the lock closes its peers.
+
+## Consequences
+
+- The site gains server code: the main Worker (ADR 0020/0024) plus this relay
+  Worker. Signaling metadata (SDP, ICE candidates, online/offline) passes
+  through Cloudflare in transit and is never stored. Training data,
+  commands, results and history stay on the LAN.
+- Pairing fails cleanly on guest or isolated Wi-Fi and on networks that block
+  multicast; the owner accepted this.
+- The companion is not testable on preview URLs: the preview origin fails the
+  exact Origin check, which also means a preview cannot evict real sockets.
+- **Chrome Local Network Access risk.** Chrome gates local-network requests
+  behind a permission and plans to extend this to WebRTC
+  (<https://developer.chrome.com/blog/local-network-access>). If it does,
+  the first connection may show a permission prompt; the Guide and the error
+  copy must cover it.
+- **Deploy.** The relay deploys before the main Worker in the
+  approval-gated job, wired by deployment-engg into `scripts/deploy.sh` and
+  `release.yml`. The migration is tag `v1`, `new_sqlite_classes: ['Relay']`.
+  The `cf` CLI (1.1.0) handles Durable Object bindings with `script_name` and
+  `new_sqlite_classes` migrations; the exact config shape is confirmed when
+  the relay is built. First deploy is a one-time, owner-approved dark
+  bootstrap. While `ACCOUNTS_ENABLED=false`, `/api/relay` returns 404.
+
+## Evidence / validation
+
+- None yet. Phase 1 is a throwaway spike, run on the owner's PC Chrome and an
+  Android phone on home Wi-Fi, and acts as a pass/fail gate. It covers:
+  - PC Chrome with and without microphone permission, which changes the
+    exposed addresses
+  - VPN or Tailscale on
+  - a Wi-Fi change mid-session
+  - guest or isolated Wi-Fi, which should give a clean "can't reach"
+
+  It also decides whether the mDNS fallback plugin is needed. Results go in
+  `docs/validation-log.md`.
+- Planned automated tests:
+  - Unit: the candidate filter, chunking at the maximum session size, the
+    lease, host-tab election.
+  - Worker: auth, header stripping, routing, revoke, hibernation wake.
+  - Playwright: two contexts on loopback, with an e2e-build-only flag that
+    admits 127.0.0.1 candidates.
