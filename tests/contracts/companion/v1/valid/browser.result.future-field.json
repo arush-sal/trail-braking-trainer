@@ -1,0 +1,7 @@
+{
+  "type": "result",
+  "id": "c_42",
+  "ok": false,
+  "reason": "not-allowed",
+  "futureDetail": "d"
+}

@@ -1,0 +1,6 @@
+{
+  "type": "command",
+  "id": "c_1",
+  "cmd": "start",
+  "futureSource": "voice"
+}

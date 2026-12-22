@@ -50,6 +50,6 @@
     "controlTolerance": {
       "steering": 0.1
     },
-    "speed": 2
+    "futureSpeed": 2
   }
 }

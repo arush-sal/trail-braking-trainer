@@ -3,5 +3,5 @@
   "id": "o1",
   "kind": "liveIdle",
   "on": true,
-  "hz": 60
+  "futureHz": 60
 }

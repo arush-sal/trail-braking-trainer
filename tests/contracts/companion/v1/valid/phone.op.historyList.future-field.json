@@ -2,5 +2,5 @@
   "type": "op",
   "id": "o2",
   "kind": "historyList",
-  "limit": 5
+  "futureLimit": 5
 }

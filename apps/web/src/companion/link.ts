@@ -12,7 +12,7 @@
 // side usually sees only a hidden one (Phase 1 spike).
 import { filterCandidate, filterSdp, isLanAddress, selectedRemoteAddress, type LanOptions } from './candidates';
 import { createReassembler, createSender, type Reassembler, type Sender } from './framing';
-import { PROTOCOL, PROTOCOL_VERSION, parseBrowserMessage, parsePhoneMessage, type BrowserMessage, type Hello, type Incompatible, type PhoneMessage, type Side } from './protocol';
+import { PROTOCOL, PROTOCOL_VERSION, parseBrowserMessage, parsePhoneMessage, type BrowserMessage, type Hello, type Incompatible, type PhoneMessage, type Side, type Unknown } from './protocol';
 
 /** Phone reconnect delays: 1 s, 2 s, 5 s, then every 10 s. */
 export const BACKOFF_MS = [1000, 2000, 5000, 10_000];
@@ -87,7 +87,7 @@ function parseSignal(m: unknown): SignalMsg | null {
 
 export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
   const rtc = o.rtc ?? (() => new RTCPeerConnection({ iceServers: [] }));
-  const parse = (o.role === 'browser' ? parsePhoneMessage : parseBrowserMessage) as (m: unknown) => In<R> | Hello | Incompatible | null;
+  const parse = (o.role === 'browser' ? parsePhoneMessage : parseBrowserMessage) as (m: unknown) => In<R> | Hello | Incompatible | Unknown | null;
   const msgSubs = new Set<(m: In<R>) => void>();
   const stateSubs = new Set<(s: LinkState) => void>();
   let state: LinkState = o.role === 'phone' ? 'connecting' : 'idle';
@@ -275,7 +275,7 @@ export function createLink<R extends Side>(o: LinkOptions<R>): Link<R> {
       return;
     }
     const m = parse(raw);
-    if (!m) return;
+    if (!m || m.type === 'unknown') return; // invalid, or a newer message type / op kind: skip
     if (m.type === 'incompatible') return mismatch(m.need, false);
     if (m.type === 'hello') {
       if (greeted) return;

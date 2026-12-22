@@ -19,7 +19,7 @@
     "complete": true,
     "skip": true,
     "stop": true,
-    "retry": false,
-    "completeRound": true
-  }
+    "retry": false
+  },
+  "held": "yes"
 }

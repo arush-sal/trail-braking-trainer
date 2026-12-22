@@ -433,7 +433,7 @@ describe('handshake', () => {
   it('drops invalid messages after the handshake and stays open', async () => {
     const { browser, fromPhone } = await pair();
     const { bdc } = await connect();
-    for (const junk of ['{"type":"command","id":"c1","cmd":"completeRound"}', '{not json', '{"type":"op","id":"x","kind":"allowNetworkVoices"}', '{"type":"hello","protocol":1,"side":"phone","appVersion":"2"}', 42]) bdc.onmessage?.({ data: junk });
+    for (const junk of ['{"type":"command","id":"c1","cmd":"completeRound"}', '{not json', '{"type":"op","id":"x","kind":"allowNetworkVoices"}', '{"type":"futureThing","id":"x"}', '{"type":"hello","protocol":1,"side":"phone","appVersion":"2"}', 42]) bdc.onmessage?.({ data: junk });
     await tick();
     expect(fromPhone).toEqual([]);
     expect(browser.state).toBe('open');

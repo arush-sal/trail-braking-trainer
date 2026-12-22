@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/arush-sal/trail-braking-trainer/tests/contracts/companion/v1/schema.json",
   "title": "tbt.companion.v1 app message (one reassembled data-channel message)",
-  "description": "Strict: unknown properties are rejected at every level. Authoritative validators: apps/web/src/companion/protocol.ts. Numbers are finite JSON numbers.",
+  "description": "Known messages only. Unknown properties are allowed at every level (receivers drop them); receivers also skip unknown message types and op kinds, which this schema does not describe. Every known property is strict. Senders send only the properties they know. Authoritative validators: apps/web/src/companion/protocol.ts. Numbers are finite JSON numbers.",
   "anyOf": [
     {
       "$ref": "#/$defs/phoneMessage"
@@ -99,8 +99,7 @@
           "minimum": 0,
           "maximum": 4
         }
-      },
-      "additionalProperties": false
+      }
     },
     "drill": {
       "type": "object",
@@ -157,11 +156,9 @@
                   "throttle": {
                     "$ref": "#/$defs/ramp"
                   }
-                },
-                "additionalProperties": false
+                }
               }
-            },
-            "additionalProperties": false
+            }
           },
           "maxItems": 32,
           "minItems": 1
@@ -200,8 +197,7 @@
               "minimum": 0,
               "maximum": 1
             }
-          },
-          "additionalProperties": false
+          }
         },
         "completionHoldMs": {
           "$ref": "#/$defs/duration"
@@ -218,7 +214,6 @@
           "$ref": "#/$defs/duration"
         }
       },
-      "additionalProperties": false,
       "description": "Shape and bounds only; the browser's core validates semantics (validateDrill)."
     },
     "metric": {
@@ -280,8 +275,7 @@
           "minimum": 0,
           "maximum": 1
         }
-      },
-      "additionalProperties": false
+      }
     },
     "metrics": {
       "type": "array",
@@ -365,8 +359,7 @@
                 "type": "string",
                 "maxLength": 128
               }
-            },
-            "additionalProperties": false
+            }
           },
           "maxItems": 32
         },
@@ -384,8 +377,7 @@
           "minimum": 1,
           "maximum": 10000
         }
-      },
-      "additionalProperties": false
+      }
     },
     "resultsSummary": {
       "type": "object",
@@ -451,19 +443,16 @@
                   "to": {
                     "$ref": "#/$defs/scalar"
                   }
-                },
-                "additionalProperties": false
+                }
               }
-            },
-            "additionalProperties": false
+            }
           },
           "maxItems": 16
         },
         "drill": {
           "$ref": "#/$defs/drill"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "trace": {
       "type": "object",
@@ -520,7 +509,6 @@
           "maxItems": 1000
         }
       },
-      "additionalProperties": false,
       "description": "Every series has the length of t (checked by the validator; not expressible here)."
     },
     "shapeTrace": {
@@ -558,7 +546,6 @@
           "maxItems": 1000
         }
       },
-      "additionalProperties": false,
       "description": "actual and desired have the length of u."
     },
     "values": {
@@ -580,8 +567,7 @@
           "minimum": 0,
           "maximum": 1
         }
-      },
-      "additionalProperties": false
+      }
     },
     "historySummary": {
       "type": "object",
@@ -617,8 +603,7 @@
         "metrics": {
           "$ref": "#/$defs/metrics"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "hello.phone": {
       "type": "object",
@@ -645,8 +630,7 @@
           "pattern": "^[\\x21-\\x7e]{1,64}$"
         }
       },
-      "additionalProperties": false,
-      "description": "Frozen across every major: exactly these fields, so any version can detect a mismatch."
+      "description": "Keeps these fields in every major, so any version can detect a mismatch."
     },
     "hello.browser": {
       "type": "object",
@@ -672,8 +656,7 @@
           "type": "string",
           "pattern": "^[\\x21-\\x7e]{1,64}$"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "incompatible": {
       "type": "object",
@@ -691,8 +674,7 @@
           "maximum": 1000
         }
       },
-      "additionalProperties": false,
-      "description": "need: the protocol major the sender speaks. Frozen across every major."
+      "description": "need: the protocol major the sender speaks. Keeps this field in every major."
     },
     "ready": {
       "type": "object",
@@ -719,8 +701,7 @@
           "type": "string",
           "pattern": "^[a-z][a-z0-9-]{0,31}$"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "snapshot": {
       "type": "object",
@@ -802,8 +783,7 @@
             "skip",
             "stop",
             "retry"
-          ],
-          "additionalProperties": false
+          ]
         },
         "mode": {
           "$ref": "#/$defs/mode"
@@ -823,8 +803,7 @@
         "retrying": {
           "type": "boolean"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "live": {
       "type": "object",
@@ -865,8 +844,7 @@
         "target": {
           "$ref": "#/$defs/values"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "roundResult": {
       "type": "object",
@@ -881,8 +859,7 @@
         "result": {
           "$ref": "#/$defs/roundSummary"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "sessionResults": {
       "type": "object",
@@ -901,8 +878,7 @@
         "results": {
           "$ref": "#/$defs/resultsSummary"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "roundTraces": {
       "type": "object",
@@ -936,8 +912,7 @@
             "throttle": {
               "$ref": "#/$defs/trace"
             }
-          },
-          "additionalProperties": false
+          }
         },
         "shape": {
           "type": "object",
@@ -951,11 +926,9 @@
             "throttle": {
               "$ref": "#/$defs/shapeTrace"
             }
-          },
-          "additionalProperties": false
+          }
         }
-      },
-      "additionalProperties": false
+      }
     },
     "setup": {
       "type": "object",
@@ -994,7 +967,6 @@
               ]
             }
           },
-          "additionalProperties": false,
           "required": [
             "brake",
             "steering",
@@ -1042,11 +1014,9 @@
                 "countdown",
                 "roundSummary",
                 "sessionSummary"
-              ],
-              "additionalProperties": false
+              ]
             }
-          },
-          "additionalProperties": false
+          }
         },
         "drills": {
           "type": "object",
@@ -1072,8 +1042,7 @@
                     "maxLength": 256,
                     "minLength": 1
                   }
-                },
-                "additionalProperties": false
+                }
               },
               "maxItems": 64
             },
@@ -1087,11 +1056,9 @@
                 }
               ]
             }
-          },
-          "additionalProperties": false
+          }
         }
-      },
-      "additionalProperties": false
+      }
     },
     "historyList": {
       "type": "object",
@@ -1110,8 +1077,7 @@
           },
           "maxItems": 200
         }
-      },
-      "additionalProperties": false
+      }
     },
     "historyItem": {
       "type": "object",
@@ -1130,8 +1096,7 @@
         "results": {
           "$ref": "#/$defs/resultsSummary"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "result": {
       "type": "object",
@@ -1154,8 +1119,7 @@
           "type": "string",
           "maxLength": 512
         }
-      },
-      "additionalProperties": false
+      }
     },
     "command": {
       "type": "object",
@@ -1174,8 +1138,7 @@
         "cmd": {
           "$ref": "#/$defs/commandName"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.liveIdle": {
       "type": "object",
@@ -1198,8 +1161,7 @@
         "on": {
           "type": "boolean"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.historyList": {
       "type": "object",
@@ -1218,8 +1180,7 @@
         "kind": {
           "const": "historyList"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.historyGet": {
       "type": "object",
@@ -1242,8 +1203,7 @@
         "session": {
           "$ref": "#/$defs/id"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.historyDelete": {
       "type": "object",
@@ -1266,8 +1226,7 @@
         "session": {
           "$ref": "#/$defs/id"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.detect": {
       "type": "object",
@@ -1290,8 +1249,7 @@
         "axis": {
           "$ref": "#/$defs/axis"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.invert": {
       "type": "object",
@@ -1318,8 +1276,7 @@
         "on": {
           "type": "boolean"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.captureRange": {
       "type": "object",
@@ -1349,8 +1306,7 @@
             "stop"
           ]
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.setCenter": {
       "type": "object",
@@ -1373,8 +1329,7 @@
         "axis": {
           "$ref": "#/$defs/axis"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.deadzone": {
       "type": "object",
@@ -1403,8 +1358,7 @@
           "minimum": 0,
           "maximum": 0.99
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.selectDrill": {
       "type": "object",
@@ -1428,8 +1382,7 @@
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.setDrill": {
       "type": "object",
@@ -1452,8 +1405,7 @@
         "drill": {
           "$ref": "#/$defs/drill"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.validateDrill": {
       "type": "object",
@@ -1476,8 +1428,7 @@
         "drill": {
           "$ref": "#/$defs/drill"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.volume": {
       "type": "object",
@@ -1502,8 +1453,7 @@
           "minimum": 0,
           "maximum": 0.3
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.toneStyle": {
       "type": "object",
@@ -1526,8 +1476,7 @@
         "style": {
           "$ref": "#/$defs/toneStyle"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op.speechToggle": {
       "type": "object",
@@ -1554,8 +1503,7 @@
         "on": {
           "type": "boolean"
         }
-      },
-      "additionalProperties": false
+      }
     },
     "op": {
       "type": "object",

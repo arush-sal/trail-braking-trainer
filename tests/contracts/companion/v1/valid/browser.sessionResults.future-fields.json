@@ -18,7 +18,8 @@
           "targets": {
             "brake": {
               "from": 0.4,
-              "to": 0.4
+              "to": 0.4,
+              "futureShape": "s"
             }
           }
         }
@@ -28,7 +29,8 @@
       "completionHoldMs": 500,
       "rounds": 8,
       "restMs": 5000,
-      "countdownMs": 3000
+      "countdownMs": 3000,
+      "futureSpeed": 2
     },
     "rounds": [
       {
@@ -53,11 +55,41 @@
             "better": "lower",
             "applicable": true,
             "coverage": 0.98,
-            "formulaVersion": "accuracy/v1"
+            "formulaVersion": "accuracy/v1",
+            "futureScore": 1
           }
         ],
         "smoothness": [],
-        "timing": []
+        "timing": [],
+        "futureDisplay": {
+          "brake": {
+            "t": [
+              0,
+              16.7,
+              33.3
+            ],
+            "actual": [
+              0,
+              0.21,
+              null
+            ],
+            "filtered": [
+              0,
+              0.2,
+              0.2
+            ],
+            "desired": [
+              0.4,
+              0.4,
+              0.4
+            ],
+            "valid": [
+              true,
+              true,
+              false
+            ]
+          }
+        }
       },
       {
         "round": 2,
@@ -108,7 +140,8 @@
         "change": {
           "path": "difficulty",
           "from": "beginner",
-          "to": "intermediate"
+          "to": "intermediate",
+          "futureNote": "n"
         }
       },
       {
@@ -116,6 +149,7 @@
         "text": "Consider a tighter tolerance."
       }
     ],
-    "error": "no session"
-  }
+    "futureError": "x"
+  },
+  "futureSeq": 4
 }

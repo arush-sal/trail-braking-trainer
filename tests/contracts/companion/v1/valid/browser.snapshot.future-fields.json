@@ -19,7 +19,8 @@
     "complete": true,
     "skip": true,
     "stop": true,
-    "retry": false
+    "retry": false,
+    "futureCommand": true
   },
-  "elapsedMs": 1200
+  "futureElapsedMs": 1200
 }
