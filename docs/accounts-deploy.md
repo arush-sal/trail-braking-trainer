@@ -26,9 +26,13 @@ tests, and point sign-in at another identity provider.
   in deploy.sh's `secrets_file()` list and in the release and rollback job env in one change, after
   the owner has stored them in both GitHub environments.
 - Turn off automatic resource provisioning: the owner creates the database.
-- Two databases (owner decision, 2026-12-22: production changes only after approval, ADR 0010). The
-  preview job migrates and binds an empty preview database. The approved job migrates the production
-  database, then deploys a version bound to it.
+- One database. Production data changes only after approval (owner decision, 2026-12-22, ADR 0010):
+  the preview job uploads the version and runs no migrations. The approved job, in order, deploys the
+  relay, applies the migrations, promotes the exact previewed version, deploys the triggers, and reads
+  them back.
+- A preview version is bound to the production database but can never query it: account routes answer
+  only on `SITE_ORIGIN`. `gate.test.ts` checks every route with a database that fails on any use.
+  Cron triggers are not deployed at preview.
 - Migrations: `cf d1 migrations apply <database-id> --dir apps/api/migrations`, with the files shipped
   in the signed release. The previous version serves until promotion finishes, and a rollback runs old
   code on the new tables, so migrations only add things that old code can ignore.
@@ -45,8 +49,7 @@ tests, and point sign-in at another identity provider.
    listed test users can sign in.
 2. **Secrets:** store the client id and secret as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the GitHub
    `preview` and `production` environments.
-3. **Databases:** create two D1 databases, `trail-braking-trainer-accounts` and
-   `trail-braking-trainer-accounts-preview`, and pass on both ids.
+3. **Database:** create a D1 database named `trail-braking-trainer-accounts`, and pass on its id.
    The deploy token needs Account > D1 > Edit.
 4. **Analytics:** in Cloudflare Web Analytics, open Manage site > Advanced options > Add rule, and exclude
    `/account*` and `/pair*`.
