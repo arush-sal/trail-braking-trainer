@@ -29,8 +29,9 @@ on a phone first, then on the desktop rig where the wheel is.
    preview-then-approve flow (ADR 0010) exercised for real.
 2. Copy that speaks to sim racers: what they will improve, what they need, how
    to start. No developer jargon in the UI.
-3. Phones see the Main and Feedback pages only (owner decision, revised after
-   review), with a line explaining training needs a desktop.
+3. Phones get the full site, with one dismissible line saying training works
+   best on a desktop with a wheel and pedals (owner decision 2026-12-22, which
+   replaced the earlier Main + Feedback phone mode).
 4. Links shared on social platforms show a proper title, description and image;
    favicon and robots.txt are real files.
 5. A dedicated feedback / report-a-bug page whose submissions reach the owner's
@@ -51,7 +52,6 @@ on a phone first, then on the desktop rig where the wheel is.
 - Claiming hardware support that `docs/validation-log.md` does not show.
 - A feedback path that loses the visitor's text on failure, or that can be used
   to send mail to anyone other than the owner.
-- Phone visitors downloading the 4.9 MB WASM core for a page that cannot train.
 - Breaking the owner's existing aru.sh email (Mailgun MX).
 - Production changing other than through a signed tag + owner approval.
 
@@ -216,19 +216,14 @@ Items marked **[call]** are the assistant's calls, open to owner correction.
 
 ### 4. Phone experience
 
-- Phone mode = **[call]** `(hover: none) and (pointer: coarse)` (touch-primary
-  devices, so phones and tablets). A desktop window snapped narrow keeps the
-  full site; width alone would break half-screen desktop users.
-- In phone mode: header nav and menu sheet hidden; `/feedback` renders the
-  feedback page, every other path renders Main; Main shows one line, e.g. "Training needs a desktop browser (Chrome or Edge)
-  with a wheel, pedals or controller." Calls to action that lead to
-  Device/Train are hidden.
-- Phone mode must not download `core.wasm` or start gamepad/audio services.
-  `App` creates services on mount and `WasmStatus` loads the core, so
-  **[call]** `main.tsx` decides phone mode before mounting and renders a
-  small phone shell instead of `App`. A "Show the full site" link covers
-  misclassified touch devices. Tests: cold loads of `/`, `/train` and
-  `/feedback` with a saved setup make no `core-*.wasm` request.
+Owner decision, 2026-12-22 (replaces the light Main + Feedback phone mode):
+
+- Phones and tablets get the full site, every page included. There is no
+  separate phone shell; they load the training core like any other device.
+- Touch-first devices, `(hover: none) and (pointer: coarse)`, see one line
+  under the header: "Training works best on a desktop with a wheel and
+  pedals." It can be dismissed for the page load; nothing is stored. A
+  touchscreen laptop does not see it (its primary pointer is fine).
 
 ### 5. Public copy
 
@@ -237,8 +232,8 @@ Items marked **[call]** are the assistant's calls, open to owner correction.
   by ear, eyes on the screen not required), what you need (desktop browser +
   wheel/pedals/controller), and an honest support line: "Tested on Linux with
   Chrome. Windows, macOS and Edge not yet tested." (until the validation log
-  says otherwise). Main also carries the short tested-hardware list, since
-  phones never see Guide.
+  says otherwise). Main also carries the short tested-hardware list, so
+  visitors see it before they reach the Guide.
 - Privacy line, accurate: training inputs and results never leave the
   browser and are gone when the tab closes; device setup is saved in this
   browser; feedback you send goes to the developer; page loads are counted by
@@ -289,7 +284,7 @@ Items marked **[call]** are the assistant's calls, open to owner correction.
   need, tested-with, feedback link); Status table made accurate against the
   validation log; developer material stays below.
 - `docs/requirements.md`: add R-038 (feedback page + Worker) and R-039
-  (public-ready site: copy, phone mode, discovery basics); update R-032 once
+  (public-ready site: copy, phone hint, discovery basics); update R-032 once
   the v0.2.0 tag has run the preview flow.
 - `docs/release-process.md`: Worker, secrets, bundle layout changes.
 - `apps/web/package.json` version -> 0.2.0 (the release job requires it to
@@ -339,8 +334,8 @@ hardware list stays Linux-only unless the owner does a short hands-on check.
   correct subject, reply-to and details; failure paths (400/403/405/413/429/
   502/503) covered by Worker unit tests; the page keeps text on failure (e2e
   with a mocked endpoint).
-- Phone emulation (Playwright, touch + coarse pointer) shows Main only and
-  makes no request for `core-*.wasm`.
+- Phone emulation (Playwright, touch + coarse pointer) renders every page of
+  the full site with the dismissible hint; a desktop never shows the hint.
 - `/robots.txt`, favicon files and `/social-card.png` served with correct
   content types from the deployed site; `index.html` carries the meta tags.
 - No UI string references a repo path; every "tested" claim maps to a
@@ -358,7 +353,7 @@ hardware list stays Linux-only unless the owner does a short hands-on check.
 1. Deploy path spike + Worker (riskiest first): `cf` mechanism, bundle layout,
    Worker with tests, deploy script and release workflow changes, ADR 0020.
 2. Feedback page UI.
-3. Phone mode, public copy, Tested with, discovery basics.
+3. Phone hint, public copy, Tested with, discovery basics.
 4. Docs, ledger, version bump, `act` release dry-run on kronos.
 5. Owner release (tag, preview review, approval) and post-deploy checks.
 

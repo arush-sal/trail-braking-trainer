@@ -19,7 +19,7 @@ test('app loads, gamepad input reads live, WASM core reports a version, no third
   await settings.getByText('About this build', { exact: true }).click();
   const about = settings.getByTestId('about-build');
   await expect(about).toBeVisible();
-  await expect(about).toContainText('unverified until recorded in docs/validation-log.md');
+  await expect(about).toContainText('Tested so far on a few setups only (see Tested with in the Guide)');
   await expect(about).toContainText('not yet verified with a live PS5');
   await expect(about).toContainText('GT7 steering is unavailable');
   await expect(about).toContainText("tab's memory only");
@@ -52,4 +52,14 @@ test('app loads, gamepad input reads live, WASM core reports a version, no third
   console.log(await page.getByTestId('wasm-bench').textContent(), '| load:', await page.getByText(/ ms$/).first().textContent());
 
   expect([...origins].filter((h) => h !== 'localhost' && h !== '127.0.0.1')).toEqual([]);
+});
+
+// Sharing and discovery files (R-039) are real files with real types, not the SPA's index.html.
+test('robots.txt, favicon and social card are served as files', async ({ request }) => {
+  for (const [path, type] of [['/robots.txt', 'text/plain'], ['/favicon.svg', 'image/svg+xml'], ['/favicon.ico', 'icon'], ['/favicon-32.png', 'image/png'], ['/apple-touch-icon.png', 'image/png'], ['/social-card.png', 'image/png']] as const) {
+    const r = await request.get(path);
+    expect(r.status(), path).toBe(200);
+    expect(r.headers()['content-type'], path).toContain(type);
+  }
+  expect(await (await request.get('/robots.txt')).text()).toContain('Disallow: /api/');
 });

@@ -103,3 +103,5 @@
 }
 .mini-g { grid-template-columns: 22px 64px auto auto; }
 .mini-g__prov { padding: 0 6px; font-size: 11px; }
+.tested { display: grid; gap: var(--s2); }
+.tested__list { display: grid; gap: var(--s1, 4px); padding-left: 1.2em; }

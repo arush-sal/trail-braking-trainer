@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- Social card source (R-039). Render: node tools/social-card/render.mjs -> apps/web/public/social-card.png -->
+<html><head><meta charset="utf-8"><style>
+@font-face { font-family: "Atkinson Hyperlegible"; font-weight: 400; src: url("../../apps/web/src/styles/fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible"; font-weight: 700; src: url("../../apps/web/src/styles/fonts/atkinson-hyperlegible-latin-700-normal.woff2") format("woff2"); }
+html, body { margin: 0; width: 1200px; height: 630px; background: #10221D; color: #F2F5E8; font-family: "Atkinson Hyperlegible", sans-serif; }
+.card { position: relative; box-sizing: border-box; width: 1200px; height: 630px; padding: 72px 80px; display: grid; grid-template-columns: 1fr 520px; gap: 40px; align-items: center; }
+h1 { margin: 0 0 24px; font-size: 76px; line-height: 1.02; font-weight: 700; letter-spacing: -0.5px; }
+p { margin: 0; font-size: 38px; line-height: 1.25; color: #B9C7B8; }
+.hl { color: #F3D76B; }
+.url { position: absolute; left: 80px; bottom: 56px; font-size: 28px; color: #F3D76B; }
+svg { width: 520px; height: 360px; }
+.band { fill: rgba(255, 159, 146, 0.16); }
+.target { fill: none; stroke: #FF9F92; stroke-width: 5; stroke-dasharray: 14 12; stroke-linecap: round; }
+.actual { fill: none; stroke: #FF9F92; stroke-width: 7; stroke-linecap: round; }
+.steer-t { fill: none; stroke: #9FC4F5; stroke-width: 5; stroke-dasharray: 14 12; stroke-linecap: round; }
+.steer { fill: none; stroke: #9FC4F5; stroke-width: 7; stroke-linecap: round; }
+</style></head><body>
+<div class="card">
+  <div><h1>Trail Braking<br>Trainer</h1><p>Smooth brake release,<br><span class="hl">trained by ear.</span></p></div>
+  <svg viewBox="0 0 320 160" aria-hidden="true">
+    <path class="band" d="M12 30 H96 C150 30 170 118 224 118 H308 V128 H224 C170 128 150 40 96 40 H12Z"/>
+    <path class="target" d="M12 35 H96 C150 35 170 123 224 123 H308"/>
+    <path class="actual" d="M12 38 H90 C148 33 176 118 228 122 H308"/>
+    <path class="steer-t" d="M12 123 H96 C150 123 170 50 224 50 H308"/>
+    <path class="steer" d="M12 121 H100 C156 124 172 56 226 52 H308"/>
+  </svg>
+  <div class="url">trail-braking-trainer.aru.sh</div>
+</div>
+</body></html>

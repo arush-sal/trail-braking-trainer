@@ -1,0 +1,12 @@
+/* Feedback page (R-038): one calm column, spacious, few words. */
+.feedback { display: grid; gap: var(--s6); max-width: 44rem; }
+/* Two classes: beats .input's fixed 44px height and the touch-target rule in app.css. */
+.feedback .feedback__msg { height: auto; min-height: 10rem; padding: var(--s3); resize: vertical; font: inherit; }
+.feedback__over { color: var(--led-r); }
+.feedback__check { display: inline-flex; gap: var(--s2); align-items: center; font-weight: 700; }
+.feedback__details { margin: 0; padding: var(--s4); border-radius: var(--r-panel); background: var(--surface); color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.feedback__details.is-off { opacity: .45; text-decoration: line-through; }
+.feedback__hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.feedback__actions { display: flex; gap: var(--s3); flex-wrap: wrap; }
+.feedback__ok { color: var(--led-g); font-weight: 700; }
+.feedback__err { color: var(--led-r); font-weight: 700; }

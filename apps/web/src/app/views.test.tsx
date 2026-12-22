@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { GuideContent, HistoryEmpty, MainContent } from './views';
+import { GuideContent, HistoryEmpty, Link, MainContent } from './views';
 import type { Snapshot } from '../wasm/sessionBridge';
+import { PRIVACY, SUPPORT_LINE, TESTED } from '../content/testedWith';
 
 afterEach(cleanup);
 const IDLE: Snapshot = { apiVersion: 1, state: 'IDLE', round: 0, rounds: 0, roundsDone: 0 };
@@ -11,7 +12,7 @@ describe('Main', () => {
   it('headline, one sentence and Open Train', () => {
     render(<MainContent values={NONE} snap={IDLE} />);
     expect(screen.getByRole('link', { name: 'Open Train' }).getAttribute('href')).toBe('/train');
-    expect(screen.getByText(/Follow a target by ear/)).toBeTruthy();
+    expect(screen.getByText(/Follow a target tone/)).toBeTruthy();
   });
   it('without live input the hero is a labelled illustration with no numbers that look like readings', () => {
     render(<MainContent values={NONE} snap={IDLE} />);
@@ -82,7 +83,7 @@ describe('Guide', () => {
     const { container } = render(<GuideContent />);
     expect(screen.getByText('General guidance only, not coaching advice.')).toBeTruthy();
     const h2 = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(h2).toEqual(['1What trail braking is', '2A simple progression', '3What it should feel like', '4Common mistakes', '5Practising with this trainer']);
+    expect(h2).toEqual(['1What trail braking is', '2A simple progression', '3What it should feel like', '4Common mistakes', '5Practising with this trainer', 'Tested with', 'Privacy']);
     const details = [...container.querySelectorAll('details')];
     expect(details.length).toBeGreaterThanOrEqual(4);
     expect(details.every((d) => !d.open)).toBe(true);
@@ -99,5 +100,42 @@ describe('History empty state', () => {
     expect(screen.getByText(/No results yet\. Run a session on/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Train' }).getAttribute('href')).toBe('/train');
     expect(screen.getByText(/this tab's memory only/)).toBeTruthy();
+  });
+});
+
+describe('public copy (R-039)', () => {
+  it('Main says what you need, what is tested and how to report your setup', () => {
+    render(<MainContent values={NONE} snap={IDLE} />);
+    expect(screen.getByRole('heading', { name: 'What you need' })).toBeTruthy();
+    expect(screen.getByText(SUPPORT_LINE)).toBeTruthy();
+    for (const t of TESTED) expect(screen.getByText(t.setup)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Report your setup' }).getAttribute('href')).toBe('/feedback?kind=hardware');
+    expect(screen.getByText(PRIVACY)).toBeTruthy();
+  });
+
+  it('Guide has Tested with and Privacy sections with anchors', () => {
+    const { container } = render(<GuideContent />);
+    expect(container.querySelector('#tested')).toBeTruthy();
+    expect(container.querySelector('#privacy')?.textContent).toContain(PRIVACY);
+    for (const t of TESTED) expect(container.querySelector('#tested')!.textContent).toContain(t.setup);
+    expect(container.querySelector('#tested')!.textContent).toContain(SUPPORT_LINE);
+  });
+});
+
+describe('Link with a hash', () => {
+  it('keeps the hash in href and navigates client-side, then scrolls to the target', () => {
+    history.replaceState(null, '', '/');
+    const target = document.createElement('section'); target.id = 'privacy'; document.body.append(target);
+    let scrolled = false; target.scrollIntoView = () => { scrolled = true; };
+    const raf = window.requestAnimationFrame; window.requestAnimationFrame = (cb) => { cb(0); return 0; };
+    render(<Link to="/guide" hash="privacy">Privacy</Link>);
+    const a = screen.getByRole('link', { name: 'Privacy' });
+    expect(a.getAttribute('href')).toBe('/guide#privacy');
+    const ev = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    a.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(true); // no full reload: in-memory results survive
+    expect(location.pathname + location.hash).toBe('/guide#privacy');
+    expect(scrolled).toBe(true);
+    window.requestAnimationFrame = raf; target.remove(); history.replaceState(null, '', '/');
   });
 });

@@ -12,7 +12,11 @@ import { WasmStatus } from '../wasm/WasmStatus';
 import { coreBridge } from '../wasm/coreBridge';
 import { createSessionBridge, type SessionBridge } from '../wasm/sessionBridge';
 import { createServices } from './services';
-import { ROUTES, usePath, type Path } from './route';
+import { NAV_ROUTES, ROUTES, usePath, useSearch, type Path } from './route';
+import { FeedbackView } from '../features/feedback/FeedbackView';
+import { collectDetails } from '../features/feedback/details';
+import { kindFrom } from '../features/feedback/client';
+import { PhoneHint } from '../phone/PhoneHint';
 import { GuideContent, HistoryEmpty, Link, MainContent } from './views';
 import { Button, Sheet } from '../ui/components';
 import { Toaster } from '../ui/toast';
@@ -20,6 +24,7 @@ import type { Snapshot } from '../wasm/sessionBridge';
 
 const VERSION = import.meta.env.VITE_APP_VERSION ?? 'dev';
 const COMMIT = (import.meta.env.VITE_APP_COMMIT ?? 'unknown').slice(0, 7);
+const REPO = 'https://github.com/arush-sal/trail-braking-trainer';
 const DISPLAY_MS = 100; // ~10 Hz display refresh; samples never trigger renders
 const RATE_MS = 1000; // frame rate window: long enough that timer jitter does not fake a slow source
 // A frame older than this is treated as no input (source stopped/lost), so audio
@@ -115,6 +120,9 @@ export function App() {
   const [view, setView] = useState<View | null>(null);
   const [session, setSession] = useState<{ runner: SessionRunner; bridge: SessionBridge } | null>(null);
   const path = usePath();
+  const search = useSearch();
+  // A cold load of e.g. /guide#privacy: the app mounts after a dynamic import, so scroll once it has.
+  useEffect(() => { if (location.hash) requestAnimationFrame(() => document.getElementById(location.hash.slice(1))?.scrollIntoView()); }, []);
   const shown = useRef(path);
   const [historyEl, setHistoryEl] = useState<HTMLDivElement | null>(null);
   const [hasResults, setHasResults] = useState(false);
@@ -251,7 +259,7 @@ export function App() {
           </Link>
           <nav className="nav" aria-label="Primary">
             <ul className="nav__list">
-              {ROUTES.map((r) => (
+              {NAV_ROUTES.map((r) => (
                 <li key={r.path}>
                   <Link to={r.path} current={r.path === path}>{r.label}</Link>
                 </li>
@@ -271,7 +279,7 @@ export function App() {
       <Sheet title="Menu" side="left" open={menuOpen} onClose={closeMenu}>
         <nav aria-label="Views (menu)">
           <ul className="navsheet">
-            {ROUTES.map((r) => (
+            {NAV_ROUTES.map((r) => (
               <li key={r.path}>
                 <Link to={r.path} current={r.path === path} onNavigate={closeMenu}>{r.label}</Link>
               </li>
@@ -289,6 +297,7 @@ export function App() {
           />
         )}
       </WithGamepad>
+      <PhoneHint />
       <main id="content">
         <View at="/" path={path} title={<>Brake release, <span className="hl">trained by ear.</span></>}>
           <MainContent values={view ?? NO_VALUES} snap={snap} />
@@ -323,9 +332,24 @@ export function App() {
         <View at="/guide" path={path} title="Guide">
           <GuideContent />
         </View>
+
+        <View at="/feedback" path={path} title="Feedback">
+          <WithGamepad>{(g) => (
+            <FeedbackView
+              details={collectDetails({ version: VERSION, commit: COMMIT, userAgent: navigator.userAgent, source, devices: g.view.devices, mappings: g.view.mappings })}
+              initialKind={kindFrom(search)}
+            />
+          )}</WithGamepad>
+        </View>
       </main>
       <footer className="foot">
         <p className="tnum" data-testid="app-version">Version {VERSION} ({COMMIT})</p>
+        <nav className="foot__links" aria-label="Site">
+          <Link to="/feedback">Feedback</Link>
+          <a href={REPO} rel="noopener noreferrer">GitHub</a>
+          <a href={`${REPO}/blob/master/LICENSE`} rel="noopener noreferrer">Licence (BSL 1.1)</a>
+          <Link to="/guide" hash="privacy">Privacy</Link>
+        </nav>
       </footer>
       <CommandBar snap={snap} runner={svc.runnerRef.current} keys={keys} dispatch={dispatch} />
       <Toaster />

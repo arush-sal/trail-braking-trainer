@@ -569,7 +569,7 @@ describe('DeviceView', () => {
     openSettings();
     const about = screen.getByTestId('about-build');
     expect(about.closest('details')!.querySelector('summary')!.textContent).toBe('About this build');
-    expect(about.textContent).toMatch(/speech and sounds are unverified until recorded in docs\/validation-log\.md/);
+    expect(about.textContent).toMatch(/Tested so far on a few setups only \(see Tested with in the Guide\)/);
     expect(about.textContent).toMatch(/collector v0\.3\.0.*not yet verified with a live PS5/);
     expect(about.textContent).toMatch(/GT7 steering is\s+unavailable/);
     expect(about.textContent).toMatch(/tab's memory only/);

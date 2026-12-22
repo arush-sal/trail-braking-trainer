@@ -89,6 +89,8 @@
 | R-035 | P2 | Native desktop application using reusable core |
 | R-036 | P2 | GT7-specific mobile application using reusable core and collector connection |
 | R-037 | P0 | Hardware and browser compatibility tested rather than assumed |
+| R-038 | P0 | Feedback / report-a-bug page; reports reach the owner without a visitor account (public launch, ADR 0020) |
+| R-039 | P0 | Public-ready site: sim-racer copy, full site on phones with a desktop hint, sharing basics (public launch) |
 | R-040 | P0 | Optional accounts (ADR 0024): website sign-in with Google, passkey or email link; every account has a verified email; the trainer works logged out |
 | R-041 | P0 | Account device list: browsers and their paired phones, each revocable; sign-out; account deletion |
 | R-042 | P0 | Phone pairing without an app login: single-use QR code from a signed-in browser, browser approval with a matching confirmation number, phone bound to that browser |

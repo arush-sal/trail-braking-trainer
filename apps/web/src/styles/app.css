@@ -55,6 +55,8 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
 .view > h1:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
 
 /* ---------- footer ---------- */
+.foot__links { display: flex; gap: var(--s4); flex-wrap: wrap; }
+.foot__links a { color: inherit; }
 .foot { display: flex; justify-content: space-between; gap: var(--s4); flex-wrap: wrap; padding-block: var(--s6) var(--s10); border-top: 1px solid var(--divider); font-size: 13px; color: var(--muted); }
 
 /* ---------- 390 command bar (only rendered while a session runs) ---------- */
@@ -123,7 +125,7 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
 :where(.view) th, :where(.view) td { padding: 6px var(--s3); text-align: left; border-bottom: 1px solid var(--divider); }
 :where(.view) th { color: var(--muted); font-weight: 700; font-size: 13px; }
 
-:where(.view) [role="alert"] { padding: var(--s3) var(--s4); border-left: 3px solid var(--led-r); border-radius: var(--r-control); background: var(--led-r-tint); font-weight: 700; }
+:where(.view) [role="alert"]:not(:empty) { padding: var(--s3) var(--s4); border-left: 3px solid var(--led-r); border-radius: var(--r-control); background: var(--led-r-tint); font-weight: 700; }
 :where(.view) [role="note"], .callout { padding: var(--s3) var(--s4); border-left: 3px solid var(--signal); border-radius: var(--r-control); background: var(--signal-tint); font-size: var(--fs-label); }
 
 /* live readout */
@@ -162,3 +164,7 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
   :where(.view) details > summary { min-height: 44px; }
   .switch::before { content: ""; position: absolute; inset: -10px -2px; }
 }
+
+/* Touch-first hint (R-039): one quiet line under the header, dismissible. */
+.phone-hint { display: flex; gap: var(--s3); align-items: center; justify-content: space-between; margin: 0 auto; padding: var(--s2) var(--s4); max-width: 72rem; color: var(--muted); font-size: 14px; }
+.phone-hint__x { min-width: 44px; min-height: 44px; border: 0; background: none; color: inherit; font-size: 22px; cursor: pointer; }

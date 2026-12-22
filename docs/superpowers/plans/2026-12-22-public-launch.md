@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Ship master plus a feedback page (backed by an `apps/api` Worker that mails the owner via Mailgun), a phone shell, public copy and sharing basics as signed release v0.2.0.
+**Goal:** Ship master plus a feedback page (backed by an `apps/api` Worker that mails the owner via Mailgun), a desktop hint for phones, public copy and sharing basics as signed release v0.2.0.
 
-**Architecture:** The existing static React + Go WASM site stays as is. A new dependency-free TypeScript Worker (`apps/api`) becomes the script of the existing `trail-braking-trainer` Worker and handles `/api/*` only (`run_worker_first`). The Worker is built once in the release job, signed inside the release tarball, and deployed with `cf ... --prebuilt` plus `--secrets-file`. `main.tsx` picks a light phone shell before the app mounts.
+**Architecture:** The existing static React + Go WASM site stays as is. A new dependency-free TypeScript Worker (`apps/api`) becomes the script of the existing `trail-braking-trainer` Worker and handles `/api/*` only (`run_worker_first`). The Worker is built once in the release job, signed inside the release tarball, and deployed with `cf ... --prebuilt` plus `--secrets-file`. Phones get the full site plus one dismissible `PhoneHint`.
 
 **Tech Stack:** TypeScript 7, React 19, Vite 8, Vitest 5, Playwright 1.66, `cf` CLI 1.1.0, Cloudflare Workers (Static Assets, Rate Limiting binding), Mailgun HTTP API, GitHub Actions.
 
@@ -23,15 +23,15 @@
 - Feedback limits: message 1-4000 code points; email optional, <= 254 chars, one address, no control chars; details <= 8192 bytes serialized; request body <= 32768 bytes (spec's 16 KB raised: 4000 four-byte code points alone are 16000 bytes).
 - Rate limits: per IP 5 / 60 s, global 30 / 60 s.
 - Worker API headers on every `/api` response: `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer`.
-- Phone mode = `(hover: none) and (pointer: coarse)` unless `sessionStorage['tbt.fullSite'] === '1'`; phones get Main + `/feedback` only, and never request `core-*.wasm`.
+- Phones get the full site plus one dismissible hint on touch-first devices, `(hover: none) and (pointer: coarse)` (owner decision 2026-12-22; replaces the phone shell).
 - ASCII in all files unless no equivalent exists.
 
 ## Review Focus
 
 1. Feedback submission fails (offline, 429, 502, 503): the visitor's text must stay in the form and a "Copy report" button must appear -> Task 7 test `keeps text and offers copy on failure`.
 2. Multibyte messages (emoji, accents) at the 4000 limit must be accepted by client and server alike (count code points, not UTF-16 units) -> Task 3 test `accepts 4000 emoji` and Task 7 counter test.
-3. Touchscreen laptop (touch + fine primary pointer) must get the full site, not the phone shell -> Task 8 e2e `touch laptop gets full site`.
-4. Phone deep link to `/train`, `/history` or `/device` must render Main without fetching the core -> Task 8 e2e `phone deep links render Main without core`.
+3. Touchscreen laptop (touch + fine primary pointer) must not see the phone hint -> Task 8 unit test on the media query (`touch.test.ts`); Playwright's hasTouch cannot emulate one.
+4. Every page must render the full site on a phone without page errors -> Task 8 e2e `every page renders the full site on a phone, with a dismissible hint`.
 5. Social scrapers read static HTML only: `og:image` and canonical must be absolute `https://trail-braking-trainer.aru.sh/...` URLs in `index.html` -> Task 10 unit test `meta tags are absolute`.
 
 ---
@@ -199,7 +199,7 @@ it('details over 8192 bytes -> 400', ...);
 
 **Files:**
 - Create: `apps/web/src/features/feedback/details.ts`, `client.ts`, `FeedbackView.tsx`, `feedback.css`
-- Modify: `apps/web/src/app/route.ts` (add `{ path: '/feedback', label: 'Feedback', nav: false }`; header nav and menu render only entries without `nav: false`), `apps/web/src/app/App.tsx` (new `View at="/feedback"`; footer links Feedback, GitHub, Licence, Privacy -> `/guide#privacy`), `apps/web/src/features/device/DeviceView.tsx` (link `Report how this device works` -> `/feedback?kind=hardware`)
+- Modify: `apps/web/src/app/route.ts` (add `{ path: '/feedback', label: 'Feedback', nav: false }`; header nav and menu render only entries without `nav: false`), `apps/web/src/app/App.tsx` (new `View at="/feedback"`; footer links Feedback, GitHub, Licence, Privacy -> `/guide#privacy`), `apps/web/src/features/device/DeviceView.tsx` (link `Report this device` -> `/feedback?kind=hardware`)
 - Test: `details.test.ts`, `client.test.ts`, `FeedbackView.test.tsx`, `tests/e2e/feedback.spec.ts`
 
 **Interfaces:**
@@ -218,6 +218,8 @@ UI copy (exact): heading `Feedback`; kinds `Bug`, `Hardware report`, `Idea`; che
 ## Phase 3: Phone shell, public copy, sharing basics (branch `launch-phase-3`)
 
 ### Task 8: Phone shell before mount
+
+> **Superseded 2026-12-22 (owner decision).** Phones get the full site. What shipped instead: `apps/web/src/phone/touch.ts` (`isTouchFirst`), `apps/web/src/phone/PhoneHint.tsx` (one dismissible line, mounted in `App`), and `tests/e2e/phone.spec.ts` checking every page on a phone. `main.tsx` is unchanged. The steps below record the original plan.
 
 **Files:**
 - Create: `apps/web/src/phone/isPhone.ts`, `apps/web/src/phone/PhoneShell.tsx`, `apps/web/src/phone/phone.css`
@@ -243,7 +245,7 @@ UI copy (exact): heading `Feedback`; kinds `Bug`, `Hardware report`, `Idea`; che
 **Interfaces:**
 - Produces: `SUPPORT_LINE: string` (value from Global Constraints until Task 11 changes it on evidence); `TESTED: readonly { setup: string; platform: string; note?: string }[]` = ClubSport DD+ with CSL Elite Pedals V2 (via base), Ubuntu 24.04 + Chrome 159; PlayStation controller, Ubuntu 24.04 + Chrome 159; Bose QC45 Bluetooth audio, note `tested with the PlayStation controller setup`
 
-Privacy copy (exact, Guide and Main short form): `Your inputs and results never leave this browser and are gone when the tab closes. Device setup is saved in this browser. Feedback you send goes to the developer. Page loads are counted by Cloudflare Web Analytics. Voice commands and some browser voices may send audio or text to your browser's maker.`
+Privacy copy (exact, Guide and Main short form; revised in the phase 3 review): `Your inputs and results stay in this browser and are gone when the tab closes. Device setup is saved in this browser. Feedback you send goes to the developer. Page loads are counted by Cloudflare Web Analytics. Voice commands, and network voices if you turn them on, may send audio or spoken text (including results) to your browser's maker.`
 
 - [ ] **Step 1: Failing tests:** `copy.test.ts` reads every non-test `.tsx` under `apps/web/src` and fails on `/docs\/[\w./-]+\.md/` or `PROPOSED`; Main renders `SUPPORT_LINE` and every `TESTED.setup`; Guide has `#privacy` with the exact privacy copy.
 - [ ] **Step 2: Run** -> FAIL. **Step 3: Implement** copy (spacious, few words; keep "not coaching advice"). **Step 4: Run** `make test` + e2e -> PASS (update e2e selectors that matched old copy).

@@ -77,7 +77,7 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
         </section>
         <p className="dvfoot"><Button variant="link" onClick={() => setSheet('diag')}>Diagnostics</Button>
           {setup.available && !askForget && <Button ref={(el) => focusOnce(el, focusForget)} variant="link" className="dvfoot__quiet" onClick={() => { setAskForget(true); focusCancel.current = true; }}>Forget saved setup</Button>}
-          <span className="hint">Hardware is unverified until recorded in docs/validation-log.md.</span></p>
+          <span className="hint">Only a few setups are tested so far; see Tested with in the Guide.</span></p>
         {askForget && (
           <div className="forget" role="group" aria-label="Forget saved setup">
             <p>Forget the keys, calibration, speech and volume saved in this browser?</p>
@@ -87,7 +87,7 @@ export function SettingsSheet({ open, onClose, bindings, voice, announcer, setup
         )}
         <Disclosure summary="About this build">
           <p className="hint" data-testid="about-build">
-            Hardware, speech and sounds are unverified until recorded in docs/validation-log.md. GT7 uses the
+            Tested so far on a few setups only (see Tested with in the Guide). GT7 uses the
             gt7-telemetry-collector v0.3.0 stream (gt7.inputs.v1), not yet verified with a live PS5, and GT7 steering is
             unavailable. Session results stay in this tab's memory only and are gone on reload. Device setup is saved in this browser.
           </p>

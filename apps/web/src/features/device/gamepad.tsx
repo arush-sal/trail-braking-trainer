@@ -113,7 +113,7 @@ export function Diagnostics({ g, hz }: { g: GamepadState; hz: number | null }) {
   };
   return (
     <>
-      <p className="hint">Hardware behaviour is unverified until recorded in docs/validation-log.md.</p>
+      <p className="hint">Only a few setups are tested so far; see Tested with in the Guide.</p>
       <div>
         <Section title="Devices" open>
           {view.devices.length === 0 && <p className="hint">No gamepads detected.</p>}
