@@ -59,6 +59,8 @@ export type SessionDeps = {
   scan: () => Promise<Scan>;
   localNetwork: LocalNetworkPlugin;
   keepAwake: (on: boolean) => void;
+  /** Loads the app's page again. The token is stored, so it connects by itself. */
+  reload: () => void;
   WebSocket: SocketClass;
   createLink?: (o: LinkOptions<'phone'>) => Link<'phone'>;
   appVersion: string;
@@ -113,6 +115,7 @@ export function createSession(d: SessionDeps) {
   let pcGone = false;
   let grace: ReturnType<typeof setTimeout> | undefined;
   let link: Link<'phone'> | null = null;
+  let address: string | null = null; // this phone's, when the page opened
   let toLink: ((m: unknown) => void) | null = null;
   let ready: Ready | null = null;
   let snapshot: SnapshotMsg | null = null;
@@ -210,9 +213,24 @@ export function createSession(d: SessionDeps) {
     refresh();
   }
 
+  /**
+   * The WebView can go on offering the address the phone had before Wi-Fi reconnected (seen on Android 17),
+   * and the PC then calls a dead one. Only a new page reads the addresses again.
+   * ponytail: compares the default network's IPv4 only; Retry starts a new page for anything else that got stale.
+   */
+  async function checkAddress() {
+    const r = run;
+    const now = await d.localNetwork.address().then((a) => a.address, () => null);
+    if (now === null) return;
+    address ??= now;
+    if (r !== run) return; // unpairing, replaced or starting over meanwhile
+    if (now && now !== address && front) d.reload(); // out of sight: setActive starts a link again
+  }
+
   /** A fresh link offers at once, without waiting for the old one's retry timer. */
   function startLink() {
     dropLink();
+    void checkAddress();
     // Every link numbers its attempts from 1: an offset of its own keeps late signals of an earlier link out.
     const base = Math.floor(Math.random() * 9e8);
     const l = (link = makeLink({
@@ -258,6 +276,7 @@ export function createSession(d: SessionDeps) {
     l.onState((s) => {
       if (link !== l) return;
       if (s !== 'open') forget();
+      if (s === 'failed') void checkAddress(); // it tries again by itself, but only with the addresses it knows
       refresh();
     });
   }
@@ -308,6 +327,7 @@ export function createSession(d: SessionDeps) {
   }
 
   async function start() {
+    void checkAddress();
     name = (await d.storage.name().catch(() => null)) ?? name;
     try {
       token = await d.storage.token();
@@ -410,6 +430,7 @@ export function createSession(d: SessionDeps) {
       if (state.view === 'unpaired') void (attempt ? pair() : start());
       else if (state.view === 'permission') void connect(true);
       else if (state.view === 'replaced') void connect();
+      else if (link?.state === 'failed') d.reload();
       else kick();
     },
     openSettings: () => void d.localNetwork.openSettings().catch(() => undefined),

@@ -65,7 +65,7 @@ function setup(over: { token?: string | null; grant?: Grant; scan?: Scan; http?:
   let status = 200;
   let state = 'active';
   const http = vi.fn<SessionDeps['http']>(over.http ?? (async (o) => (o.url.endsWith('/claim') ? { status: 200, data: { confirm: '0427' } } : { status, data: { state } })));
-  const lan = { check: vi.fn(async () => ({ state: over.grant ?? ('granted' as Grant) })), request: vi.fn(async () => ({ state: over.grant ?? ('granted' as Grant) })), openSettings: vi.fn(async () => undefined) };
+  const lan = { check: vi.fn(async () => ({ state: over.grant ?? ('granted' as Grant) })), request: vi.fn(async () => ({ state: over.grant ?? ('granted' as Grant) })), openSettings: vi.fn(async () => undefined), address: vi.fn(async () => ({ address: '192.168.1.20' })) };
   const store = {
     token: vi.fn(async () => saved.token),
     setToken: vi.fn(async (t: string) => void (saved.token = t)),
@@ -74,7 +74,7 @@ function setup(over: { token?: string | null; grant?: Grant; scan?: Scan; http?:
     setName: vi.fn(async (n: string) => void (saved.name = n)),
   };
   const deps = {
-    http, storage: store, scan: vi.fn(async (): Promise<Scan> => (over.scan === undefined ? { text: QR } : over.scan)), localNetwork: lan, keepAwake: vi.fn(),
+    http, storage: store, scan: vi.fn(async (): Promise<Scan> => (over.scan === undefined ? { text: QR } : over.scan)), localNetwork: lan, keepAwake: vi.fn(), reload: vi.fn(),
     WebSocket: FakeWS, createLink: (o: LinkOptions<'phone'>) => new FakeLink(o) as unknown as Link<'phone'>, appVersion: '1.2.3', defaultName: 'Pixel 7',
   } satisfies SessionDeps;
   const s = createSession(deps);
@@ -343,17 +343,113 @@ describe('connecting', () => {
     expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
   });
 
-  it('unreachable: keeps trying, and Retry starts over at once', async () => {
+  it('unreachable: keeps trying, and Retry starts over with a new page', async () => {
     const t = setup();
     await t.s.start();
     FakeWS.last().accept();
     FakeLink.last().set('failed');
     expect(t.s.state).toEqual({ view: 'connecting', why: 'unreachable' });
     expect(FakeLink.last().state).toBe('failed'); // the link itself retries
+    expect(t.deps.reload).not.toHaveBeenCalled();
     t.s.retry();
-    expect(FakeLink.all).toHaveLength(2);
-    expect(FakeLink.all[0]!.state).toBe('closed');
-    expect(t.s.state).toEqual({ view: 'connecting', why: 'searching' });
+    expect(t.deps.reload).toHaveBeenCalledTimes(1);
+  });
+
+  // Seen on the owner's phone and on an Android 17 emulator: the WebView goes on offering the address from before.
+  describe('the phone comes back with another address', () => {
+    /** Wi-Fi drops and returns: the site connection ends, then a new one finds the PC still there. */
+    async function wifiBack(t: Awaited<ReturnType<typeof connected>>, address: string) {
+      t.lan.address.mockResolvedValue({ address });
+      FakeLink.last().set('failed');
+      FakeWS.last().drop();
+      await tick(1000);
+      FakeWS.last().accept();
+      await tick();
+    }
+
+    it('starts a new page, which reads the new one', async () => {
+      const t = await connected();
+      await tick();
+      expect(t.deps.reload).not.toHaveBeenCalled();
+      await wifiBack(t, '192.168.1.35');
+      expect(t.deps.reload).toHaveBeenCalled();
+    });
+
+    it('also after a screen lock, and only once the app is back in front', async () => {
+      const t = await connected();
+      await tick();
+      t.s.setActive(false);
+      await wifiBack(t, '192.168.1.35');
+      expect(t.deps.reload).not.toHaveBeenCalled();
+      t.s.setActive(true);
+      await tick();
+      expect(t.deps.reload).toHaveBeenCalled();
+    });
+
+    it('also when it was not on Wi-Fi at first', async () => {
+      const t = setup();
+      t.lan.address.mockResolvedValue({ address: '' });
+      await t.s.start();
+      FakeWS.last().accept();
+      await tick();
+      expect(t.deps.reload).not.toHaveBeenCalled();
+      await wifiBack(t, '192.168.1.35');
+      expect(t.deps.reload).toHaveBeenCalled();
+    });
+
+    it('also when only the link broke and the site connection held, as over mobile data', async () => {
+      const t = await connected();
+      await tick();
+      t.lan.address.mockResolvedValue({ address: '192.168.1.35' });
+      FakeLink.last().set('connecting'); // lost; the link tries again by itself
+      await tick();
+      expect(t.deps.reload).not.toHaveBeenCalled();
+      FakeLink.last().set('failed');
+      await tick();
+      expect(t.deps.reload).toHaveBeenCalled();
+    });
+
+    it('also when it changed before the first link, while the PC was away', async () => {
+      const t = setup();
+      await t.s.start();
+      FakeWS.last().accept('offline');
+      await tick();
+      t.lan.address.mockResolvedValue({ address: '192.168.1.35' });
+      FakeWS.last().push({ type: 'browser', state: 'online' });
+      await tick();
+      expect(t.deps.reload).toHaveBeenCalled();
+    });
+
+    it('never in the middle of an unpair: the token must be gone first', async () => {
+      const t = await connected();
+      await tick();
+      let reply!: (a: { address: string }) => void;
+      t.lan.address.mockReturnValue(new Promise((r) => (reply = r)));
+      FakeLink.last().set('failed');
+      void t.s.unpair();
+      reply({ address: '192.168.1.35' });
+      await tick();
+      expect(t.deps.reload).not.toHaveBeenCalled();
+    });
+
+    it.each([['the same address', '192.168.1.20'], ['no address', '']])('keeps the page with %s', async (_, address) => {
+      const t = await connected();
+      await tick();
+      await wifiBack(t, address);
+      expect(FakeLink.all.length).toBeGreaterThan(1); // it did start over
+      expect(t.deps.reload).not.toHaveBeenCalled();
+    });
+
+    it('keeps the page when the address cannot be read', async () => {
+      const t = await connected();
+      await tick();
+      t.lan.address.mockRejectedValue(new Error('not implemented'));
+      FakeWS.last().drop();
+      await tick(1000);
+      FakeWS.last().accept();
+      await tick();
+      expect(t.deps.reload).not.toHaveBeenCalled();
+    });
   });
 
   it('says when the site is out of reach', async () => {

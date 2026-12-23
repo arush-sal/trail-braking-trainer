@@ -29,6 +29,7 @@ async function main() {
     scan: import.meta.env.MODE === 'e2e' ? async () => ({ text: await (window as unknown as { __tbtScan(): Promise<string> }).__tbtScan() }) : scanQr,
     localNetwork: LocalNetwork,
     keepAwake: (on) => void (on ? KeepAwake.keepAwake() : KeepAwake.allowSleep()).catch(() => undefined),
+    reload: () => location.reload(),
     WebSocket,
     appVersion: version,
     defaultName: await modelName(navigator),

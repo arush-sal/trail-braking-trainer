@@ -75,6 +75,7 @@ failure: note the exact text on both screens.
    session and delete one; both are the same on the PC.
 6. Leave and return: lock the phone for 5 minutes, close and reopen the app, restart the phone. It
    reconnects without pairing again.
+   Once more with a new address in between: change the phone's name or its Wi-Fi MAC setting, reconnect.
 7. Network: turn Wi-Fi off and on; try mobile data only and a guest network. The app says it can't reach
    the PC and recovers once both are on the same network.
 8. PC browser with and without microphone permission (this changes the addresses it reveals).

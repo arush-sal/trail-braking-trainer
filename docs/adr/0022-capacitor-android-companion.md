@@ -138,6 +138,23 @@ on Android 17 and later, because the app targets SDK 37.
 - Chrome's own Local Network Access check does not apply: WebView turns it off
   and grants its permission.
 
+**A new address needs a new page (2026-12-23).** The PC calls the address the
+phone offers, and a running WebView can go on offering an old one.
+
+- Seen on the owner's phone after a rename and a screen lock, and on the
+  Android 17 emulator each time Wi-Fi reconnected. The app stayed on "Can't
+  reach your PC on this network".
+- In Chromium's source the address list is read again when the connection
+  type, the network id or private DNS changes. New addresses alone do not
+  count, and a WebView does not check again when the app returns to the front.
+- So the app asks Android for its IPv4 address when its page opens, when a
+  link starts and when a link fails. If it changed, the app loads its page
+  again. The token is stored, so it connects by itself. A link that survives
+  is left alone.
+- Retry on that screen always loads the page again.
+- Limit: with a VPN as the default network, a new Wi-Fi address goes
+  unnoticed. Retry covers that.
+
 Sources:
 <https://developer.android.com/privacy-and-security/local-network-permission>,
 <https://developer.android.com/about/versions/17/behavior-changes-17>,

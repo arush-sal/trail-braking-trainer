@@ -2,6 +2,9 @@ package sh.aru.trailbrakingtrainer;
 
 import android.Manifest;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -13,6 +16,10 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * The permission an app that targets Android 17 (API 37) needs before any traffic to the local
@@ -46,6 +53,20 @@ public class LocalNetworkPlugin extends Plugin {
     public void request(PluginCall call) {
         if (state().equals("granted")) check(call);
         else requestPermissionForAlias(ALIAS, call, "onRequested");
+    }
+
+    /** Only IPv4: a phone changes its IPv6 addresses all the time, without leaving the network. */
+    static String ipv4(List<InetAddress> all) {
+        return all.stream().filter(Inet4Address.class::isInstance).map(InetAddress::getHostAddress).sorted().collect(Collectors.joining(","));
+    }
+
+    /** The phone's address now. The WebView can miss a change: see checkAddress in src/session.ts. */
+    @PluginMethod
+    public void address(PluginCall call) {
+        ConnectivityManager cm = getContext().getSystemService(ConnectivityManager.class);
+        LinkProperties p = cm.getLinkProperties(cm.getActiveNetwork());
+        List<InetAddress> all = p == null ? List.of() : p.getLinkAddresses().stream().map(LinkAddress::getAddress).collect(Collectors.toList());
+        call.resolve(new JSObject().put("address", ipv4(all)));
     }
 
     /** This app's page in Android's settings: Permissions, Nearby devices. */
