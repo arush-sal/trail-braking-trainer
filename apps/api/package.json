@@ -1,7 +1,7 @@
 {
   "name": "@tbt/api",
   "private": true,
-  "version": "0.3.2",
+  "version": "0.3.3",
   "type": "module",
   "description": "Cloudflare Worker for /api/* on trail-braking-trainer (ADR 0020). No runtime dependencies.",
   "scripts": {
