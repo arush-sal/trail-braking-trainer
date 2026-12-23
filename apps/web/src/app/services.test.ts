@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServices } from './services';
 import type { SynthLike, UtteranceLike } from '../audio/speech/announcer';
 import type { RecognitionLike } from '../controls/voice';
@@ -358,7 +358,8 @@ describe('controller navigation (L1/R1 pages, D-pad/stick scroll)', () => {
     pad.buttons[i]!.value = 1; vi.advanceTimersByTime(300);
     pad.buttons[i]!.value = 0; vi.advanceTimersByTime(300);
   };
-  afterEach(() => { history.replaceState(null, '', '/'); document.body.innerHTML = ''; });
+  beforeEach(() => { vi.spyOn(document, 'hasFocus').mockReturnValue(true); }); // jsdom: false
+  afterEach(() => { vi.mocked(document.hasFocus).mockRestore(); history.replaceState(null, '', '/'); document.body.innerHTML = ''; });
 
   it('R1 goes to the next page and L1 back, stopping at the ends', () => {
     vi.useFakeTimers();
@@ -394,6 +395,33 @@ describe('controller navigation (L1/R1 pages, D-pad/stick scroll)', () => {
     press(pad, 5);
     expect(location.pathname).toBe('/device');
     off();
+  });
+
+  it('ignores the pad while another window (GT7 over Remote Play) has focus; command buttons still work', () => {
+    vi.useFakeTimers();
+    const scroll = vi.fn();
+    vi.stubGlobal('scrollBy', scroll);
+    const focus = vi.mocked(document.hasFocus).mockReturnValue(false);
+    const { svc, pad } = mk();
+    const dispatch = vi.fn(() => ({ ok: true }));
+    svc.runnerRef.current = { getSnapshot: () => ({ state: 'COMPLETE' }), dispatcher: { dispatch }, allowed: () => true } as never;
+    svc.bindings.bindButton('Std#0', 8, 'pause');
+    const off = svc.watchPads();
+    vi.advanceTimersByTime(50);
+    press(pad, 5); press(pad, 13);
+    pad.axes[3] = 1; vi.advanceTimersByTime(200); pad.axes[3] = 0; // right stick: the GT7 camera
+    expect([location.pathname, scroll.mock.calls.length]).toEqual(['/', 0]);
+    press(pad, 8);
+    expect(dispatch).toHaveBeenCalledWith('pause', 'button');
+    // Held in the game while the focus comes back: not a press. The next one is.
+    pad.buttons[5]!.value = 1; vi.advanceTimersByTime(100);
+    focus.mockReturnValue(true); vi.advanceTimersByTime(300);
+    expect(location.pathname).toBe('/');
+    pad.buttons[5]!.value = 0; vi.advanceTimersByTime(300);
+    press(pad, 5);
+    expect(location.pathname).toBe('/device');
+    off();
+    vi.unstubAllGlobals();
   });
 
   it('a button bound as a command or mapped for training never navigates', () => {
@@ -504,6 +532,22 @@ describe('controller navigation (L1/R1 pages, D-pad/stick scroll)', () => {
     expect([document.querySelectorAll('dialog[open]').length, dispatch.mock.calls.length]).toEqual([0, 0]);
     press(pad, 1);
     expect(dispatch).toHaveBeenCalledWith('stop', 'button');
+    off();
+  });
+
+  it('B bound to stop: with a sheet open but another window focused, the command wins', () => {
+    vi.useFakeTimers();
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    const { svc, pad } = mk();
+    const dispatch = vi.fn(() => ({ ok: true }));
+    svc.runnerRef.current = { getSnapshot: () => ({ state: 'ACTIVE' }), dispatcher: { dispatch }, allowed: () => true } as never;
+    svc.bindings.bindButton('Std#0', 1, 'stop');
+    document.body.innerHTML = '<dialog open id="s"><button>1</button></dialog>';
+    const off = svc.watchPads();
+    vi.advanceTimersByTime(50);
+    press(pad, 1);
+    expect(dispatch).toHaveBeenCalledWith('stop', 'button');
+    expect(document.querySelectorAll('dialog[open]').length).toBe(1);
     off();
   });
 

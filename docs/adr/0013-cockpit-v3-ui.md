@@ -417,6 +417,10 @@ ADR 0012 rule that the session and audio keep running on other views.
   cancels the learn and leaves the sheet open, as Esc does. Aria-disabled
   controls and anything inside [inert] or [hidden] are skipped by focus moves. Scrolling stays allowed
   during a session; the out-of-view pause covers the chart leaving the view.
+- **Focus (2026-12-24).** Controller navigation, scrolling included, works only while
+  the trainer's window has focus. With GT7 in a Remote Play window beside it, the
+  D-pad and right stick belong to the game; scrolling the chart away would pause
+  the session. Training input and learned command buttons work without focus.
 - **Scope.** Standard mapping only: non-standard devices (many wheels) have no
   known L1/R1 or D-pad index; a later "learn" option can add them. It runs in
   the command-button poll (services), only while a standard pad is connected

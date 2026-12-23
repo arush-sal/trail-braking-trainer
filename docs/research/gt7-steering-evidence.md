@@ -1,5 +1,7 @@
 # GT7 steering gate: evidence from local captures
 
+> Update 2026-12-24: with a **controller** the answer is no; see the addendum at the end.
+
 Date: 2026-11-14. Scope: spec section 4.3 (GT7 steering input). Read-only investigation of the
 owner's separate GT7 workspace (`~/go/src/github.com/arush-sal/gt7`). Follows on from
 `docs/research/public-evidence.md` section 7.
@@ -211,3 +213,25 @@ layouts as well). Record each step on video together with the pcap.
 
 A pass on steps 2-4 (1:1, device-bound saturation, no motion under assists) would justify
 VERIFIED and a mapping such as `wheel_rotation / (device_range/2)`.
+
+## Addendum 2026-12-24: controller (stick) with known input
+
+**Verdict for a controller: `wheel_rotation` is NOT the driver's stick, and the estimators tried here
+did not recover the stick within the trainer's tolerances while driving.** They used 0.6 s of
+`wheel_rotation`, speed, brake and throttle; other inputs (such as the front-wheel angles) were not
+tried while driving. Keep
+`steering.available=false`. A wheel is still unmeasured; the manual test above still applies to it.
+
+Source: the owner's ghost-replayer runs (`~/go/src/github.com/arush-sal/ghost-replayer/runs/`,
+2026-11-18..19), which log the stick sent by a virtual pad through chiaki-ng next to the telemetry
+frame. Offline analysis only; no new live test.
+
+| Question | Result |
+|---|---|
+| Is the value the stick? | No. GT7 applies a deadzone (0.114), a lag (about 0.5 s to reach 63%) and a gain that falls with speed (6.3 rad per unit of stick at 5 km/h, 0.64 at 172 km/h), and clamps at pi. These are fitted values for the RX-7 FD, from ghost-replayer's stationary sweep and driving fit (vault note "2026-11-19 RX-7 Steering Calibration"). |
+| Can it be inverted? (RX-7 FD, Watkins Glen, small neural network on 0.6 s of telemetry) | On unseen runs of the same autopilot, above 40 km/h, stick past 0.13, against the stick sent 2 frames earlier: 85% of frames within 0.10 of the true stick (244,438 frames; the same share under braking, 23,503 frames). |
+| Does that hold for other steering? | No. On a run that replays a human lap (X2), at best 59% within 0.10 (assuming 6 frames of delay), and at best 43% under braking (8 frames of delay, only 203 frames). Delays of 0 to 8 frames were tried. The high figure above partly reflects the autopilot's habits. |
+| Same map for every car? | No, though the gap varies. Road-wheel gain without brakes: 0.098 (AMG GT Black Series) against 0.086 (RX-7 FD) at 100-120 km/h, 0.067 against 0.040 at 160-180 km/h (the widest). |
+| Parked car | Settled values follow the stick up to full deflection when the front-wheel angles are used (`wheel_rotation` alone clamps from 0.7). One car, one sweep. |
+
+For scale: the trainer's tolerance is 0.10 for beginners, 0.05 intermediate and 0.025 advanced.

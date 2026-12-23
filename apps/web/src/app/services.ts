@@ -228,9 +228,10 @@ export function createServices(o: ServicesOptions = {}) {
   const learningPad = () => bindings.state().learning?.kind === 'gamepad';
   const learningKey = () => bindings.state().learning?.kind === 'keyboard';
   // Inside an open sheet, navigation owns A, B and the D-pad over the user's command bindings, so a B
-  // bound to Stop closes Settings and never stops the session. With no sheet open, bindings win.
+  // bound to Stop closes Settings and never stops the session. With no sheet open, bindings win,
+  // as they do while another window has focus (navigation is off then).
   // While a key is learned only B is navigation's (it cancels the learn, as Esc does).
-  const owned = (i: number) => padNav && sheetOpen() && !learningPad() && SHEET_BUTTONS.includes(i) && (i === B_BUTTON || !learningKey());
+  const owned = (i: number) => padNav && document.hasFocus() && sheetOpen() && !learningPad() && SHEET_BUTTONS.includes(i) && (i === B_BUTTON || !learningKey());
   const reduced = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   const nav = createPadNav({
     go: (d) => { const i = NAV_ROUTES.findIndex((x) => x.path === toPath(location.pathname)); const r = i < 0 ? undefined : NAV_ROUTES[i + d]; if (r) navigate(r.path); }, // off-nav views (Feedback): L1/R1 do nothing
@@ -252,7 +253,8 @@ export function createServices(o: ServicesOptions = {}) {
   pads.setOnFrame(() => {
     const ds = pads.snapshot().devices;
     bindings.pollButtons(ds, (p, i) => navNeed && p.mapping === 'standard' && owned(i));
-    if (navNeed) nav.poll(ds);
+    // Another window has focus (GT7 over Remote Play): its presses are not ours. An empty poll also forgets held buttons.
+    if (navNeed) nav.poll(document.hasFocus() ? ds : []);
   });
   let polling = false;
   let navNeed = false;
