@@ -1,6 +1,6 @@
 # 0022. Android companion app built with Capacitor
 
-- Status: accepted; Android project, native plugins, pairing and Remote in place (Phase 4), run on an Android 17 emulator; signed release build in place (Phase 7). Not tried on a physical phone
+- Status: accepted; Android project, native plugins, pairing and Remote in place (Phase 4), run on an Android 17 emulator; signed release build in place (Phase 7). v0.3.0 installed and paired on the owner's phone, not yet through the full T9 test
 - Date: 2026-12-22
 - Requirements: R-044, R-046, R-047, R-048, R-050
 

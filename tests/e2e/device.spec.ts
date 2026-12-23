@@ -36,14 +36,17 @@ test('Esc in a Settings sheet closes the sheet and never stops a running session
   await expect.poll(state(page)).toBe('ABORTED');
 });
 
-test('the Calibrate cards stay the same height, whatever is mapped', async ({ page }) => {
+test('the Calibrate cards stay the same height, whatever is mapped, side by side or in two rows', async ({ page }) => {
   await fakeGamepad(page);
-  await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/device');
-  const heights = () => page.locator('.chcard').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().height))).size);
-  expect(await heights()).toBe(1);
+  const same = async (width: number) => {
+    await page.setViewportSize({ width, height: 900 });
+    const h = await page.locator('.chcard').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
+    expect(new Set(h).size, `${width} px wide: ${h.join(', ')}`).toBe(1);
+  };
+  for (const w of [1366, 1000]) await same(w);
   await mapFakeBrake(page); // the brake card grows: range bar, Calibrate, Invert
-  expect(await heights()).toBe(1);
+  for (const w of [1366, 1000]) await same(w);
 });
 
 test('a key learned in the Customize keys sheet starts the session', { tag: '@hooks' }, async ({ page }) => {

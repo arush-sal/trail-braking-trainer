@@ -84,7 +84,7 @@
 .howto strong { color: var(--text); }
 .howto-d > summary { text-decoration: none !important; color: var(--muted) !important; font-weight: 400 !important; }
 .howto-d > summary:hover { color: var(--text) !important; }
-.chcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s6); }
+.chcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: var(--s6); }
 .chcard {
   --c: var(--brake); --c-tint: var(--brake-tint);
   display: grid; align-content: start; gap: var(--s5); padding: var(--s6) var(--s6) var(--s5); min-width: 0;
@@ -255,6 +255,7 @@
   .dstep__ok { width: 14px; height: 14px; }
   .dsec__title { font-size: 22px; }
   .chcards, .scard__grid, .gt7 { grid-template-columns: 1fr; }
+  .chcards { grid-auto-rows: auto; } /* stacked: no blank space to match the tallest */
   .scard, .sdone { padding: var(--s5); }
   .chcard { padding: var(--s5); }
   .chcard__v { font-size: 52px; }

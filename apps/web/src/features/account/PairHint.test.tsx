@@ -1,4 +1,5 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Account, Me } from './client';
 import { PairHint } from './PairHint';
@@ -30,10 +31,29 @@ describe('PairHint', () => {
     expect(hint()).toBeTruthy();
   });
 
+  it('goes away under a focused button when the paired phone arrives late: focus moves to the page heading', async () => {
+    const page = (phones: string[]) => <main><section className="view"><h1 tabIndex={-1}>Set up your rig</h1><PairHint me={me(phones)} account={account()} onClose={() => {}} /></section></main>;
+    const view = render(page([]));
+    const pair = screen.getByRole('button', { name: 'Pair a phone' });
+    pair.focus();
+    await act(async () => pair.click());
+    await act(async () => screen.getByRole('button', { name: 'Close' }).click()); // before the account has refreshed
+    expect(document.activeElement).toBe(pair);
+    view.rerender(page(['Pixel 9']));
+    expect(hint()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
+  });
+
   it('Not now closes it and keeps the keyboard focus on the page', () => {
     const onClose = vi.fn();
-    render(<main><section className="view"><h1 tabIndex={-1}>Set up your rig</h1><PairHint me={me([])} account={account()} onClose={onClose} /></section></main>);
-    act(() => screen.getByRole('button', { name: 'Not now' }).click());
+    const App = () => {
+      const [on, setOn] = useState(true);
+      return <main><section className="view"><h1 tabIndex={-1}>Set up your rig</h1>{on && <PairHint me={me([])} account={account()} onClose={() => { onClose(); setOn(false); }} />}</section></main>;
+    };
+    render(<App />);
+    const notNow = screen.getByRole('button', { name: 'Not now' });
+    notNow.focus();
+    act(() => notNow.click());
     expect(onClose).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
   });
