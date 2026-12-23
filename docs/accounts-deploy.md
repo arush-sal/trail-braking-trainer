@@ -39,8 +39,8 @@ Status: wired into the release pipeline (`deploy/cloudflare.config.ts`, `scripts
 
 ## Owner checklist, in order
 1. **Database:** the GitHub deploy token needs Account > D1 > Edit. (The database exists since 2026-12-23.)
-2. **Analytics:** in Cloudflare Web Analytics, open Manage site > Advanced options > Add rule, and exclude
-   `/account*` and `/pair*`.
+2. **Analytics:** excluding `/account*` and `/pair*` in Cloudflare Web Analytics needs a paid plan, so the
+   script still loads there. It was tested not to report codes (`docs/validation-log.md`, 2026-12-23).
 3. **Release v0.3.0** (owner decision, 2026-12-23: one release with history, accounts, the relay and the
    Android app, no staged releases). It ships with `ACCOUNTS_MODE=on` and the Sign in link public, so
    steps 1-2 and the deploy wiring above (bindings, relay, migrations, cron) must be done before
@@ -71,5 +71,4 @@ Status: wired into the release pipeline (`deploy/cloudflare.config.ts`, `scripts
 - Email link: arrives, not in spam, opens on a phone and on the PC.
 - Pair a real phone; the number matches; Unpair cuts it off.
 - Delete the account, then sign in again: it starts empty.
-- `/account` and `/pair` load without the Web Analytics beacon.
 - The day after: the cron trigger exists and ran without an error.

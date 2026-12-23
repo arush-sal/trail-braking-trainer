@@ -57,6 +57,10 @@ on `/api/*`. Accounts build on that same Worker.
   https://developers.cloudflare.com/web-analytics/configuration-options/rules/).
   Codes only arrive by a fresh page load on those paths, never by in-app
   navigation, and pages strip them from the address immediately.
+  *Amended 2026-12-23:* the rule needs a paid plan, so the beacon still loads on those pages. Tested
+  with the real script in three engines: it reports the page address without the code. A
+  `Cache-Control: no-transform` rule in `_headers` does not reach these pages, because Cloudflare serves
+  them as `/`; keeping the beacon off needs a change in our own code.
 - **Ownership:** deployment-engg owns all deploy and release wiring.
   Android-app owns the relay Worker and the app. This ADR owns the account
   routes, the tables and the `/api/relay` entry.
@@ -75,7 +79,6 @@ on `/api/*`. Accounts build on that same Worker.
   must deploy them; the one-year retention depends on it.
 - Owner tasks before go-live:
   - The D1 database.
-  - The Web Analytics rule.
   - Approval of the first deploy that carries account code.
   - Signing in on production with `ACCOUNTS_MODE=hidden` (routes work, no Sign-in
     link), then switching it to `on`.
