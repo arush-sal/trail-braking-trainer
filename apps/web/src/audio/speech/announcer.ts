@@ -139,7 +139,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   const stopBlip = () => { try { blip?.stop(); } catch { /* ignore */ } blip = null; };
   let voiceName: string | null = null;
   const lang = o.lang ?? 'en-GB'; // UK female by default, whatever the browser locale (explicit choices still win)
-  const voiceCbs = new Set<() => void>();
+  const subs = new Set<() => void>();
   // Picked at utterance time, so a late 'voiceschanged' is picked up automatically unless the user chose a voice.
   // Cached until 'voiceschanged': Firefox on Linux (speech-dispatcher) can expose >10k voices, and
   // re-querying/ranking them on every render or utterance stalled the main thread (~100 ms per render).
@@ -162,7 +162,8 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
   const active = (): VoiceInfo | null =>
     (voiceName && usable().find((v) => v.name === voiceName)) || voiceCache().ranked.find((v) => allowNetwork || isLocal(v)) || null;
   const networkOnly = () => !allowNetwork && all().length > 0 && !all().some(isLocal);
-  const onChanged = () => { cache = null; for (const cb of [...voiceCbs]) cb(); };
+  const notify = () => { for (const cb of [...subs]) cb(); };
+  const onChanged = () => { cache = null; notify(); };
   synth?.addEventListener?.('voiceschanged', onChanged);
 
   const setSpeaking = (v: boolean) => {
@@ -349,7 +350,7 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     /** Session sound off (Disable sound): stops the current clip or speech and drops the queue. Not saved. */
     get muted() { return muted; },
     setMuted(m: boolean) { if (m && !muted) this.cancel(); muted = m; },
-    setEnabled(c: Toggleable, on: boolean) { enabled[c] = on; changed(); },
+    setEnabled(c: Toggleable, on: boolean) { enabled[c] = on; changed(); notify(); },
     isEnabled(c: Category) { return c === 'alerts' || enabled[c]; },
     setRate(r: number) { rate = clamp(r, 0.5, 2); changed(); },
     /** Engineer (race-radio wording, prosody) or Plain (terse wording, neutral prosody). In memory only. */
@@ -378,7 +379,8 @@ export function createAnnouncer(o: AnnouncerOptions = {}) {
     setAllowNetwork(on: boolean) { allowNetwork = on; onChanged(); changed(); },
     /** True when voices exist but none is local and network voices are not allowed. */
     get networkOnly() { return networkOnly(); },
-    onVoicesChanged(cb: () => void) { voiceCbs.add(cb); return () => voiceCbs.delete(cb); },
+    /** The voice list or a speech switch changed (the paired phone can change the switches). */
+    subscribe(cb: () => void) { subs.add(cb); return () => subs.delete(cb); },
     onStart(cb: () => void) { startCbs.add(cb); return () => startCbs.delete(cb); },
     onEnd(cb: () => void) { endCbs.add(cb); return () => endCbs.delete(cb); },
   };

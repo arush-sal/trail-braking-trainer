@@ -146,6 +146,9 @@ describe('Setup (R-047)', () => {
       await press('Adjust');
       expect(screen.getByLabelText<HTMLInputElement>('Drill name').value).toBe('My drill');
       await press('Back');
+      s.go(idle({ setup: { ...SETUP, drills: mine } }, { label: 'The last session' })); // the session's own name, not the drill chosen since
+      expect(screen.getByText('My drill', { selector: 'strong' })).toBeTruthy();
+      expect(screen.queryByText('The last session', { selector: 'strong' })).toBeNull();
       s.go(idle({ setup: { ...SETUP, drills: { ...mine, current: undefined } } }, { label: 'Freeform B' })); // nothing to adjust
       expect(screen.queryByRole('button', { name: 'Adjust' })).toBeNull();
     });

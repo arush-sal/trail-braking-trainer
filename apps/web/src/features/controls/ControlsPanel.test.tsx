@@ -154,6 +154,14 @@ describe('ControlsPanel', () => {
     expect(a.selectedVoice).toBeNull();
     expect(select.value).toBe('');
   });
+  it('an open sheet follows a speech switch changed from the phone', () => {
+    const a = mkAnnouncer();
+    render(<SpeechPanel announcer={a} />);
+    const countdown = () => screen.getByRole('switch', { name: /countdown/i }).getAttribute('aria-checked');
+    expect(countdown()).toBe('true');
+    act(() => a.setEnabled('countdown', false));
+    expect(countdown()).toBe('false');
+  });
   it('voice picker lists ranked voices with local/network labels, in memory only', () => {
     const synth = {
       speaking: false, speak() {}, cancel() {},

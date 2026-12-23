@@ -205,7 +205,7 @@ describe('announcer', () => {
   it('re-picks when the voices list arrives later (voiceschanged) unless the user chose', () => {
     const { a, spoken, finish } = setup();
     voiceList = [];
-    const cb = vi.fn(); a.onVoicesChanged(cb);
+    const cb = vi.fn(); a.subscribe(cb);
     a.say('one'); finish();
     expect(spoken[0]!.voice).toBeNull();
     voiceList = [{ name: 'Plain', lang: 'en-US', localService: true }, { name: 'Aria Online (Natural)', lang: 'en-US', localService: false }];

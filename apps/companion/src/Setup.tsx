@@ -66,10 +66,11 @@ export function Setup({ setup, label, session, open, onClose }: Props) {
 
 function Drills({ drills: { presets, selected, current, completion = 'either' }, label, ask, onAdjust }: { drills: SetupMsg['drills']; label: string; ask: Ask; onAdjust: (f: FormState) => void }) {
   const adjust = current && <Button onClick={() => onAdjust({ ...fromDrill(current), completion })}>Adjust</Button>; // as it is on the PC, not the preset's own values
+  const name = current?.name || label; // the label is the last session's once one has ended
   return (
     <ul className="drills">
-      {selected === null && label && (
-        <li className="drill is-on"><span className="drill__name"><strong>{label}</strong><small>On your PC now</small></span>{adjust}</li>
+      {selected === null && name && (
+        <li className="drill is-on"><span className="drill__name"><strong>{name}</strong><small>On your PC now</small></span>{adjust}</li>
       )}
       {presets.map(({ id, name }) => {
         const def = PRESETS.find((p) => p.id === id)?.def; // a newer site may have drills this app does not know

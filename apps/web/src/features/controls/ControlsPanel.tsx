@@ -3,7 +3,7 @@
 import { memo, useEffect, useReducer, useState } from 'react';
 import { ACTIONS, ACTION_LABEL, type Action, type Bindings } from '../../controls/bindings';
 import type { Voice } from '../../controls/voice';
-import { TOGGLEABLE, TOGGLE_LABEL, type Announcer, type Toggleable, type VoiceMode, type VoiceStyle } from '../../audio/speech/announcer';
+import { TOGGLEABLE, TOGGLE_LABEL, type Announcer, type VoiceMode, type VoiceStyle } from '../../audio/speech/announcer';
 import { Badge, Button, SegmentedControl, Slider, Switch } from '../../ui/components';
 import { keyName } from '../device/summaries';
 
@@ -135,8 +135,7 @@ export function VoicePanel({ voice }: { voice: Voice }) {
 // re-reconcile a possibly >10k-entry voice <select>) here; updates arrive via the subscriptions.
 /** Change speech: categories, style, radio blip, rate, voice, network consent, Test voice. */
 export const SpeechPanel = memo(function SpeechPanel({ announcer }: { announcer: Announcer }) {
-  useSub(announcer.onVoicesChanged);
-  const [enabled, setEnabled] = useState(() => Object.fromEntries(TOGGLEABLE.map((c) => [c, announcer.isEnabled(c)])) as Record<Toggleable, boolean>);
+  useSub(announcer.subscribe);
   const [rate, setRate] = useState(announcer.rate);
   const [style, setStyle] = useState(announcer.style);
   const [blip, setBlip] = useState(announcer.radioBlip);
@@ -166,8 +165,7 @@ export const SpeechPanel = memo(function SpeechPanel({ announcer }: { announcer:
       <fieldset className="spk">
         <legend className="label">Speak</legend>
         {TOGGLEABLE.map((c) => (
-          <Switch key={c} label={TOGGLE_LABEL[c]} checked={enabled[c]}
-            onChange={(v) => { announcer.setEnabled(c, v); setEnabled({ ...enabled, [c]: v }); }} />
+          <Switch key={c} label={TOGGLE_LABEL[c]} checked={announcer.isEnabled(c)} onChange={(v) => announcer.setEnabled(c, v)} />
         ))}
         <p className="hint">Source loss, errors and command rejections are always spoken.</p>
       </fieldset>
