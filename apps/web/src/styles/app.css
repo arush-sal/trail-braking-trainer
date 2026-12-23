@@ -4,6 +4,12 @@
 body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb, var(--signal) 6%, transparent), transparent 70%), var(--bg); }
 ::selection { background: color-mix(in srgb, var(--signal) 32%, transparent); }
 
+/* The page is a column and main grows, so the footer sits at the bottom of the screen on a short page and
+   after the content on a long one. svh: on a phone the address bar must not push it off the screen. */
+body, #root { min-height: 100vh; min-height: 100svh; }
+#root { display: flex; flex-direction: column; }
+#root > main { flex: 1 0 auto; }
+
 .skip { position: absolute; left: var(--s4); top: -60px; z-index: 100; padding: var(--s2) var(--s4); border-radius: var(--r-control); background: var(--signal); color: var(--on-fill); font-weight: 700; text-decoration: none; }
 .skip:focus { top: var(--s2); }
 
@@ -57,7 +63,7 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
 /* ---------- footer ---------- */
 .foot__links { display: flex; gap: var(--s4); flex-wrap: wrap; }
 .foot__links a { color: inherit; }
-.foot { display: flex; justify-content: space-between; gap: var(--s4); flex-wrap: wrap; padding-block: var(--s6) var(--s10); border-top: 1px solid var(--divider); font-size: 13px; color: var(--muted); }
+.foot { display: flex; justify-content: space-between; gap: var(--s4); flex-wrap: wrap; padding-block: var(--s5); border-top: 1px solid var(--divider); font-size: 13px; color: var(--muted); }
 
 /* ---------- 390 command bar (only rendered while a session runs) ---------- */
 .cmdbar { display: none; }
@@ -166,5 +172,5 @@ body { background: radial-gradient(1400px 560px at 78% -260px, color-mix(in srgb
 }
 
 /* Touch-first hint (R-039): one quiet line under the header, dismissible. */
-.phone-hint { display: flex; gap: var(--s3); align-items: center; justify-content: space-between; margin: 0 auto; padding: var(--s2) var(--s4); max-width: 72rem; color: var(--muted); font-size: 14px; }
+.phone-hint { display: flex; gap: var(--s3); align-items: center; justify-content: space-between; width: 100%; margin: 0 auto; padding: var(--s2) var(--s4); max-width: 72rem; color: var(--muted); font-size: 14px; }
 .phone-hint__x { min-width: 44px; min-height: 44px; border: 0; background: none; color: inherit; font-size: 22px; cursor: pointer; }

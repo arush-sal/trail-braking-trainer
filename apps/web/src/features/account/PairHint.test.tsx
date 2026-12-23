@@ -24,11 +24,26 @@ describe('PairHint', () => {
     expect(hint()).toBeNull();
   });
 
-  it('is not shown when this browser already has a phone; another browser\'s phone does not count', () => {
-    const view = render(<PairHint me={me(['Pixel 9'])} account={account()} onClose={() => {}} />);
+  it.each([['this', true], ['another', false]])('is not shown once a phone is paired with %s browser', (_, current) => {
+    render(<PairHint me={me(['Pixel 9'], current)} account={account()} onClose={() => {}} />);
     expect(hint()).toBeNull();
-    view.rerender(<PairHint me={me(['Pixel 9'], false)} account={account()} onClose={() => {}} />);
-    expect(hint()).toBeTruthy();
+  });
+
+  it("on an Android phone's own browser: offers the app instead, paired or not", () => {
+    const onClose = vi.fn();
+    const view = render(<PairHint me={me([])} account={account()} onClose={onClose} device="android" />);
+    expect(hint()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pair a phone' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Get the Android app' }).getAttribute('href')).toMatch(/^https:\/\/github\.com\/arush-sal\/trail-braking-trainer\/releases/);
+    view.rerender(<PairHint me={me(['Pixel 9'], false)} account={account()} onClose={onClose} device="android" />);
+    expect(screen.getByRole('link', { name: 'Get the Android app' })).toBeTruthy();
+    act(() => screen.getByRole('button', { name: 'Not now' }).click());
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('on another touch device: nothing, there is no app for it', () => {
+    const { container } = render(<PairHint me={me([])} account={account()} onClose={() => {}} device="touch" />);
+    expect(container.innerHTML).toBe('');
   });
 
   it('goes away under a focused button when the paired phone arrives late: focus moves to the page heading', async () => {

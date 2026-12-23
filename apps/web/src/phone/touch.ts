@@ -8,3 +8,7 @@ export function isTouchFirst(
 ): boolean {
   return mm ? mm(TOUCH_FIRST_QUERY).matches : false;
 }
+
+/** Where this page runs: on an Android phone or tablet, on another touch device, or on a computer. */
+export type Device = 'computer' | 'android' | 'touch';
+export const thisDevice = (): Device => (!isTouchFirst() ? 'computer' : /Android/.test(navigator.userAgent) ? 'android' : 'touch');

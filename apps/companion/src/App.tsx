@@ -1,5 +1,6 @@
 // The app's screens (R-044, R-046): one shell that shows the session's state. No router; the state decides.
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { apkUrl } from '@web/companion/apk';
 import { Button, Sheet } from '@web/ui/components';
 import { History } from './History';
 import { Remote } from './Remote';
@@ -123,11 +124,14 @@ function Connecting({ why, session }: { why: keyof typeof WHY; session: Session 
   );
 }
 
+/** No session is running. */
+const isIdle = (s: { state: string }) => ['IDLE', 'COMPLETE', 'ABORTED'].includes(s.state);
+
 /** The remote, and between sessions what opens from it. */
 function Connected({ state, session, reading, onRead }: { state: Extract<State, { view: 'connected' }>; session: Session; reading: string | null; onRead: (id: string | null) => void }) {
   const { snapshot, results, setup, history, past } = state;
   const [open, setOpen] = useState<'setup' | 'history' | null>(null);
-  const idle = ['IDLE', 'COMPLETE', 'ABORTED'].includes(snapshot.state);
+  const idle = isIdle(snapshot);
   if (open && !(idle && setup)) setOpen(null); // a session started, maybe from the PC
   const close = () => setOpen(null);
   return (
@@ -141,7 +145,7 @@ function Connected({ state, session, reading, onRead }: { state: Extract<State, 
   );
 }
 
-function View({ state, session }: { state: State; session: Session }) {
+function View({ state, session, newer }: { state: State; session: Session; newer: string | null }) {
   const [reading, setReading] = useState<string | null>(null); // results stay open through a reconnect, never for another session
   const retry = (label: string) => <Button keycap="signal" className="big" onClick={session.retry}>{label}</Button>;
   switch (state.view) {
@@ -179,7 +183,12 @@ function View({ state, session }: { state: State; session: Session }) {
       );
     case 'incompatible':
       return state.update === 'app' ? (
-        <Screen title="Update this app" art={<Trail className="trail--lg" />} actions={retry('Retry')}>
+        <Screen title="Update this app" art={<Trail className="trail--lg" />} actions={
+          <>
+            <a className="keycap keycap--signal big" href={apkUrl(newer ?? '')}><span className="keycap__label">Update</span></a>
+            <Button className="big" keycap="default" onClick={session.retry}>Retry</Button>
+          </>
+        }>
           <p className="lede">The trainer on your PC is newer.</p>
         </Screen>
       ) : (
@@ -229,7 +238,26 @@ function Settings({ session, paired, version, stuck, unpair }: { session: Sessio
   );
 }
 
-export function App({ session, version }: { session: Session; version: string }) {
+/** The newer version, once there is one: asked when the app opens and each time it comes back to the front. */
+function useUpdate(check?: () => Promise<string | null>): string | null {
+  const [newer, setNewer] = useState<string | null>(null);
+  useEffect(() => {
+    if (!check || newer) return;
+    let live = true;
+    const ask = () => document.visibilityState === 'visible' && void check().then((v) => live && setNewer(v));
+    ask();
+    document.addEventListener('visibilitychange', ask);
+    return () => {
+      live = false;
+      document.removeEventListener('visibilitychange', ask);
+    };
+  }, [check, newer]);
+  return newer;
+}
+
+/** `update` must stay the same function: it is asked again whenever it changes. */
+export function App({ session, version, update }: { session: Session; version: string; update?: () => Promise<string | null> }) {
+  const newer = useUpdate(update);
   const state = useSyncExternalStore(session.subscribe, () => session.state);
   const [settings, setSettings] = useState(false);
   const [stuck, setStuck] = useState(false);
@@ -251,7 +279,13 @@ export function App({ session, version }: { session: Session; version: string })
           <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5" /></svg>
         </button>
       </header>
-      <View state={state} session={session} />
+      {newer && (state.view === 'connected' ? isIdle(state.snapshot) : ['unpaired', 'connecting', 'replaced'].includes(state.view)) && (
+        <aside className="update" aria-label="Update">
+          <span>Update available: {newer}</span>
+          <a className="btn btn--primary" href={apkUrl(newer)}>Update</a>
+        </aside>
+      )}
+      <View state={state} session={session} newer={newer} />
       <Sheet title="Settings" open={settings} onClose={close} side="bottom">
         <Settings session={session} paired={!['loading', 'unpaired', 'unpairing', 'pairing'].includes(state.view)} version={version} stuck={stuck} unpair={() => void unpair()} />
       </Sheet>

@@ -35,6 +35,11 @@ button { touch-action: manipulation; }
 .gear:active { background: var(--raised); color: var(--text); }
 .gear .icon { width: 26px; height: 26px; }
 
+/* ---- a newer app: between the top line and the screen, never during a session ---- */
+.app:has(> .update) { grid-template-rows: auto auto minmax(0, 1fr); }
+.update { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); padding: var(--s2) var(--s2) var(--s2) var(--s4); border-radius: var(--r-control); background: var(--signal-tint); font-weight: 700; }
+.update .btn { flex: none; min-height: 48px; }
+
 /* ---- shared parts ---- */
 .big { width: 100%; min-height: 72px; font-size: 21px; }
 .notice {

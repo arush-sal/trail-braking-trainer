@@ -136,6 +136,7 @@ Not started. Before a first upload:
 - Play takes an app bundle (`./gradlew bundleRelease`), not the APK.
 - Give Play App Signing this same key. With a key made by Google, the Play app and the GitHub APK could
   not update each other.
+- Remove the app's own update notice (`apps/companion/src/update.ts`): on Play, only Play may update an app.
 - Declare in the Data safety form what `/privacy` says under "If you pair a phone". Privacy policy URL:
   `https://trail-braking-trainer.aru.sh/privacy`.
 - Reviewers need a way past pairing: the app does nothing without a signed-in browser on the same network.

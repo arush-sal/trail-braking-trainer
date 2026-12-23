@@ -14,7 +14,7 @@ const snap = (over: Partial<SnapshotMsg> = {}): SnapshotMsg => ({
 const connected = (over: Partial<SnapshotMsg> = {}, r: Partial<typeof ready> | Record<string, unknown> = {}): State => ({ view: 'connected', ready: { ...ready, ...r } as never, snapshot: snap(over), round: null, results: null, setup: null, history: null, past: null });
 const idle = (over: Partial<SnapshotMsg> = {}) => ({ state: 'IDLE', round: 0, rounds: 0, roundsDone: 0, allowed: { start: true }, ...over }) as Partial<SnapshotMsg>;
 
-function show(state: State) {
+function show(state: State, update?: () => Promise<string | null>) {
   const subs = new Set<() => void>();
   const liveSubs = new Set<() => void>();
   let live: Live | null = null;
@@ -26,7 +26,7 @@ function show(state: State) {
     command: vi.fn<Session['command']>(async () => null), unpair: vi.fn(async () => true), rename: vi.fn(async (n: string) => n.trim() !== ''),
     op: vi.fn<Session['op']>(async () => null), idle: vi.fn(), openPast: vi.fn<Session['openPast']>(async () => null), closePast: vi.fn(),
   };
-  render(<App session={s} version="1.2.3" />);
+  render(<App session={s} version="1.2.3" update={update} />);
   return { ...s, feed: (l: Live | null) => act(() => ((live = l), liveSubs.forEach((f) => f()))), go: (next: State) => act(() => ((s.state = next), subs.forEach((f) => f()))) };
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -399,5 +399,58 @@ describe('second screen (R-048)', () => {
     s.go(done(2));
     expect(screen.queryByText('Loading the charts.')).toBeNull();
     expect(screen.getAllByText(/no data for this round/)).toHaveLength(3);
+  });
+});
+
+describe('Update available', () => {
+  const found = () => vi.fn<() => Promise<string | null>>(async () => '1.3.0');
+  const link = () => screen.queryByRole('link', { name: 'Update' });
+  const settle = () => act(async () => undefined);
+  const comeBack = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+
+  it('names the version and downloads it from the release', async () => {
+    show(connected(idle()), found());
+    await settle();
+    expect(screen.getByText('Update available: 1.3.0')).toBeTruthy();
+    expect(link()!.getAttribute('href')).toBe('https://github.com/arush-sal/trail-braking-trainer/releases/download/v1.3.0/trail-braking-trainer_1.3.0_android.apk');
+  });
+  it('says nothing without one', async () => {
+    show(connected(idle()), async () => null);
+    await settle();
+    expect(link()).toBeNull();
+  });
+  it.each<[string, State]>([
+    ['not paired', { view: 'unpaired' }],
+    ["can't connect", { view: 'connecting', why: 'unreachable' }],
+    ['session over', connected({ state: 'COMPLETE', allowed: { start: true } })],
+  ])('shows while %s', async (_, state) => {
+    show(state, found());
+    await settle();
+    expect(link()).toBeTruthy();
+  });
+  it('never during a session or while pairing', async () => {
+    const s = show(connected(), found());
+    await settle();
+    expect(link()).toBeNull();
+    s.go({ view: 'pairing', step: 'waiting', confirm: '1234', offline: false });
+    expect(link()).toBeNull();
+    s.go(connected(idle()));
+    expect(link()).toBeTruthy();
+  });
+  it('asks again when the app comes back to the front, until it found one', async () => {
+    const update = vi.fn<() => Promise<string | null>>(async () => null);
+    show(connected(idle()), update);
+    await settle();
+    update.mockResolvedValue('1.3.0');
+    await comeBack();
+    expect(link()).toBeTruthy();
+    await comeBack();
+    expect(update).toHaveBeenCalledTimes(2);
+  });
+  it('an app too old for the site gets the button there, also when the version is unknown', async () => {
+    show({ view: 'incompatible', update: 'app' }, async () => null);
+    await settle();
+    expect(title()).toBe('Update this app');
+    expect(link()!.getAttribute('href')).toBe('https://github.com/arush-sal/trail-braking-trainer/releases');
   });
 });

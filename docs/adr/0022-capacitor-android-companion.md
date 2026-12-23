@@ -207,6 +207,21 @@ microphone.
   its plugins use are not pinned here; they move with the npm packages.
 - Local Android builds run on kronos.
 
+### The app says when it is out of date (2026-12-23)
+
+The owner asked for this after v0.3.1: an app from GitHub gets no updates by itself. When the app opens
+or comes back to the front, it reads `version.json` from the site. If that version is newer than its own,
+a line above the screen says so and links the APK; Android asks before it installs, and refuses an APK
+with another signature. The line is hidden during a session and while pairing. "Update this app" (another
+protocol major) has the same link.
+
+- The site is the source, not GitHub's API: a release publishes the APK before its site goes live, so that
+  version can always be downloaded, and the app talks to no further service.
+- The app builds the link itself from a checked version number. The site cannot send it elsewhere.
+- Rejected: installing from inside the app. It needs the permission to install packages, which Google Play
+  allows only for few kinds of apps.
+- On Google Play, Play updates the app, so the notice has to go before the first upload there.
+
 ## Consequences
 
 - A second release artifact and a Gradle toolchain (JDK, Android SDK, Android
