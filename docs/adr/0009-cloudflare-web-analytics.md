@@ -26,5 +26,6 @@ owner asked to support Cloudflare Web Analytics rather than turn it off.
 - Session data stays in memory only (R-027 unchanged): the beacon cannot read
   it beyond what any same-page script could, and it is a Cloudflare-served
   script trusted at the same level as the hosting itself.
+- Not on `/account*` and `/pair*`, whose links carry codes: the Worker keeps the beacon off there (ADR 0024).
 - To remove analytics: disable Web Analytics for the hostname in Cloudflare and
   drop the two CSP sources.

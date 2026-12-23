@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { Env } from './env';
 import { handle } from './index';
@@ -49,6 +50,36 @@ describe('handle', () => {
       expect(asked.headers.get('if-none-match')).toBe('"e"');
       expect(r.status).toBe(200); // returned as is, so the _headers rules (CSP, no-cache) stay on it
     }
+  });
+
+  describe('the analytics script (ADR 0009, R-043)', () => {
+    const csp = /^\s*Content-Security-Policy:\s*(.+)$/m.exec(readFileSync(new URL('../../web/public/_headers', import.meta.url), 'utf8'))![1]!;
+    const page = async (path: string, status = 200) => {
+      const site = { fetch: async () => new Response(status === 304 ? null : 'site', { status, headers: { 'Content-Security-Policy': csp, 'Cache-Control': 'no-cache', ETag: '"e"', 'X-Content-Type-Options': 'nosniff' } }) };
+      return handle(new Request(`https://x.test${path}`), { ASSETS: site } as unknown as Env, []);
+    };
+
+    it.each(['/account', '/account/', '/account/email', '/pair', '/pair/', '/pair?x=1'])('is neither injected nor allowed on %s, where links carry codes', async (path) => {
+      const r = await page(path);
+      expect(r.headers.get('cache-control')).toBe('no-cache, no-transform');
+      expect(csp).toContain('cloudflareinsights');
+      // Everything else in the policy stays as it is.
+      expect(r.headers.get('content-security-policy')).toBe(csp.replace(' https://static.cloudflareinsights.com', '').replace(' https://cloudflareinsights.com', ''));
+      expect(r.headers.get('content-security-policy')).not.toContain('cloudflareinsights');
+      expect([r.status, r.headers.get('etag'), r.headers.get('x-content-type-options'), await r.text()]).toEqual([200, '"e"', 'nosniff', 'site']);
+    });
+
+    it('a page the browser still has (304) gets the same headers', async () => {
+      const r = await page('/account/email', 304);
+      expect(r.status).toBe(304);
+      expect(r.headers.get('cache-control')).toBe('no-cache, no-transform');
+    });
+
+    it.each(['/train', '/accounts', '/pairing', '/privacy'])('stays on %s', async (path) => {
+      const r = await page(path);
+      expect(r.headers.get('content-security-policy')).toBe(csp);
+      expect(r.headers.get('cache-control')).toBe('no-cache');
+    });
   });
 
   it('404s a missing /assets/* file, uncached, instead of index.html', async () => {

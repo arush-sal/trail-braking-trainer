@@ -6,18 +6,34 @@ import type { Env } from './env';
 import { API_HEADERS, apiJson } from './http';
 import { routes, type Route } from './routes';
 
+/** Pages whose links carry a sign-in token or a pairing code. */
+const CODE_PAGES = /^\/(account|pair)(\/|$)/;
+
+/**
+ * Keeps Cloudflare's Web Analytics script off a page (ADR 0009, ADR 0024): `no-transform` stops Cloudflare
+ * from adding it, and the CSP without its two origins stops the browser from running it if one is added anyway.
+ */
+function withoutAnalytics(page: Response): Response {
+  const r = new Response(page.body, page);
+  r.headers.set('Cache-Control', 'no-cache, no-transform');
+  const csp = r.headers.get('Content-Security-Policy');
+  if (csp) r.headers.set('Content-Security-Policy', csp.replace(/ https:\/\/(static\.)?cloudflareinsights\.com/g, ''));
+  return r;
+}
+
 /**
  * No file matched. /assets/* names are content-hashed and cached for a year, so index.html must never
  * stand in for one: a browser that asks an edge still on the previous version during a rollout would
  * keep that HTML as its script, core or clip. Pages return the ASSETS response unchanged, which keeps
- * the _headers rules (CSP, no-cache) on it.
+ * the _headers rules (CSP, no-cache) on it, except for the analytics script above.
  */
-function unmatched(req: Request, env: Env, pathname: string): Response | Promise<Response> {
+async function unmatched(req: Request, env: Env, pathname: string): Promise<Response> {
   if (pathname.startsWith('/assets/')) return new Response('Not found', { status: 404, headers: API_HEADERS });
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { ...API_HEADERS, Allow: 'GET, HEAD' } });
   }
-  return env.ASSETS.fetch(new Request(new URL('/', req.url), { method: req.method, headers: req.headers }));
+  const page = await env.ASSETS.fetch(new Request(new URL('/', req.url), { method: req.method, headers: req.headers }));
+  return CODE_PAGES.test(pathname) ? withoutAnalytics(page) : page;
 }
 
 export async function handle(req: Request, env: Env, table: readonly Route[]): Promise<Response> {

@@ -57,6 +57,17 @@ test('email link: sign in, stay signed in after a reload, sign out; no CSP or sc
   expect(errors).toEqual([]);
 });
 
+test('the analytics script is not allowed on the pages whose links carry codes', async ({ request }) => {
+  const headers = async (path: string) => (await request.get(`${stack.origin}${path}`)).headers();
+  expect((await headers('/train'))['content-security-policy']).toContain('cloudflareinsights.com');
+  for (const path of ['/account', '/account/email', '/pair']) {
+    const h = await headers(path);
+    expect(h['content-security-policy'], path).toContain("script-src 'self' 'wasm-unsafe-eval';");
+    expect(h['content-security-policy'], path).not.toContain('cloudflareinsights');
+    expect(h['cache-control'], path).toContain('no-transform');
+  }
+});
+
 test('pair a phone: QR, matching number, Allow, then unpair', async ({ page }) => {
   await signIn(page);
   const started = page.waitForResponse('**/api/pair/start');

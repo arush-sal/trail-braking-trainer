@@ -51,16 +51,14 @@ on `/api/*`. Accounts build on that same Worker.
   on. android-app's relay Durable Object lives in its own Worker, because
   Cloudflare generates no preview URLs for a Worker that implements a Durable
   Object.
-- **Analytics (ADR 0009):** the beacon is excluded from `/account*` and
-  `/pair*` by a Web Analytics rule that the owner adds in the dashboard (Manage
-  site > Advanced options > Add rule; supported for automatic injection, per
-  https://developers.cloudflare.com/web-analytics/configuration-options/rules/).
-  Codes only arrive by a fresh page load on those paths, never by in-app
-  navigation, and pages strip them from the address immediately.
-  *Amended 2026-12-23:* the rule needs a paid plan, so the beacon still loads on those pages. Tested
-  with the real script in three engines: it reports the page address without the code. A
-  `Cache-Control: no-transform` rule in `_headers` does not reach these pages, because Cloudflare serves
-  them as `/`; keeping the beacon off needs a change in our own code.
+- **Analytics (ADR 0009):** the beacon stays off `/account*` and `/pair*`. Codes only arrive by a fresh
+  page load on those paths, never by in-app navigation, and pages strip them from the address immediately.
+  Cloudflare's own per-path rule needs a paid plan, so the Worker does it (owner decision, 2026-12-23): it
+  answers these paths with `Cache-Control: no-cache, no-transform`, which stops Cloudflare from injecting
+  the script (https://developers.cloudflare.com/web-analytics/faq/), and with a CSP without the two
+  analytics origins, so an injected script would not run. A `_headers` rule can't do this, because the
+  pages are served as `/`. Up to v0.3.1 the script did load there; tested with the real script in three
+  engines, it reported the page address without the code.
 - **After sign-in (owner decision, 2026-12-23):** the email link's page opens Device, not Account, with a
   hint that offers pairing. The hint lives in memory only: no storage, gone after a reload or "Not now",
   and not shown when this browser already has a phone.
