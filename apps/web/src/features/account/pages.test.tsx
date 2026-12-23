@@ -35,7 +35,7 @@ describe('the app download (R-050)', () => {
   it('/pair says what the app is and how far it has been tested', () => {
     render(<PairNotice />);
     screen.getByRole('link', { name: 'Get the Android app' });
-    screen.getByText(/Beta: not tried on a real phone yet/);
+    screen.getByText(/^Beta\. Needs/);
     screen.getByText(/Android 8 or newer/);
   });
 });

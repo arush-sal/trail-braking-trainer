@@ -18,13 +18,14 @@ import { collectDetails } from '../features/feedback/details';
 import { kindFrom } from '../features/feedback/client';
 import { AccountView } from '../features/account/AccountView';
 import { EmailView } from '../features/account/EmailView';
+import { PairHint } from '../features/account/PairHint';
 import { PairNotice, PrivacyContent } from '../features/account/pages';
 import { ACCOUNTS_PUBLIC, createAccount, headerLabel, useAccount } from '../features/account/client';
 import { PhoneHint } from '../phone/PhoneHint';
 import { GuideContent, HistoryEmpty, Link, MainContent } from './views';
 import { PastSessions } from '../features/history/PastSessions';
 import { Button, Sheet } from '../ui/components';
-import { Toaster } from '../ui/toast';
+import { toast, Toaster } from '../ui/toast';
 import type { Snapshot } from '../wasm/sessionBridge';
 
 const VERSION = import.meta.env.VITE_APP_VERSION ?? 'dev';
@@ -123,6 +124,7 @@ export function App() {
   const [source, setSource] = useState<SourceKind>(svc.setup.source); // restored from the saved setup
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pairHint, setPairHint] = useState(false); // set by signing in, until dismissed or reloaded
   const [snap, setSnap] = useState<RunnerSnapshot>(IDLE_SNAP);
   const [view, setView] = useState<View | null>(null);
   const [session, setSession] = useState<{ runner: SessionRunner; bridge: SessionBridge } | null>(null);
@@ -336,6 +338,7 @@ export function App() {
         </View>
 
         <View at="/device" path={path} title="Set up your rig">
+          {pairHint && acct.status === 'signedIn' && <PairHint me={acct.me} account={account} onClose={() => setPairHint(false)} />}
           <WithGamepad>{(g) => (
           <DeviceView
             source={source} onSource={selectSource} values={view ?? NO_VALUES} hz={view ? view.hz : null}
@@ -380,7 +383,7 @@ export function App() {
         </View>
 
         <View at="/account/email" path={path} title="Sign in">
-          <EmailView account={account} visible={path === '/account/email'} />
+          <EmailView account={account} visible={path === '/account/email'} onSignedIn={() => { setPairHint(true); toast({ title: 'Signed in.', tone: 'ok' }); }} />
         </View>
 
         <View at="/pair" path={path} title="Pair a phone">

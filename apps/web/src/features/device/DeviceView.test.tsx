@@ -115,7 +115,8 @@ describe('DeviceView', () => {
       expect(card(n).queryByRole('button', { name: /Calibrate/ })).toBeNull();
     }
     expect(screen.getByTestId('norm-steering').textContent).toBe('n/a');
-    expect(card('Throttle').getByText(/Optional/)).toBeTruthy();
+    expect(card('Throttle').queryByText(/Optional/i)).toBeNull(); // under the cards, so all three stay the same size
+    expect(screen.getByText('Throttle is optional: only drills with throttle use it.')).toBeTruthy();
     mapSteering();
     expect(screen.getByTestId('norm-steering').textContent).toBe('+25%');
     expect(status('Steering')).toBe('uncalibrated');

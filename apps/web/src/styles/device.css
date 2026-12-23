@@ -84,17 +84,16 @@
 .howto strong { color: var(--text); }
 .howto-d > summary { text-decoration: none !important; color: var(--muted) !important; font-weight: 400 !important; }
 .howto-d > summary:hover { color: var(--text) !important; }
-.chcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s6); align-items: start; }
+.chcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s6); }
 .chcard {
   --c: var(--brake); --c-tint: var(--brake-tint);
-  display: grid; gap: var(--s5); padding: var(--s6) var(--s6) var(--s5); min-width: 0;
+  display: grid; align-content: start; gap: var(--s5); padding: var(--s6) var(--s6) var(--s5); min-width: 0;
   border-radius: 16px; background: var(--surface); box-shadow: inset 0 3px 0 var(--c);
 }
 .chcard--s { --c: var(--steer); --c-tint: var(--steer-tint); }
 .chcard--t { --c: var(--throttle); --c-tint: var(--throttle-tint); }
 .chcard.is-capturing { box-shadow: inset 0 3px 0 var(--signal), 0 0 0 1px color-mix(in srgb, var(--signal) 55%, transparent); }
 .chcard > * { min-width: 0; }
-.chcard__opt { margin-top: calc(-1 * var(--s3)); }
 .chcard__head { display: flex; align-items: center; gap: var(--s3); }
 .chcard__title { display: flex; align-items: center; gap: var(--s3); margin-right: auto; font-size: 20px; }
 .chcard__inst { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s5); min-height: 150px; padding: var(--s4) var(--s5); border-radius: var(--r-panel); background: var(--sunken); }

@@ -16,7 +16,7 @@ export function PairNotice() {
     <div className="acct__signin">
       <p className="lede">Scan the code with the Trail Braking Trainer app, not your camera.</p>
       <div><a className="btn btn--primary btn--lg" href={apkUrl(import.meta.env.VITE_APP_VERSION ?? 'dev')} rel="noopener noreferrer">Get the Android app</a></div>
-      <p className="hint">Beta: not tried on a real phone yet. Needs Android 8 or newer. Your phone will ask before it installs an app from the browser.</p>
+      <p className="hint">Beta. Needs Android 8 or newer. Your phone will ask before it installs an app from the browser.</p>
     </div>
   );
 }

@@ -15,7 +15,7 @@ const TEXT = {
 
 const retryable = (status: number) => status === 0 || status === 429 || status >= 500;
 
-export function EmailView({ account, visible }: { account: Account; visible: boolean }) {
+export function EmailView({ account, visible, onSignedIn }: { account: Account; visible: boolean; onSignedIn: () => void }) {
   const [token, setToken] = useState(() => opened.token);
   const [step, setStep] = useState<Step>({ at: opened.token ? 'checking' : 'dead' });
   const [busy, setBusy] = useState(false);
@@ -56,7 +56,8 @@ export function EmailView({ account, visible }: { account: Account; visible: boo
     opened.token = null;
     setToken(null);
     setStep({ at: 'dead' });
-    if (leave) navigate('/account');
+    onSignedIn();
+    if (leave) navigate('/device');
   };
 
   if (step.at === 'checking') return <p role="status" className="hint">Checking your link...</p>;
@@ -64,7 +65,7 @@ export function EmailView({ account, visible }: { account: Account; visible: boo
     return (
       <div className="acct__signin">
         <p className="lede">Sign in as <strong>{step.email}</strong>?</p>
-        <div><Button variant="primary" size="lg" aria-disabled={busy} onClick={() => void finish()}>{busy ? 'Signing in...' : 'Sign in'}</Button></div>
+        <div><Button variant="primary" size="lg" aria-disabled={busy} onClick={() => void finish()}>{busy ? 'Signing in...' : 'Continue signing in'}</Button></div>
         <p className="hint">Not your email? Close this page.</p>
       </div>
     );

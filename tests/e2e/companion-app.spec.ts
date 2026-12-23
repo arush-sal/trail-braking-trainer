@@ -18,8 +18,8 @@ async function signIn(page: Page) {
   await page.getByRole('button', { name: 'Email me a link' }).click();
   await expect(page.getByText('Check your email.')).toBeVisible();
   await page.goto(stack.mails.at(-1)!.link);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await page.getByRole('button', { name: 'Continue signing in' }).click();
+  await expect(page).toHaveURL(`${stack.origin}/device`);
 }
 const go = (page: Page, view: string) => page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: view }).click();
 const state = (page: Page) => () => page.evaluate(() => (window as unknown as { __tbtTest: { snapshot(): { state: string } | null } }).__tbtTest.snapshot()?.state);

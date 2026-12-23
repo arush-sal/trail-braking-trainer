@@ -169,6 +169,7 @@ export function DeviceView(p: DeviceViewProps) {
         <div className="chcards">
           {AXES.map((a) => <ChannelCard key={a} axis={a} value={p.values[a]} pad={pad ? cardPad(a) : undefined} note={pad ? undefined : note(a)} />)}
         </div>
+        <p className="hint">Throttle is optional: only drills with throttle use it.</p>
         {done[1] && next('dv-s3', 'Check sound')}
       </section>
 

@@ -61,7 +61,6 @@ export function ChannelCard({ axis, value, pad, note }: { axis: Axis; value: num
         <h3 className="chcard__title" id={id}><span className={`ch ch--lg ch--${LETTER[axis]}`} aria-hidden="true">{LETTER[axis].toUpperCase()}</span>{L}</h3>
         {status && <Badge tone={status.tone}><span className="lamp" aria-hidden="true" />{status.label}</Badge>}
       </div>
-      {axis === 'throttle' && <p className="hint chcard__opt">Optional: only drills with throttle use it.</p>}
       <div className="chcard__inst">
         {axis === 'steering' ? <Dial v={value} target={undefined} /> : <Pedal a={axis} v={value} target={undefined} />}
         <p className="chcard__v num" data-testid={`norm-${axis}`}>{show(axis, value)}</p>

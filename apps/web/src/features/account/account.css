@@ -16,6 +16,11 @@
 .acct__err:empty { display: none; }
 .privacy { gap: var(--s8); }
 
+/* Device, right after signing in. */
+.pairhint { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s4) var(--s6); }
+.pairhint__acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
+@media (max-width: 600px) { .pairhint { grid-template-columns: 1fr; } }
+
 .pair { display: grid; gap: var(--s5); justify-items: center; text-align: center; }
 /* Dark on light whatever the theme: cameras read an inverted QR poorly. */
 .qr { width: min(280px, 72vw); height: auto; border-radius: var(--r-control); background: var(--text); fill: var(--on-fill); }

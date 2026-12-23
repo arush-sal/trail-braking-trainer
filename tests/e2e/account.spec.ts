@@ -25,10 +25,12 @@ async function signIn(page: Page, email = 'driver@example.com') {
   await page.goto(stack.mails.at(-1)!.link);
   await expect(page).toHaveURL(`${stack.origin}/account/email`); // the token left the address at once
   await expect(page.getByText(email, { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
-  await expect(page).toHaveURL(`${stack.origin}/account`);
+  await page.getByRole('button', { name: 'Continue signing in' }).click();
+  await expect(page).toHaveURL(`${stack.origin}/device`);
+  await expect(hint(page)).toBeVisible();
 }
+const hint = (page: Page) => page.getByRole('complementary', { name: 'Pair your phone' });
+const openAccount = (page: Page) => page.getByRole('banner').getByRole('link', { name: 'Account' }).click();
 
 /** Plays the phone app against the real API. */
 async function phoneClaim(page: Page, code: string) {
@@ -46,7 +48,7 @@ test('email link: sign in, stay signed in after a reload, sign out; no CSP or sc
   page.on('console', (m) => { if (/Content Security Policy/i.test(m.text())) errors.push(m.text()); });
   await signIn(page);
   await page.goto(stack.origin); // signed in here before, so any page knows the account
-  await page.getByRole('banner').getByRole('link', { name: 'Account' }).click();
+  await openAccount(page);
   await expect(page.getByText('driver@example.com', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Email me a link' })).toBeVisible();
@@ -70,6 +72,8 @@ test('pair a phone: QR, matching number, Allow, then unpair', async ({ page }) =
   await expect(sheet.getByRole('status')).toHaveText('Pixel 9 is paired.');
   expect(await phone.status()).toBe('active');
   await sheet.getByRole('button', { name: 'Done' }).click();
+  await expect(hint(page)).toHaveCount(0); // done: nothing left to suggest
+  await openAccount(page);
   await page.getByRole('button', { name: 'Unpair Pixel 9' }).click();
   await expect(page.getByRole('button', { name: 'Unpair Pixel 9' })).toHaveCount(0);
   expect(await phone.status()).toBeUndefined();
@@ -78,6 +82,7 @@ test('pair a phone: QR, matching number, Allow, then unpair', async ({ page }) =
 test('delete the account: an old sign-in must sign in again, then the typed email deletes it', async ({ page }) => {
   await signIn(page);
   const open = async () => {
+    await openAccount(page);
     await page.getByText('Delete account').first().click();
     await page.getByRole('textbox', { name: /to confirm/ }).fill('driver@example.com');
     await page.getByRole('button', { name: 'Delete account' }).click();
