@@ -83,5 +83,5 @@ failure: note the exact text on both screens.
    the phone.
 10. TalkBack on: pair, Start, Stop, calibrate one control.
 11. The oldest phone at hand (Android 8 to 10).
-12. With the previous version installed: the app says "Update available", Update downloads the new APK, it
+12. With an older version installed (v0.3.2 or later): the app says "Update available", Update downloads the new APK, it
     installs over the old app, and the phone is still paired.

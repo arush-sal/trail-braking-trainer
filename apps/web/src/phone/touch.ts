@@ -11,4 +11,5 @@ export function isTouchFirst(
 
 /** Where this page runs: on an Android phone or tablet, on another touch device, or on a computer. */
 export type Device = 'computer' | 'android' | 'touch';
-export const thisDevice = (): Device => (!isTouchFirst() ? 'computer' : /Android/.test(navigator.userAgent) ? 'android' : 'touch');
+/** Asking for the desktop site, Chrome on Android says Linux instead. */
+export const thisDevice = (touch = isTouchFirst(), ua = navigator.userAgent): Device => (!touch ? 'computer' : /Android|Linux/.test(ua) ? 'android' : 'touch');

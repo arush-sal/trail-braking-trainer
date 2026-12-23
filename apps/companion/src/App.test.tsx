@@ -437,15 +437,24 @@ describe('Update available', () => {
     s.go(connected(idle()));
     expect(link()).toBeTruthy();
   });
-  it('asks again when the app comes back to the front, until it found one', async () => {
+  it('not while the link is lost during a session either', async () => {
+    const s = show(connected(), found());
+    await settle();
+    s.go({ view: 'connecting', why: 'searching' });
+    expect(link()).toBeNull();
+    s.go(connected(idle()));
+    s.go({ view: 'connecting', why: 'searching' });
+    expect(link()).toBeTruthy();
+  });
+  it('asks again each time the app comes back to the front; no answer keeps the last one', async () => {
     const update = vi.fn<() => Promise<string | null>>(async () => null);
     show(connected(idle()), update);
     await settle();
-    update.mockResolvedValue('1.3.0');
-    await comeBack();
-    expect(link()).toBeTruthy();
-    await comeBack();
-    expect(update).toHaveBeenCalledTimes(2);
+    for (const [answer, shown] of [['1.3.0', '1.3.0'], ['1.4.0', '1.4.0'], [null, '1.4.0']] as const) {
+      update.mockResolvedValue(answer);
+      await comeBack();
+      expect(screen.getByText(`Update available: ${shown}`)).toBeTruthy();
+    }
   });
   it('an app too old for the site gets the button there, also when the version is unknown', async () => {
     show({ view: 'incompatible', update: 'app' }, async () => null);

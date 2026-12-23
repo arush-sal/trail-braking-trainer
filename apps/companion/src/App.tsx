@@ -242,16 +242,16 @@ function Settings({ session, paired, version, stuck, unpair }: { session: Sessio
 function useUpdate(check?: () => Promise<string | null>): string | null {
   const [newer, setNewer] = useState<string | null>(null);
   useEffect(() => {
-    if (!check || newer) return;
+    if (!check) return;
     let live = true;
-    const ask = () => document.visibilityState === 'visible' && void check().then((v) => live && setNewer(v));
+    const ask = () => document.visibilityState === 'visible' && void check().then((v) => live && v && setNewer(v));
     ask();
     document.addEventListener('visibilitychange', ask);
     return () => {
       live = false;
       document.removeEventListener('visibilitychange', ask);
     };
-  }, [check, newer]);
+  }, [check]);
   return newer;
 }
 
@@ -259,6 +259,9 @@ function useUpdate(check?: () => Promise<string | null>): string | null {
 export function App({ session, version, update }: { session: Session; version: string; update?: () => Promise<string | null> }) {
   const newer = useUpdate(update);
   const state = useSyncExternalStore(session.subscribe, () => session.state);
+  // Kept while the link is lost: the session goes on without the phone.
+  const [busy, setBusy] = useState(false);
+  if (state.view === 'connected' && busy === isIdle(state.snapshot)) setBusy(!busy);
   const [settings, setSettings] = useState(false);
   const [stuck, setStuck] = useState(false);
   const close = () => {
@@ -279,7 +282,7 @@ export function App({ session, version, update }: { session: Session; version: s
           <svg className="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5" /></svg>
         </button>
       </header>
-      {newer && (state.view === 'connected' ? isIdle(state.snapshot) : ['unpaired', 'connecting', 'replaced'].includes(state.view)) && (
+      {newer && (['connected', 'connecting'].includes(state.view) ? !busy : ['unpaired', 'replaced'].includes(state.view)) && (
         <aside className="update" aria-label="Update">
           <span>Update available: {newer}</span>
           <a className="btn btn--primary" href={apkUrl(newer)}>Update</a>

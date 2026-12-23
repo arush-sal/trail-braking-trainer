@@ -212,7 +212,7 @@ microphone.
 The owner asked for this after v0.3.1: an app from GitHub gets no updates by itself. When the app opens
 or comes back to the front, it reads `version.json` from the site. If that version is newer than its own,
 a line above the screen says so and links the APK; Android asks before it installs, and refuses an APK
-with another signature. The line is hidden during a session and while pairing. "Update this app" (another
+with another signature. The line is hidden during a session, also while its link is lost, and while pairing. "Update this app" (another
 protocol major) has the same link.
 
 - The site is the source, not GitHub's API: a release publishes the APK before its site goes live, so that
