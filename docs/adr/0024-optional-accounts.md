@@ -61,6 +61,9 @@ on `/api/*`. Accounts build on that same Worker.
   with the real script in three engines: it reports the page address without the code. A
   `Cache-Control: no-transform` rule in `_headers` does not reach these pages, because Cloudflare serves
   them as `/`; keeping the beacon off needs a change in our own code.
+- **After sign-in (owner decision, 2026-12-23):** the email link's page opens Device, not Account, with a
+  hint that offers pairing. The hint lives in memory only: no storage, gone after a reload or "Not now",
+  and not shown when this browser already has a phone.
 - **Ownership:** deployment-engg owns all deploy and release wiring.
   Android-app owns the relay Worker and the app. This ADR owns the account
   routes, the tables and the `/api/relay` entry.

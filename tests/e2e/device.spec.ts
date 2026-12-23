@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { driver, expectOnlySetupAndHistoryStored, fakeGamepad, closeSettings, openDeviceSheet, openSettings, padPress, padSet, setupSession } from './input';
+import { driver, expectOnlySetupAndHistoryStored, fakeGamepad, closeSettings, mapFakeBrake, openDeviceSheet, openSettings, padPress, padSet, setupSession } from './input';
 
 // Device view (Cockpit v3 Phase C) with the session: Esc in a Device sheet closes only the sheet,
 // and a key learned in the Customize keys sheet drives the session. e2e-mode bundle (test driver).
@@ -34,6 +34,16 @@ test('Esc in a Settings sheet closes the sheet and never stops a running session
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.keyboard.press('Escape');
   await expect.poll(state(page)).toBe('ABORTED');
+});
+
+test('the Calibrate cards stay the same height, whatever is mapped', async ({ page }) => {
+  await fakeGamepad(page);
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto('/device');
+  const heights = () => page.locator('.chcard').evaluateAll((els) => new Set(els.map((e) => Math.round(e.getBoundingClientRect().height))).size);
+  expect(await heights()).toBe(1);
+  await mapFakeBrake(page); // the brake card grows: range bar, Calibrate, Invert
+  expect(await heights()).toBe(1);
 });
 
 test('a key learned in the Customize keys sheet starts the session', { tag: '@hooks' }, async ({ page }) => {

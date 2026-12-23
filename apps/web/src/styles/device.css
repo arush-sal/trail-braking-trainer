@@ -96,7 +96,7 @@
 .chcard > * { min-width: 0; }
 .chcard__head { display: flex; align-items: center; gap: var(--s3); }
 .chcard__title { display: flex; align-items: center; gap: var(--s3); margin-right: auto; font-size: 20px; }
-.chcard__inst { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s5); min-height: 150px; padding: var(--s4) var(--s5); border-radius: var(--r-panel); background: var(--sunken); }
+.chcard__inst { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s5); min-height: 152px; padding: var(--s4) var(--s5); border-radius: var(--r-panel); background: var(--sunken); }
 .chcard__v { justify-self: end; font-size: 64px; line-height: 1; color: var(--c); }
 .chcard.is-na .chcard__v { color: var(--muted); }
 .chcard__inst .pedal { width: 40px; height: 120px; border-radius: 8px; }
