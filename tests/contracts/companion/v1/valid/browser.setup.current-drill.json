@@ -76,6 +76,7 @@
       "controlTolerance": {
         "steering": 0.1
       }
-    }
+    },
+    "completion": "manual"
   }
 }

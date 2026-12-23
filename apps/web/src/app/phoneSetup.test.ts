@@ -21,7 +21,7 @@ function env(o: { active?: boolean } = {}) {
   let detected: ((ok: boolean) => void) | undefined;
   const cancel = vi.fn(() => detected?.(false));
   const part: PadPart = { active: o.active ?? true, adapter, refresh: vi.fn(), detect: vi.fn((_a, done) => { detected = done; return cancel; }) };
-  const drills: DrillPart = { selected: null, current: null, choose: vi.fn(), custom: vi.fn(() => true), validate: (d) => ({ error: d.name === 'bad' ? 'phases[0]: too long' : undefined }) };
+  const drills: DrillPart = { selected: null, current: null, completion: 'either', choose: vi.fn(), custom: vi.fn(() => true), validate: (d) => ({ error: d.name === 'bad' ? 'phases[0]: too long' : undefined }) };
   const s = createPhoneSetup({
     sonify: sound as never,
     announcer: { isEnabled: (c) => !off.has(c), setEnabled: (c, on) => void (on ? off.delete(c) : off.add(c)) },
@@ -65,7 +65,7 @@ describe('what the phone sees', () => {
     expect(m.drills).not.toHaveProperty('current'); // none that could be trained now
     const current = { ...HOLD.def, rounds: 3 };
     s.setDrills({ ...drills, current });
-    expect(s.port.read()!.drills.current).toEqual(current);
+    expect(s.port.read()!.drills).toMatchObject({ current, completion: 'either' });
     expect(m.drills.presets).toHaveLength(PRESETS.length);
     expect(m.drills.presets).toContainEqual({ id: 'hold-brake-40', name: HOLD.def.name });
     expect(parseBrowserMessage({ type: 'setup', ...s.port.read()! })).toEqual({ type: 'setup', ...s.port.read()! });
@@ -169,7 +169,9 @@ describe('drills', () => {
     expect(run({ kind: 'setDrill', drill: bad })).toEqual({ ok: false, reason: 'phases[0]: too long' });
     expect(drills.custom).not.toHaveBeenCalled();
     expect(run({ kind: 'setDrill', drill: HOLD.def })).toEqual({ ok: true });
-    expect(drills.custom).toHaveBeenCalledWith(HOLD.def);
+    expect(drills.custom).toHaveBeenLastCalledWith(HOLD.def, undefined);
+    run({ kind: 'setDrill', drill: HOLD.def, completion: 'manual' });
+    expect(drills.custom).toHaveBeenLastCalledWith(HOLD.def, 'manual');
   });
 
   it('says when the page cannot take a drill as it is', () => {

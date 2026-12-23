@@ -8,6 +8,7 @@ import type { Values } from '../features/train/live';
 import type { HistoryEntry } from '../history/store';
 import type { RoundResult, SessionResults } from '../wasm/sessionBridge';
 import { parseBrowserMessage } from './protocol';
+import { PRESETS } from '../features/drills/presets';
 
 /** WebSocket stand-in: records what the host sends; the test plays the relay. */
 class FakeWS {
@@ -955,6 +956,22 @@ describe('past sessions for the phone (R-049)', () => {
     expect(of(link, 'roundTraces')[0]!.display.brake!.actual).toEqual([0.1235, 0.4]);
     await tick(POLL_MS * 5);
     expect(of(link, 'roundTraces').map((m) => m.index)).toEqual([0, 1]);
+  });
+
+  it('sends one with a very long drill name, and refuses what the phone would drop', async () => {
+    const { link, setSaved } = await connected();
+    const drill = PRESETS[0]!.def;
+    const having = (id: string, d: typeof drill) => ({ ...entry(id), results: { ...entry(id).results, drill: d } });
+    setSaved([having('h1', { ...drill, name: 'x'.repeat(300) }), having('h2', { ...drill, phases: Array(40).fill(drill.phases[0]) })]);
+    link.recv({ type: 'op', id: 'o1', kind: 'historyGet', session: 'h1' });
+    await tick();
+    const [item] = of(link, 'historyItem');
+    expect(item!.results.drill!.name).toBe('x'.repeat(256));
+    expect(parseBrowserMessage(JSON.parse(JSON.stringify(item)))).toMatchObject({ type: 'historyItem', id: 'h1' });
+    link.recv({ type: 'op', id: 'o2', kind: 'historyGet', session: 'h2' });
+    await tick();
+    expect(of(link, 'historyItem')).toHaveLength(1);
+    expect(results(link)).toEqual([{ type: 'result', id: 'o1', ok: true }, { type: 'result', id: 'o2', ok: false, reason: 'failed' }]);
   });
 
   it('opening another one stops the charts of the first', async () => {

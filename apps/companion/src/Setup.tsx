@@ -47,7 +47,7 @@ export function Setup({ setup, label, session, open, onClose }: Props) {
       <Sheet title={form ? 'Adjust drill' : 'Setup'} open={open} onClose={close} side="bottom">
         {form ? (
           <Adjust form={form} onChange={setForm} error={why} onBack={() => { hush(); setForm(null); }}
-            onUse={async () => { if (await ask({ kind: 'setDrill', drill: buildDrill(form) })) setForm(null); }} />
+            onUse={async () => { if (await ask({ kind: 'setDrill', drill: buildDrill(form), ...(form.timing === 'selfPaced' && { completion: form.completion }) })) setForm(null); }} />
         ) : (
           <>
             <div className="tabs"><SegmentedControl legend="Setup" name="setup-tab" value={tab} options={TABS} onChange={go} /></div>
@@ -64,8 +64,8 @@ export function Setup({ setup, label, session, open, onClose }: Props) {
 
 // ---- drill ----
 
-function Drills({ drills: { presets, selected, current }, label, ask, onAdjust }: { drills: SetupMsg['drills']; label: string; ask: Ask; onAdjust: (f: FormState) => void }) {
-  const adjust = current && <Button onClick={() => onAdjust(fromDrill(current))}>Adjust</Button>; // as it is on the PC, not the preset's own values
+function Drills({ drills: { presets, selected, current, completion = 'either' }, label, ask, onAdjust }: { drills: SetupMsg['drills']; label: string; ask: Ask; onAdjust: (f: FormState) => void }) {
+  const adjust = current && <Button onClick={() => onAdjust({ ...fromDrill(current), completion })}>Adjust</Button>; // as it is on the PC, not the preset's own values
   return (
     <ul className="drills">
       {selected === null && label && (

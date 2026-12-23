@@ -15,7 +15,7 @@ import { compactResults, type HistoryStore } from '../history/store';
 import type { RoundResult, SessionResults, SessionState } from '../wasm/sessionBridge';
 import { BACKOFF_MS, createLink, type Link, type LinkOptions, type UnknownOp } from './link';
 import { fromRelay, toRelay } from './relaySignal';
-import { PROTOCOL, type Live, type Op, type PhoneMessage, type ResultsSummary, type RoundSummary, type SetupMsg, type SnapshotMsg } from './protocol';
+import { PROTOCOL, parseBrowserMessage, type BrowserMessage, type Live, type Op, type PhoneMessage, type ResultsSummary, type RoundSummary, type SetupMsg, type SnapshotMsg } from './protocol';
 
 export const LOCK = 'tbt.companion.host';
 export const CHECK_MS = 5 * 60_000;
@@ -119,6 +119,7 @@ const roundSummary = (r: RoundResult): RoundSummary => {
 const resultsSummary = (r: SessionResults): ResultsSummary => {
   const s = { ...r, rounds: r.rounds.map(roundSummary) };
   delete s.error;
+  if (s.drill?.name) s.drill = { ...s.drill, name: s.drill.name.slice(0, 256) }; // the core allows longer ones, the protocol does not
   return s;
 };
 
@@ -538,8 +539,10 @@ export function createCompanionHost(d: HostDeps) {
         if (!e) return no(gone() ? 'history-unavailable' : 'not-found');
         if (e.results.apiVersion !== 1) return no('newer');
         if (!here()) return no('failed');
+        const item: BrowserMessage = { type: 'historyItem', id: e.id, results: resultsSummary(e.results) };
+        if (parseBrowserMessage(item)?.type !== 'historyItem') return no('failed'); // the phone would drop it and wait
         p.sent.past = { id: e.id, rounds: e.results.rounds, next: 0 };
-        p.link.send({ type: 'historyItem', id: e.id, results: resultsSummary(e.results) });
+        p.link.send(item);
         return OK;
       }
       case 'historyDelete':

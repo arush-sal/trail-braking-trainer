@@ -8,7 +8,7 @@ import type { SonifyEngine, Tones } from '../audio/sonify/SonifyEngine';
 import { PRESETS } from '../features/drills/presets';
 import type { GamepadAdapter } from '../input/gamepad/adapter';
 import type { Axis } from '../input/types';
-import type { DrillDefinition } from '../wasm/sessionBridge';
+import type { CompletionMode, DrillDefinition } from '../wasm/sessionBridge';
 
 export type PadPart = {
   /** The gamepad is the training source; otherwise the adapter reads nothing. */
@@ -24,11 +24,13 @@ export type DrillPart = {
   selected: string | null;
   /** What the next session trains; null in Freeform and while the core does not accept it. */
   current: DrillDefinition | null;
+  /** How a self-paced round ends. */
+  completion: CompletionMode;
   choose: (preset: string) => void;
   /** The core's verdict. */
   validate: (d: DrillDefinition) => { error?: string };
   /** Takes a drill the core accepted; false when the page's editor cannot hold it unchanged. */
-  custom: (d: DrillDefinition) => boolean;
+  custom: (d: DrillDefinition, completion?: CompletionMode) => boolean;
 };
 
 const OK: Outcome = { ok: true };
@@ -54,7 +56,7 @@ export function createPhoneSetup(d: {
         channels: { brake: status('brake'), steering: status('steering'), throttle: status('throttle') },
         tuning: Object.fromEntries(Object.entries(m).map(([a, { invert, deadzone }]) => [a, { invert, deadzone }])),
         sound: { volume: d.sonify.volume, toneStyle: d.sonify.tones.style, speech: Object.fromEntries(TOGGLEABLE.map((c) => [c, d.announcer.isEnabled(c)])) },
-        drills: { presets, selected: drills.selected, ...(current && { current }) },
+        drills: { presets, selected: drills.selected, ...(current && { current, completion: drills.completion }) },
       };
     },
     run(op) {
@@ -72,7 +74,7 @@ export function createPhoneSetup(d: {
           const { error } = drills.validate(op.drill);
           if (error) return no(error);
           if (op.kind === 'validateDrill') return OK;
-          return drills.custom(op.drill) ? OK : no('unsupported');
+          return drills.custom(op.drill, op.completion) ? OK : no('unsupported');
         }
         default: return calibrate(op);
       }

@@ -124,20 +124,21 @@ export const SessionPanel = memo(function SessionPanel({ runner, bridge, preview
     phone?.({
       selected: guided && presetId !== CUSTOM ? presetId : null,
       current: guided && !blocked ? drill : null,
+      completion: form.completion,
       choose: (id) => { setMode('guided'); choosePreset(id); },
       validate: bridge.validateDrill,
-      custom: (d) => {
+      custom: (d, completion) => {
         const f = fromDrill(d);
         if (!sameDrill(buildDrill(f), d)) return false; // the form cannot hold it: never train something else silently
         setDelayMs(0);
         setMode('guided');
         setPresetId(CUSTOM);
-        setForm(f);
+        setForm((old) => ({ ...f, completion: completion ?? old.completion }));
         return true;
       },
     });
     return () => phone?.(null);
-  }, [phone, bridge, guided, presetId, blocked, drill]);
+  }, [phone, bridge, guided, presetId, blocked, drill, form.completion]);
 
   useEffect(() => {
     const id = setInterval(() => {

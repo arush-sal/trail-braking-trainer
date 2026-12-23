@@ -114,6 +114,18 @@ describe('Setup (R-047)', () => {
       expect(screen.queryByRole('button', { name: 'Use this drill' })).toBeNull(); // done, back to the list
     });
 
+    it('shows and sends how a self-paced round ends', async () => {
+      const current = PRESETS.find((p) => p.id === 'hold-brake-40-sp')!.def;
+      const s = show(idle({ setup: { ...SETUP, drills: { ...SETUP.drills, selected: 'hold-brake-40-sp', current, completion: 'manual' } } }));
+      await press('Setup');
+      await press('Adjust');
+      const ends = screen.getByLabelText<HTMLSelectElement>(/Round completion/);
+      expect(ends.value).toBe('manual');
+      fireEvent.change(ends, { target: { value: 'auto' } });
+      await press('Use this drill');
+      expect(s.op).toHaveBeenCalledWith(expect.objectContaining({ kind: 'setDrill', completion: 'auto' }));
+    });
+
     it('puts what the core refused at the field, and stays there', async () => {
       const s = show();
       s.op.mockResolvedValue('phases[0].durationMs: must be positive');

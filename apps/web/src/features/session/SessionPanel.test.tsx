@@ -374,6 +374,19 @@ describe('the drill for the phone (R-047)', () => {
     expect(phone.drills!.selected).toBe('hold-brake-40');
   });
 
+  it('takes how a self-paced round ends from the phone, and keeps it when the phone does not say', () => {
+    vi.useFakeTimers();
+    const { phone, setups } = show();
+    const mine = buildDrill({ ...fromDrill(PRESETS.find((p) => p.id === 'hold-brake-40-sp')!.def), name: 'Mine' });
+    act(() => expect(phone.drills!.custom(mine, 'manual')).toBe(true));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(setups.at(-1)).toMatchObject({ config: { drill: mine, completion: 'manual' } });
+    expect(phone.drills!.completion).toBe('manual');
+    act(() => expect(phone.drills!.custom({ ...mine, rounds: 3 })).toBe(true));
+    act(() => void vi.advanceTimersByTime(200));
+    expect(setups.at(-1)).toMatchObject({ config: { drill: { rounds: 3 }, completion: 'manual' } });
+  });
+
   it('refuses a drill its editor would change, whatever the key order of the rest', () => {
     const { phone, setups } = show();
     const n = setups.length;

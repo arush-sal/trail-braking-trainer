@@ -1106,6 +1106,13 @@
             },
             "current": {
               "$ref": "#/$defs/drill"
+            },
+            "completion": {
+              "enum": [
+                "auto",
+                "manual",
+                "either"
+              ]
             }
           }
         }
@@ -1459,6 +1466,13 @@
         },
         "drill": {
           "$ref": "#/$defs/drill"
+        },
+        "completion": {
+          "enum": [
+            "auto",
+            "manual",
+            "either"
+          ]
         }
       }
     },
