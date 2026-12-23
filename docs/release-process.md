@@ -6,12 +6,18 @@ Production changes only through a protected `vX.Y.Z` tag on a tested `master`
 commit. The bundle is built **once**, then checksummed, SBOM'd, signed and
 attested, published as a GitHub Release, and those exact bytes are deployed.
 
+## Before the tag
+
+Run `make smoke-test` on the exact commit to be tagged, on our own machine: every browser test in
+Chromium, Firefox and WebKit, then the production bundle. The release does not repeat it (ADR 0025).
+Or start the `Smoke Test` workflow by hand on GitHub. Look at the trace of every flaky test.
+
 ## Flow (`.github/workflows/release.yml`)
 
 | Job | Does | Token permissions |
 |---|---|---|
 | `verify-tag` | Tag matches `v[0-9]+.[0-9]+.[0-9]+` (no leading zeros); tag commit is an ancestor of `origin/master` (`git merge-base --is-ancestor`); `version` in `apps/web/package.json` and `apps/companion/package.json` equals the tag without `v`; a signing certificate fingerprint is committed. | `contents: read` |
-| `gates` | No caches (setup-go/setup-node/golangci-lint caching off, Trivy DB fetched fresh): `make security setup lint test test-wasm test-e2e`. `test-e2e` is an **additional** gate: the full hook-based Playwright suite runs on an e2e-mode build (`dist-e2e`, test hooks) of the same commit, so it tests a different build from the one released. | `contents: read` |
+| `gates` | No caches (setup-go/setup-node/golangci-lint caching off, Trivy DB fetched fresh): `make security setup lint test test-wasm`. No browser tests: those run before the tag, see below (ADR 0025). | `contents: read` |
 | `build` | With `VERSION=X.Y.Z` (= `VITE_APP_VERSION`): `make build` **once** into `apps/web/dist`, then `cf build` in `deploy/` bundles the Worker (`apps/api`) with that directory copied unchanged as its assets into `deploy/.cloudflare/output/v1` (ADR 0020), gated by `scripts/check-build-output.sh`; `make test-dist` runs the hook-free Playwright gates (smoke, CSP, version, recovery; tests tagged `@hooks` excluded) against **that** directory (`E2E_DIST=dist` webServer, no rebuild, rejects `__tbtTest`); `make package verify-dist` packs that Build Output (refusing assets that differ from the tested `apps/web/dist`); `make scan-dist` runs blocking Trivy (vuln+secret, HIGH/CRITICAL) on the extracted tarball and `trivy sbom` on the web SBOM. Only then Cosign keyless `sign-blob --bundle` for tarball, both SBOMs and `checksums.txt`, `actions/attest-build-provenance` over `checksums.txt` subjects, `actions/attest-sbom` (web SBOM on the tarball; a separate attestation with a different predicate, not a duplicate of the provenance), then `scripts/verify-release.sh` against the workflow identity. Uploads `dist-release/`. | `contents: read`, `id-token: write`, `attestations: write` |
 | `android` | The phone app (ADR 0022). `make android`: debug and minified release build, unit tests, lint, and `scripts/test-sign-apk.sh` with throwaway keys. `make android-sbom`: Syft list of the libraries in the release build plus the npm production dependencies, then a blocking Trivy scan. Hands on the **unsigned** APK. Runs npm and Gradle code, so it never sees the key. | `contents: read` |
 | `android-sign` | Environment `android-signing` (tags `v*`, no reviewer). `scripts/sign-apk.sh` checks app id, version and that the APK is not debuggable, signs it, and refuses unless the certificate is the one in `apps/companion/android/release-cert.sha256`. Then Cosign, provenance and SBOM attestations, and `scripts/verify-release.sh --android`. | `contents: read`, `id-token: write`, `attestations: write` |

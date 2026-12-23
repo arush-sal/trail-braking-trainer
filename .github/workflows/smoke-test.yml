@@ -1,0 +1,75 @@
+# Every browser test (ADR 0025). Started by hand: it runs mostly on our own machines (`make smoke-test`)
+# and never blocks a pull request or a release.
+name: Smoke Test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: smoke-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browsers:
+    # The engines shipped with Playwright, not real Firefox or Safari (docs/validation-log.md).
+    name: Smoke Test (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.mod
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Setup
+        run: make setup
+
+      - name: Install Playwright ${{ matrix.browser }}
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+
+      # The runner has no sound server; Firefox's AudioContext stays suspended without one.
+      - name: Start a null PulseAudio sink
+        run: |
+          sudo apt-get install -y --no-install-recommends pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=null
+          pactl set-default-sink null
+
+      - name: Browser tests (${{ matrix.browser }})
+        env:
+          E2E_PROJECT: ${{ matrix.browser }}
+        run: make smoke-test E2E_PROJECT="$E2E_PROJECT"
+
+      - name: Performance measurements and soft budgets
+        if: ${{ matrix.browser == 'chromium' }}
+        run: make perf
+
+      - name: Upload traces and measurements
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-test-${{ matrix.browser }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

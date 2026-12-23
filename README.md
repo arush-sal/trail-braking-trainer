@@ -131,7 +131,8 @@ make lint    # go vet (native + js/wasm), golangci-lint, eslint, tsc
 make build   # WASM + Vite bundle -> apps/web/dist
 make dev     # Vite dev server
 make test-wasm  # contract fixtures through built core.wasm
-make test-e2e   # Playwright e2e (incl. CSP + error-recovery specs) against built bundles
+make test-e2e   # Playwright e2e in Chromium (E2E_PROJECT, E2E_SPECS) against built bundles
+make smoke-test # all browser tests in Chromium, Firefox and WebKit; run before a release tag
 make package VERSION=0.1.0  # SBOMs (syft) + reproducible tarball + checksums -> dist-release/
 make verify-dist VERSION=0.1.0
 make android     # Android companion: APKs, unit tests, lint, signing checks (JDK 21, ANDROID_HOME)

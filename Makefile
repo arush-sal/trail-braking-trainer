@@ -8,6 +8,7 @@ GOLANGCI := golangci-lint run --config ../.golangci.yml ./...
 WASM_OUT := apps/web/public/wasm
 # chromium | firefox | webkit (CI runs each)
 E2E_PROJECT ?= chromium
+E2E_SPECS ?=
 RELEASE_DIR := dist-release
 BUILD_OUTPUT := deploy/.cloudflare/output/v1
 RELAY_OUTPUT := deploy/relay/.cloudflare/output/v1
@@ -19,7 +20,7 @@ SYFT_SKIP := $(foreach d,.git .worktrees node_modules **/node_modules apps/web/d
 export SYFT_CHECK_FOR_APP_UPDATE := false
 
 .PHONY: help setup dev test lint build security clean \
-	test-e2e test-wasm perf sbom verify-dist package test-release test-dist scan-dist voice android android-sbom
+	test-e2e smoke-test test-wasm perf sbom verify-dist package test-release test-dist scan-dist voice android android-sbom
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
@@ -93,11 +94,15 @@ clean: ## Remove build outputs
 test-wasm: wasm ## Shared frame fixtures + TS mock frames through the built core.wasm (Node)
 	npm run test:wasm -w apps/web
 
-test-e2e: build ## Playwright tests against an e2e-mode bundle (E2E_PROJECT, default Chromium); checks prod has no test hooks or test driver
+test-e2e: build ## Playwright tests against an e2e-mode bundle (E2E_PROJECT, default Chromium; E2E_SPECS, default all); checks prod has no test hooks or test driver
 	scripts/check-dist.sh apps/web/dist
 	VITE_APP_VERSION=$(VERSION) npm run build -w apps/web -- --mode e2e --outDir dist-e2e
 	npm run build -w apps/companion -- --mode e2e --outDir dist-e2e
-	npx playwright test --project=$(E2E_PROJECT)
+	npx playwright test $(E2E_SPECS) $(addprefix --project=,$(E2E_PROJECT)) --output=test-results/e2e
+
+.NOTPARALLEL: smoke-test # both suites use the same build and port
+smoke-test: E2E_PROJECT := chromium firefox webkit
+smoke-test: test-e2e test-dist ## Every browser test in Chromium, Firefox and WebKit, then the production bundle; run before each release tag (ADR 0025)
 
 sbom: ## Syft SPDX JSON in dist-release/: source (all npm incl. dev, Go, Actions) + web bundle (prod npm, Go)
 	mkdir -p $(RELEASE_DIR)
@@ -120,7 +125,7 @@ verify-dist: ## Recheck checksums.txt and every bundle file against build-manife
 test-dist: ## Hook-free Playwright gates (smoke, csp, version, recovery) on the PRODUCTION apps/web/dist, no rebuild
 	@[ -f apps/web/dist/index.html ] || { echo "no apps/web/dist (run make build)" >&2; exit 1; }
 	scripts/check-dist.sh apps/web/dist
-	E2E_DIST=dist npx playwright test --project=$(E2E_PROJECT) --grep-invert @hooks \
+	E2E_DIST=dist npx playwright test $(addprefix --project=,$(E2E_PROJECT)) --output=test-results/dist --grep-invert @hooks \
 		smoke.spec csp.spec version.spec recovery.spec
 
 scan-dist: ## Blocking Trivy (vuln+secret, HIGH/CRITICAL) on the packaged bundle's contents and the web SBOM
@@ -142,4 +147,4 @@ voice: ## Re-render the Built-in voice clips + manifest (dev-only: Python 3.12+,
 
 perf: build ## Performance measurements (headless Chromium) -> test-results/perf.json; soft budget check
 	VITE_APP_VERSION=$(VERSION) npm run build -w apps/web -- --mode e2e --outDir dist-e2e
-	npx playwright test --project=perf
+	npx playwright test --project=perf --output=test-results/perf

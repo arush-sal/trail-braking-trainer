@@ -6,7 +6,7 @@ const baseURL = `http://localhost:${port}`;
 
 export default defineConfig({
   testDir: 'tests/e2e',
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  reporter: process.env.CI ? [['list'], ['./tests/flaky-reporter.ts']] : 'list',
   // On GitHub a failed test runs once more and is then reported as flaky, not hidden. The failed try always
   // leaves a trace: v0.3.0's first release run stopped on a page that froze, with nothing left to explain it.
   retries: process.env.CI ? 1 : 0,
