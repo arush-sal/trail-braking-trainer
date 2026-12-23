@@ -54,6 +54,11 @@ export async function fakeGamepad(page: Page, { axes = [0, 0, 0, 0], sweep = fal
   }, [axes, sweep, resting, standard] as const);
 }
 
+/** No gamepad, even when the machine running the tests has one plugged in (call before page.goto). */
+export async function noGamepad(page: Page) {
+  await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'getGamepads', { configurable: true, value: () => [] }); });
+}
+
 /** Set the fake pad's button or axis value (fakeGamepad must be installed). */
 export async function padSet(page: Page, kind: 'buttons' | 'axes', index: number, value: number) {
   await page.evaluate(([k, i, v]) => { (window as unknown as Win).__fakePad[k as 'buttons' | 'axes'][i as number] = v as number; }, [kind, index, value] as const);

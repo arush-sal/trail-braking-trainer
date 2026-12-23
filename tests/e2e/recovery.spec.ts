@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fakeGamepad, mapFakeBrake, openCoreStatus } from './input';
+import { fakeGamepad, mapFakeBrake, noGamepad, openCoreStatus } from './input';
 
 
 // Spec 8 error recovery paths that need a real browser. Runs against the e2e-mode bundle.
@@ -40,6 +40,7 @@ test('app script fails to load (offline static resources): the boot message stay
 });
 
 test('no gamepad connected: the source explains how to connect, and start is refused aloud with the reason', { tag: '@hooks' }, async ({ page, browserName }) => {
+  await noGamepad(page);
   await page.goto('/device');
   await page.getByRole('button', { name: 'Change input' }).click();
   await expect(page.getByRole('radio', { name: /Direct Device/ })).toBeChecked(); // the default source

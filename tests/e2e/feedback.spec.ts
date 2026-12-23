@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { noGamepad } from './input';
 
 // The feedback page (R-038) against a mocked /api/feedback: the Worker is not part of the e2e
 // preview server. No test hooks, so this also runs on the production bundle.
@@ -15,6 +16,7 @@ const view = (page: Page) => page.getByRole('region', { name: 'Feedback' });
 
 test('footer link opens the feedback page, which sends a report with device details', async ({ page }) => {
   const sent = await mockApi(page, 202);
+  await noGamepad(page);
   await page.goto('/');
   await expect(page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Feedback' })).toHaveCount(0);
   await page.getByRole('navigation', { name: 'Site' }).getByRole('link', { name: 'Feedback' }).click();
