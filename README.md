@@ -111,7 +111,7 @@ Per-requirement status: `docs/requirements.md`. Hardware evidence:
 | Gamepad API wheels and pedals (Chrome/Edge/Firefox) | Implemented. Owner-verified on a Fanatec ClubSport DD+ (with CSL Elite Pedals V2) and a PlayStation controller in Chrome on Linux; other devices and browsers unverified. Browsers expose a device only after you press a pedal or button on the page. |
 | Separate pedal and wheel devices | Supported by per-control device mapping. Unverified. |
 | GT7 brake and throttle via the collector | Run `gt7-collector --ps5=<ps5-ip> --rtps=none --ws-listen=127.0.0.1:8765 --ws-origin=<page origin>` (v0.3.0+), then connect from the GT7 panel. Unverified with a live PS5 from this app. |
-| GT7 steering | **Unavailable.** With a controller, GT7's steering value is not your stick; with a wheel it is unmeasured (`docs/research/gt7-steering-evidence.md`). The trainer never substitutes wheel angle or yaw. |
+| GT7 steering | **Unavailable.** With a controller, GT7's steering value is not your stick. With a wheel it follows your hands (one wheel tested, `docs/research/gt7-steering-evidence.md`) and collector v1.1.0 sends it, but the trainer does not use it yet. The trainer never substitutes wheel angle or yaw. |
 | GT7 with a controller, over Remote Play | Connect the controller to the PC, play GT7 in a Remote Play window and keep the trainer visible beside it with **Direct Device** selected. The browser reads the controller itself, so brake, steering and throttle should all work; no collector needed. **Not yet tried with a live PS5.** Reading a controller while another window has focus was measured only in Chrome on Linux, with a virtual controller. |
 | Spoken output | **Built-in voice** by default: the countdown, Go, alerts and other fixed lines are pre-rendered clips of a natural UK English female voice (Piper Cori, public domain; ADR 0015), played from this site's own files. Lines with numbers (round and session summaries) use the browser's speech voices: local voices by default; network voices (which may send spoken text, including your results, to the browser vendor) only after you explicitly allow them in Settings, Change speech. The automatic browser voice is UK English female (en-GB, chosen by name), whatever the browser language. Settings, Change speech, Voice also offers **System voice** (browser speech for everything) and **Screen reader** (no speech audio; lines go to your screen reader). The owner heard the countdown cues every round on one setup (Bose QC45 over Bluetooth, Ubuntu 24.04 with Chrome 159); other clips, devices and browsers are unverified. |
 | Voice commands | Only where the browser has SpeechRecognition (not Firefox). The browser may process audio remotely. Keys and buttons always work. |
@@ -209,9 +209,10 @@ loads Cloudflare Web Analytics (cookieless page-load metrics, no session
 data; ADR 0009).
 
 **Why is there no GT7 steering?** GT7 sends the steering after its own processing.
-With a controller that is not your stick, and with a wheel it is unmeasured
-(`docs/research/gt7-steering-evidence.md`). With a controller, use Remote Play
-on the PC and Direct Device instead (see the table above).
+With a controller that is not your stick: use Remote Play on the PC and Direct
+Device instead (see the table above). With a wheel it does follow your hands
+(one wheel tested, `docs/research/gt7-steering-evidence.md`), but the trainer
+does not use it yet.
 
 **Which browsers work?** Chromium is the baseline, and Firefox and WebKit run
 in the CI matrix. Voice commands need the browser's SpeechRecognition, so they

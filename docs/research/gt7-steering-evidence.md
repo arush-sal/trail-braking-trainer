@@ -1,6 +1,7 @@
 # GT7 steering gate: evidence from local captures
 
-> Update 2026-12-24: with a **controller** the answer is no; see the addendum at the end.
+> Update 2026-12-24: with a **controller** the answer is no; see the first addendum at the end.
+> Update 2026-12-25: with a **wheel** the answer is yes, on the one wheel tested; see the second addendum.
 
 Date: 2026-11-14. Scope: spec section 4.3 (GT7 steering input). Read-only investigation of the
 owner's separate GT7 workspace (`~/go/src/github.com/arush-sal/gt7`). Follows on from
@@ -220,7 +221,7 @@ VERIFIED and a mapping such as `wheel_rotation / (device_range/2)`.
 did not recover the stick within the trainer's tolerances while driving.** They used 0.6 s of
 `wheel_rotation`, speed, brake and throttle; other inputs (such as the front-wheel angles) were not
 tried while driving. Keep
-`steering.available=false`. A wheel is still unmeasured; the manual test above still applies to it.
+`steering.available=false`. For a wheel, see the next addendum.
 
 Source: the owner's ghost-replayer runs (`~/go/src/github.com/arush-sal/ghost-replayer/runs/`,
 2026-11-18..19), which log the stick sent by a virtual pad through chiaki-ng next to the telemetry
@@ -235,3 +236,37 @@ frame. Offline analysis only; no new live test.
 | Parked car | Settled values follow the stick up to full deflection when the front-wheel angles are used (`wheel_rotation` alone clamps from 0.7). One car, one sweep. |
 
 For scale: the trainer's tolerance is 0.10 for beginners, 0.05 intermediate and 0.025 advanced.
+
+## Addendum 2026-12-25: wheel, live test
+
+**Verdict for a wheel: GT7's in-game steering wheel follows the driver's hands 1:1, up to GT7's own
+limit of 450 deg to each side.** One wheel, one session, angles held by eye.
+
+Setup: live PS5, the owner on a Fanatec ClubSport DD+ with SEN on AUTO. The base turns 540 deg to each
+side (the owner counted the quarter turns). Raw packets recorded at 60 Hz on 2026-12-25, 00:03 to 00:41
+IST. The recording is on the owner's machine and is not in this repository.
+
+| Held by the driver | Reading |
+|---|---|
+| 90 deg, parked, car 1537 | left 102, 95, 96; right 97, 122, 92 |
+| 180 deg, parked, car 2108 | left 178 to 179 |
+| 90 deg left, moving, car 2108 | median 84 at 30-50 km/h, 81 at 50-75, 83 at 100-130 (43 frames) |
+| 180 deg, parked, car 3449 | 178 left and right |
+| 360 deg, parked, car 3449 | 357 left, 353 to 356 right |
+| End stop, parked, car 3449 | 450 left and right, flat for about 4 s |
+
+- **It does not shrink with speed.** With a controller the same field does.
+- **How the angle is computed.** `wheel_rotation` stops at pi in these cars. Past 170 deg the angle is the
+  mean front-wheel angle times the car's steering ratio (17.6, 14.8 and 15.7 here), learned while the
+  wheel is between 90 and 170 deg. gt7-telemetry-collector v1.1.0 does this (its ADR 0004) and sends the
+  result in `gt7.inputs.v1` as `inputs.steering`: degrees, + = left, or null.
+- **The last 90 deg of this base are not in the data.** GT7 stops at 450 while the wheel turns on to 540.
+- **Telemetry does not say whether a wheel or a controller is in use**, so a consumer has to ask the user.
+
+Against the manual test above: step 2 (standstill sweep) and step 3 (second car) pass. Its pass condition
+"saturates where the device does" does not: the limit is GT7's, not the wheel's. Steps 1 (device angle
+recorded at the same time) and 4 (assists) were not done.
+
+Not verified: other wheels and rotation settings, steering assists, angles past 180 deg while moving.
+
+The trainer still marks GT7 steering unavailable. Using this value is a separate change.
