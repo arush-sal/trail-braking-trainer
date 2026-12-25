@@ -25,7 +25,7 @@
     "@playwright/test": "1.66.0",
     "@types/ws": "8.18.2",
     "cf": "1.1.0",
-    "typescript": "6.0.3",
+    "typescript": "7.1.2",
     "ws": "8.23.2"
   }
 }
