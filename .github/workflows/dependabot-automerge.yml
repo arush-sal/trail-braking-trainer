@@ -1,0 +1,58 @@
+name: Dependabot auto-merge
+
+# Minor and patch updates from Dependabot merge on their own once master's required checks pass;
+# the squash commit is signed by GitHub. Majors, GitHub Actions updates (they need `act` first) and
+# PRs with anyone else's commits get the needs-owner label and wait (ADR 0026).
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: dependabot-automerge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  auto-merge:
+    name: Dependabot auto-merge
+    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+    steps:
+      - name: Read Dependabot metadata
+        id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Enable auto-merge, or leave it for the owner
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
+        run: |
+          authors=$(gh pr view "$PR_URL" --json commits --jq '[.commits[].authors[].login] | unique | join(",")')
+          reason=""
+          case "$UPDATE_TYPE" in
+            version-update:semver-minor | version-update:semver-patch) ;;
+            *) reason="update type '${UPDATE_TYPE:-unknown}'" ;;
+          esac
+          if [[ $ECOSYSTEM == github_actions ]]; then reason="GitHub Actions update: run it with act first"; fi
+          if [[ $authors != "dependabot[bot]" ]]; then reason="commits not all from Dependabot ($authors)"; fi
+          if [[ -n $reason ]]; then
+            echo "::notice::Left for the owner: $reason"
+            gh pr merge "$PR_URL" --disable-auto 2>/dev/null || true
+            gh pr edit "$PR_URL" --add-label needs-owner
+            exit 0
+          fi
+          gh pr merge "$PR_URL" --auto --squash --match-head-commit "$HEAD_SHA"
+
+      - name: Keep a failed check from merging
+        if: failure()
+        run: gh pr merge "$PR_URL" --disable-auto 2>/dev/null || true

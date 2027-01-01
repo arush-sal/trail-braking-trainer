@@ -102,6 +102,7 @@ verify`) are supported; no plan upgrade is needed.
    - `Govulncheck`, `OSV-Scanner`, `Trivy filesystem`, `Zizmor GitHub Actions audit` (Security)
    - `Analyze (go)`, `Analyze (javascript-typescript)` (CodeQL)
    - `DCO`
+   - `Android companion (debug APK, lint)` (Tests; required since ADR 0026)
 3. **Environment** `production`: required reviewer (owner; leave "prevent
    self-review" off while there is a single maintainer); deployment branches
    and tags limited to tags `v*` and branch `master` (for `rollback.yml`).
@@ -182,6 +183,11 @@ CodeQL dismissal comment) and in this section's log:
 - **Patch availability**: when no fix exists, link the upstream advisory/issue;
   upgrade within 7 days of a fix being released (Dependabot surfaces it).
   Prefer an override (see ADR 0004) to a suppression when a fixed version exists.
+
+On pull requests OSV-Scanner fails only on findings the PR adds (ADR 0026). Known findings
+fail the push and daily Security runs on master, and are fixed or excepted there.
+Dependabot minor and patch updates merge on their own once the required checks pass. Majors and
+GitHub Actions updates get the `needs-owner` label (ADR 0026).
 
 Exception log: none.
 

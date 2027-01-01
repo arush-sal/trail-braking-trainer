@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [master]
   schedule:
-    - cron: "17 4 * * 1"
+    - cron: "17 4 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -68,7 +68,28 @@ jobs:
         run: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.8.0
 
       - name: Scan lockfiles
+        if: github.event_name != 'pull_request'
         run: osv-scanner scan source --recursive .
+
+      # A pull request fails only on findings it adds, so an advisory published against master
+      # doesn't block every open PR; the push and daily runs above still fail on it (ADR 0026).
+      - name: Scan lockfiles (new findings only)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          base="$RUNNER_TEMP/base"
+          mkdir "$base"
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          git archive FETCH_HEAD | tar -x -C "$base"
+          scan() { # dir, report: osv-scanner exits 1 on findings; anything else is an error
+            local code=0
+            osv-scanner scan source --recursive --format json "$1" >"$2" || code=$?
+            if [[ $code != 0 && $code != 1 ]]; then echo "::error::osv-scanner failed on $1 (exit $code)"; exit 1; fi
+          }
+          scan "$PWD" "$RUNNER_TEMP/head.json"
+          scan "$base" "$RUNNER_TEMP/base.json"
+          scripts/osv-pr-diff.sh "$RUNNER_TEMP/base.json" "$base" "$RUNNER_TEMP/head.json" "$PWD"
 
   trivy:
     name: Trivy filesystem

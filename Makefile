@@ -37,6 +37,7 @@ test: ## Go (race) and frontend unit suites
 	go -C core test -race -count=1 ./...
 	npm test
 	scripts/test-release.sh
+	scripts/test-osv-pr-diff.sh
 
 test-release: ## Packaging/verification script assertions (reproducible tarball, failure paths)
 	scripts/test-release.sh
