@@ -1,8 +1,8 @@
 name: Dependabot auto-merge
 
 # Minor and patch updates from Dependabot merge on their own once master's required checks pass;
-# the squash commit is signed by GitHub. Majors, GitHub Actions updates (they need `act` first) and
-# PRs with anyone else's commits get the needs-owner label and wait (ADR 0026).
+# the squash commit is signed by GitHub. Majors, unknown update types, GitHub Actions updates (they
+# need `act` first) and PRs with any other commit get the needs-owner label and wait (ADR 0026).
 on:
   pull_request:
     branches: [master]
@@ -26,33 +26,45 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       PR_URL: ${{ github.event.pull_request.html_url }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
     steps:
+      # Fails when the first commit isn't Dependabot's; the next step then leaves the PR to the owner.
       - name: Read Dependabot metadata
         id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
 
       - name: Enable auto-merge, or leave it for the owner
+        if: ${{ !cancelled() }}
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
+          UPDATED: ${{ steps.meta.outputs.updated-dependencies-json }}
           ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
         run: |
-          authors=$(gh pr view "$PR_URL" --json commits --jq '[.commits[].authors[].login] | unique | join(",")')
           reason=""
-          case "$UPDATE_TYPE" in
-            version-update:semver-minor | version-update:semver-patch) ;;
-            *) reason="update type '${UPDATE_TYPE:-unknown}'" ;;
-          esac
+          if ! jq -e 'length > 0 and all(.[]; .updateType | IN("version-update:semver-minor", "version-update:semver-patch"))' \
+            <<<"${UPDATED:-[]}" >/dev/null 2>&1; then
+            reason="a dependency is major or of unknown update type"
+          fi
           if [[ $ECOSYSTEM == github_actions ]]; then reason="GitHub Actions update: run it with act first"; fi
-          if [[ $authors != "dependabot[bot]" ]]; then reason="commits not all from Dependabot ($authors)"; fi
+          # Every commit authored by Dependabot, committed by GitHub and verified: an amended or
+          # rebased commit keeps Dependabot as author but not as committer.
+          foreign=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits" --jq '.[]
+            | select(.author.login != "dependabot[bot]" or .committer.login != "web-flow"
+              or (.commit.verification.verified | not)) | .sha')
+          if [[ -n $foreign ]]; then reason="commits not all from Dependabot: $foreign"; fi
           if [[ -n $reason ]]; then
             echo "::notice::Left for the owner: $reason"
-            gh pr merge "$PR_URL" --disable-auto 2>/dev/null || true
+            if [[ $(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null') == true ]]; then
+              gh pr merge "$PR_URL" --disable-auto
+            fi
             gh pr edit "$PR_URL" --add-label needs-owner
             exit 0
           fi
           gh pr merge "$PR_URL" --auto --squash --match-head-commit "$HEAD_SHA"
 
-      - name: Keep a failed check from merging
+      - name: Turn auto-merge off if the check failed
         if: failure()
-        run: gh pr merge "$PR_URL" --disable-auto 2>/dev/null || true
+        run: |
+          if [[ $(gh pr view "$PR_URL" --json autoMergeRequest --jq '.autoMergeRequest != null') == true ]]; then
+            gh pr merge "$PR_URL" --disable-auto
+          fi

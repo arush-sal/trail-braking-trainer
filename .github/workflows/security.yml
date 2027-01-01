@@ -55,6 +55,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # a PR checks out its merge commit; HEAD^1 is the base it merged onto
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -75,13 +76,10 @@ jobs:
       # doesn't block every open PR; the push and daily runs above still fail on it (ADR 0026).
       - name: Scan lockfiles (new findings only)
         if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           base="$RUNNER_TEMP/base"
           mkdir "$base"
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          git archive FETCH_HEAD | tar -x -C "$base"
+          git archive HEAD^1 | tar -x -C "$base"
           scan() { # dir, report: osv-scanner exits 1 on findings; anything else is an error
             local code=0
             osv-scanner scan source --recursive --format json "$1" >"$2" || code=$?
