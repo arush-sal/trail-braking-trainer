@@ -45,3 +45,18 @@ fixable, so no scanner exceptions were added. Consolidated in one PR:
   under `apps/web`), and a plain `npm ci` installs it cleanly. Future lockfile
   regenerations need the same flag until typescript-eslint accepts TS 7; do not
   set `legacy-peer-deps` in `.npmrc`, which would hide real peer conflicts.
+
+## Update 2027-01-01
+OSV-Scanner reported 12 findings on master, all in dev-only transitive npm packages and all fixable:
+`minimatch` 11.0.13, `@isaacs/nonrecursive-glob-match` 1.1.0, `glob` 15.0.9, `tar` 8.1.12, and
+`ws` 8.23.1/8.23.2. Once Dependabot auto-merge was in place (ADR 0026), its PRs fixed `tar` (#95),
+`glob` (#96), the root and relay `ws` (#91), and the `minimatch` override in `package.json` (#89).
+No scanner exceptions were added. Three findings were left for a hand fix:
+- **`minimatch`:** #89 raised `overrides.minimatch` to 11.0.33, but the lockfile still resolved
+  11.0.13, and `npm ci` and CI accepted the mismatch. The lockfile now resolves 11.0.33, with
+  `brace-expansion` 5.1.6. Dependabot doesn't regenerate the lockfile for an override bump, so the
+  daily OSV run on master is what catches this.
+- **`ws`:** miniflare and `@cloudflare/vite-plugin` pin `ws` to exactly 8.23.1, even in their
+  latest releases. `overrides.ws = "$ws"` makes them share the root's 8.23.4. Drop the override
+  once they move past 8.23.3.
+- **`@isaacs/nonrecursive-glob-match`:** now 1.1.15, within minimatch's range.

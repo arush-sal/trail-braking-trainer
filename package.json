@@ -19,6 +19,7 @@
   },
   "overrides": {
     "minimatch": "11.0.33",
+    "ws": "$ws",
     "plist": "6.0.1"
   },
   "devDependencies": {
